@@ -1,0 +1,27 @@
+{
+  "id": "splunk-on-call",
+  "name": "Splunk On-Call",
+  "version": "0.0.0",
+  "description": "Troca quem recebe a chamada no Splunk On-Call conforme a escala de plantão, com fallback.",
+  "kernelApi": "^2.0.0",
+  "permissions": [
+    {
+      "resource": "config",
+      "action": "manage",
+      "label": "Configurar integração Splunk",
+      "description": "Alterar credenciais, cadência e fallback da integração com o Splunk On-Call."
+    },
+    {
+      "resource": "history",
+      "action": "view",
+      "label": "Ver status e histórico do Splunk",
+      "description": "Ver o status da integração e o histórico de sincronizações."
+    },
+    {
+      "resource": "sync",
+      "action": "run",
+      "label": "Sincronizar e testar conexão",
+      "description": "Disparar sincronização manual e testar a conexão com o Splunk On-Call."
+    }
+  ]
+}
