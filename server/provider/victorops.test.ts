@@ -96,6 +96,81 @@ describe('autenticação e rotas', () => {
   });
 });
 
+describe('times e policies', () => {
+  it('lista os times (slug e nome) ignorando itens incompletos', async () => {
+    const { provider, calls } = setup([
+      { status: 200, body: [{ slug: 'team-a', name: 'Infra' }, { name: 'sem slug' }] },
+    ]);
+    expect(await provider.listTeams()).toEqual([{ slug: 'team-a', name: 'Infra' }]);
+    expect(calls[0]!.url).toBe('https://api.victorops.com/api-public/v1/team');
+  });
+
+  it('lê a policy separando entradas de usuário das demais', async () => {
+    const { provider } = setup([
+      {
+        status: 200,
+        body: {
+          slug: 'pol-abc',
+          steps: [
+            { timeout: 0, entries: [{ executionType: 'user', user: { username: 'base' } }] },
+            { timeout: 10, entries: [{ executionType: 'rotation_group', rotationGroup: { slug: 'rtg-1' } }] },
+          ],
+        },
+      },
+    ]);
+    expect(await provider.getPolicy('pol-abc')).toEqual({
+      slug: 'pol-abc',
+      steps: [
+        { timeoutMinutes: 0, entries: [{ type: 'user', username: 'base' }] },
+        { timeoutMinutes: 10, entries: [{ type: 'rotation_group', username: null }] },
+      ],
+    });
+  });
+
+  it('cria a policy com os passos no formato da API e devolve o slug', async () => {
+    const { provider, calls } = setup([{ status: 200, body: { slug: 'pol-novo' } }]);
+    const slug = await provider.createPolicy({
+      name: 'Plantão365 - Infra',
+      teamSlug: 'team-a',
+      steps: [
+        { timeoutMinutes: 0, usernames: ['base'] },
+        { timeoutMinutes: 10, usernames: ['ana', 'bia'] },
+      ],
+    });
+    expect(slug).toBe('pol-novo');
+    expect(calls[0]!.init.method).toBe('POST');
+    expect(calls[0]!.url).toBe('https://api.victorops.com/api-public/v1/policies');
+    expect(JSON.parse(calls[0]!.init.body as string)).toEqual({
+      name: 'Plantão365 - Infra',
+      teamSlug: 'team-a',
+      ignoreCustomPagingPolicies: false,
+      steps: [
+        { timeout: 0, entries: [{ executionType: 'user', user: { username: 'base' } }] },
+        {
+          timeout: 10,
+          entries: [
+            { executionType: 'user', user: { username: 'ana' } },
+            { executionType: 'user', user: { username: 'bia' } },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('atualiza os passos por PUT e recusa criação sem slug na resposta', async () => {
+    const put = setup([{ status: 200, body: {} }]);
+    await put.provider.updatePolicySteps('pol-abc', [{ timeoutMinutes: 0, usernames: ['base'] }]);
+    expect(put.calls[0]!.init.method).toBe('PUT');
+    expect(put.calls[0]!.url).toContain('/api-public/v1/policies/pol-abc');
+    expect(JSON.parse(put.calls[0]!.init.body as string).steps).toHaveLength(1);
+
+    const noSlug = setup([{ status: 200, body: {} }]);
+    await expect(
+      noSlug.provider.createPolicy({ name: 'n', teamSlug: 't', steps: [] }),
+    ).rejects.toMatchObject({ code: 'unavailable' });
+  });
+});
+
 describe('erros', () => {
   it.each([
     [401, 'auth'],

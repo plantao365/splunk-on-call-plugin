@@ -6,6 +6,7 @@ import { createSecretCipher, parseKeyring, SecretConfigError, type SecretCipher 
 import { registerSyncEvents } from './events.js';
 import { JOB_INTERVAL_MS, runDueTeams } from './job.js';
 import { createVictorOpsProvider } from './provider/victorops.js';
+import { applyPolicy } from './policy.js';
 import { ProviderError } from './provider/types.js';
 import { getRun, isRunId, lastRun, lastSuccessAt, listRuns } from './runs.js';
 import { syncTeam, type SyncDeps } from './sync.js';
@@ -137,6 +138,67 @@ export default definePlugin({
         }),
       );
       return c.json(result);
+    });
+
+    router.get('/policy/teams', auth.requirePermission(PERMISSION.manageConfig), async (c) => {
+      const teamId = teamOf(c);
+      if (!teamId) return noTeam(c);
+      if (!cipher) return unavailable(c);
+      const activeCipher = cipher;
+      const loaded = await ctx.withSchema(async (tx) => ({
+        config: await getConfig(tx, teamId),
+        secrets: await readSecrets(tx, activeCipher, teamId).catch(() => null),
+      }));
+      if (!loaded.secrets || !loaded.config.apiUrl) {
+        return c.json(
+          { error: 'config_incomplete', message: 'Salve o endereço e as credenciais antes de listar os times.' },
+          422,
+        );
+      }
+      try {
+        const teams = await createVictorOpsProvider({
+          baseUrl: loaded.config.apiUrl,
+          apiId: loaded.secrets.apiId,
+          apiKey: loaded.secrets.apiKey,
+        }).listTeams();
+        return c.json({ teams });
+      } catch (err) {
+        if (!(err instanceof ProviderError)) throw err;
+        return c.json({ error: `splunk_${err.code}`, message: err.message }, 502);
+      }
+    });
+
+    router.post('/policy', auth.requirePermission(PERMISSION.manageConfig), async (c) => {
+      const teamId = teamOf(c);
+      if (!teamId) return noTeam(c);
+      if (!cipher) return unavailable(c);
+      const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+      const result = await applyPolicy(
+        { ...syncDeps(cipher) },
+        teamId,
+        {
+          name: typeof body?.name === 'string' ? body.name : undefined,
+          teamSlug: typeof body?.teamSlug === 'string' ? body.teamSlug : undefined,
+          confirmReplace: body?.confirmReplace === true,
+        },
+      );
+      if (!result.ok) {
+        return c.json({ error: result.error, message: result.message }, result.status);
+      }
+      await ctx.withSchema((tx) =>
+        ctx.audit(tx, {
+          actorId: c.get('user')!.id,
+          action: result.created ? 'policy.create' : 'policy.update',
+          entityType: 'splunk_team_config',
+          entityId: teamId,
+          after: { slug: result.slug, steps: result.steps.length },
+        }),
+      );
+      return c.json({
+        slug: result.slug,
+        created: result.created,
+        message: result.created ? 'Política criada no Splunk.' : 'Política do Splunk atualizada.',
+      });
     });
 
     router.post('/sync', auth.requirePermission(PERMISSION.runSync), async (c) => {

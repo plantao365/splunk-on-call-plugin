@@ -1,4 +1,10 @@
-import { ProviderError, type OnCallProvider, type OverrideWindow } from './types.js';
+import {
+  ProviderError,
+  type OnCallProvider,
+  type OverrideWindow,
+  type PolicyInfo,
+  type PolicyStep,
+} from './types.js';
 
 /*
  * Splunk On-Call (VictorOps) REST API, conforme a spec pública
@@ -10,6 +16,9 @@ import { ProviderError, type OnCallProvider, type OverrideWindow } from './types
  *  - POST /api-public/v1/overrides {username,timezone,start,end}  (cobre o usuário base)
  *  - PUT  /api-public/v1/overrides/{id}/assignments/{policy} {username}
  *  - DELETE /api-public/v1/overrides/{id}
+ *  - GET  /api-public/v1/team                                      (times)
+ *  - POST /api-public/v1/policies {name,teamSlug,steps}            (cria policy; devolve slug)
+ *  - PUT  /api-public/v1/policies/{policy} {steps}                 (substitui todos os passos)
  */
 
 const MIN_INTERVAL_MS = 550;
@@ -26,6 +35,12 @@ export interface VictorOpsOptions {
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+const toApiSteps = (steps: PolicyStep[]) =>
+  steps.map((s) => ({
+    timeout: s.timeoutMinutes,
+    entries: s.usernames.map((username) => ({ executionType: 'user', user: { username } })),
+  }));
 
 export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvider {
   const fetchImpl = options.fetchImpl ?? fetch;
@@ -158,6 +173,58 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
       const res = await request('DELETE', `/api-public/v1/overrides/${encodeURIComponent(publicId)}`);
       if (res.status === 404) return;
       if (!res.ok) await fail(res, 'o override');
+    },
+
+    async listTeams() {
+      const res = await request('GET', '/api-public/v1/team');
+      if (!res.ok) await fail(res, 'os times');
+      const teams = await json<{ slug?: string; name?: string }[]>(res);
+      return (Array.isArray(teams) ? teams : [])
+        .filter((t): t is { slug: string; name: string } => Boolean(t.slug && t.name))
+        .map((t) => ({ slug: t.slug, name: t.name }));
+    },
+
+    async getPolicy(policySlug): Promise<PolicyInfo> {
+      const res = await request('GET', `/api-public/v1/policies/${encodeURIComponent(policySlug)}`);
+      if (!res.ok) await fail(res, 'a política de escalonamento');
+      const data = await json<{
+        slug?: string;
+        steps?: {
+          timeout?: number;
+          entries?: { executionType?: string; user?: { username?: string } }[];
+        }[];
+      }>(res);
+      return {
+        slug: data.slug ?? policySlug,
+        steps: (data.steps ?? []).map((s) => ({
+          timeoutMinutes: s.timeout ?? 0,
+          entries: (s.entries ?? []).map((e) => ({
+            type: e.executionType ?? 'unknown',
+            username: e.user?.username ?? null,
+          })),
+        })),
+      };
+    },
+
+    async createPolicy(input) {
+      const res = await request('POST', '/api-public/v1/policies', {
+        name: input.name,
+        teamSlug: input.teamSlug,
+        ignoreCustomPagingPolicies: false,
+        steps: toApiSteps(input.steps),
+      });
+      if (!res.ok) await fail(res, 'a política');
+      const { slug } = await json<{ slug?: string }>(res);
+      if (!slug) throw new ProviderError('unavailable', 'Splunk não devolveu o slug da política.', res.status);
+      return slug;
+    },
+
+    async updatePolicySteps(policySlug, steps) {
+      const res = await request('PUT', `/api-public/v1/policies/${encodeURIComponent(policySlug)}`, {
+        ignoreCustomPagingPolicies: false,
+        steps: toApiSteps(steps),
+      });
+      if (!res.ok) await fail(res, 'a política de escalonamento');
     },
   };
 }

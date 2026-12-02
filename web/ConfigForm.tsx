@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { api, FormActions, FormPage, FormSection } from '@plantao365/web-sdk';
+import { api, ConfirmDialog, FormActions, FormPage, FormSection } from '@plantao365/web-sdk';
 import {
   apiPath,
   CADENCE_LABEL,
@@ -14,6 +14,7 @@ import {
   type ConfigValues,
   type SecretField,
   type SplunkConfig,
+  type SplunkTeam,
   type TeamMember,
 } from './types';
 
@@ -31,6 +32,11 @@ export function ConfigForm() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [errors, setErrors] = useState<ConfigErrors>({});
   const [busy, setBusy] = useState(false);
+  const [policyBusy, setPolicyBusy] = useState(false);
+  const [splunkTeams, setSplunkTeams] = useState<SplunkTeam[] | null>(null);
+  const [teamSlug, setTeamSlug] = useState('');
+  const [policyName, setPolicyName] = useState('');
+  const [confirmingApply, setConfirmingApply] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -113,6 +119,44 @@ export function ConfigForm() {
     }
   };
 
+  const loadSplunkTeams = async () => {
+    setPolicyBusy(true);
+    try {
+      const { teams } = await api.get<{ teams: SplunkTeam[] }>(apiPath('/policy/teams'));
+      setSplunkTeams(teams);
+      setTeamSlug(teams[0]?.slug ?? '');
+    } catch {
+      // erro exibido pelo toast do host
+    } finally {
+      setPolicyBusy(false);
+    }
+  };
+
+  /** Cria ou atualiza a política no Splunk com a configuração SALVA; depois relê o slug. */
+  const applyPolicy = async (confirmReplace: boolean) => {
+    setPolicyBusy(true);
+    try {
+      const { slug } = await api.post<{ slug: string }>(
+        apiPath('/policy'),
+        { teamSlug, name: policyName.trim() || undefined, confirmReplace },
+        { successMessage: config.escalationPolicy ? 'Política do Splunk atualizada.' : 'Política criada no Splunk.' },
+      );
+      setLoaded({ ...loaded, config: { ...config, escalationPolicy: slug } });
+      setValues({ ...values, escalationPolicy: slug });
+      setSplunkTeams(null);
+    } catch {
+      // erro exibido pelo toast do host
+    } finally {
+      setPolicyBusy(false);
+      setConfirmingApply(false);
+    }
+  };
+
+  const canManagePolicy =
+    available &&
+    config.baseUsername !== '' &&
+    Object.values(config.secrets).every((secret) => secret.set);
+
   const fieldError = (key: keyof ConfigValues) =>
     errors[key] && (
       <span className="ui-field-error" role="alert">
@@ -146,6 +190,7 @@ export function ConfigForm() {
   };
 
   return (
+    <>
     <FormPage
       crumbs={crumbs}
       title="Configuração do Splunk On-Call"
@@ -192,6 +237,73 @@ export function ConfigForm() {
             {fieldError('baseUsername')}
           </label>
         </div>
+      </FormSection>
+      <FormSection
+        title="Política no Splunk"
+        description="O plugin cria e mantém a política dedicada: usuário base no primeiro passo e o fallback no seguinte."
+      >
+        {!canManagePolicy ? (
+          <p className="muted">
+            Salve a conexão (credenciais) e o usuário base para criar ou atualizar a política.
+          </p>
+        ) : config.escalationPolicy ? (
+          <div className="ui-fields">
+            <p className="ui-field ui-field--wide">
+              Usa a configuração salva ({config.escalationPolicy}). Substitui os passos da política pelo
+              usuário base e pelo fallback.
+            </p>
+            <button
+              type="button"
+              className="btn"
+              disabled={policyBusy}
+              onClick={() => setConfirmingApply(true)}
+            >
+              Aplicar usuário base e fallback
+            </button>
+          </div>
+        ) : splunkTeams === null ? (
+          <div className="ui-fields">
+            <p className="ui-field ui-field--wide">Ainda não há política. Escolha o time do Splunk para criá-la.</p>
+            <button
+              type="button"
+              className="btn"
+              disabled={policyBusy}
+              onClick={() => void loadSplunkTeams()}
+            >
+              Carregar times do Splunk
+            </button>
+          </div>
+        ) : (
+          <div className="ui-fields">
+            <label className="ui-field">
+              Time do Splunk
+              <select value={teamSlug} onChange={(e) => setTeamSlug(e.target.value)}>
+                {splunkTeams.map((t) => (
+                  <option key={t.slug} value={t.slug}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="ui-field">
+              Nome da política
+              <input
+                type="text"
+                placeholder="Plantão365 - nome da equipe"
+                value={policyName}
+                onChange={(e) => setPolicyName(e.target.value)}
+              />
+            </label>
+            <button
+              type="button"
+              className="btn primary"
+              disabled={policyBusy || !teamSlug}
+              onClick={() => void applyPolicy(false)}
+            >
+              Criar política no Splunk
+            </button>
+          </div>
+        )}
       </FormSection>
       <FormSection title="Cadência" description="Quando o plugin lê a escala e atualiza quem recebe a chamada.">
         <div className="ui-fields">
@@ -261,5 +373,16 @@ export function ConfigForm() {
       </FormSection>
       <FormActions busy={busy} saveDisabled={!available} onCancel={back} />
     </FormPage>
+      {confirmingApply && (
+        <ConfirmDialog
+          title="Substituir os passos da política?"
+          message={`Os passos de ${config.escalationPolicy} serão substituídos: usuário base no primeiro passo e o fallback no seguinte. Passos criados à mão no Splunk serão perdidos.`}
+          confirmLabel="Substituir"
+          busy={policyBusy}
+          onConfirm={() => void applyPolicy(true)}
+          onCancel={() => setConfirmingApply(false)}
+        />
+      )}
+    </>
   );
 }

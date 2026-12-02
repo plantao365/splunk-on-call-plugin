@@ -151,6 +151,10 @@ function setup(world: World, providerOver: Partial<OnCallProvider> = {}) {
     createOverride: vi.fn(async () => `ovr-${Math.random().toString(36).slice(2, 8)}`),
     assignOverride: vi.fn(async () => undefined),
     deleteOverride: vi.fn(async () => undefined),
+    listTeams: vi.fn(async () => []),
+    getPolicy: vi.fn(async () => ({ slug: 'pol-abc', steps: [] })),
+    createPolicy: vi.fn(async () => 'pol-new'),
+    updatePolicySteps: vi.fn(async () => undefined),
     ...providerOver,
   };
   const emails: PluginEmail[] = [];
