@@ -10,6 +10,9 @@ export const HISTORY_PATH = `${SPLUNK_PATH}/history`;
 export const MEMBERS_PATH = `${SPLUNK_PATH}/members`;
 export const ROTATION_PATH = `${SPLUNK_PATH}/rotation`;
 export const REMINDERS_PATH = `${SPLUNK_PATH}/reminders`;
+export const REMINDERS_TAB_PATH = `${CONFIG_PATH}?tab=reminders`;
+export const REMINDER_NEW_PATH = `${REMINDERS_PATH}/new`;
+export const reminderPath = (key: string) => `${REMINDERS_PATH}/${key}`;
 export const runPath = (id: string) => `${HISTORY_PATH}/${id}`;
 
 /** Permissões declaradas em plantao365.plugin.json (o kernel prefixa com o id do plugin). */

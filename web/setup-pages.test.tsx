@@ -5,7 +5,8 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { registerWebSdk, type PermissionRequirement } from '@plantao365/web-sdk';
 import { MembersPage } from './MembersPage';
-import { RemindersPage } from './RemindersPage';
+import { ReminderForm } from './ReminderForm';
+import { RemindersList } from './RemindersList';
 import { RotationPage } from './RotationPage';
 import { PERMISSION, type SplunkConfig } from './types';
 
@@ -168,51 +169,64 @@ describe('RotationPage', () => {
   });
 });
 
-describe('RemindersPage', () => {
-  it('sugestão preenche 3 avisos e salva com os minutos certos', async () => {
-    const host = setupHost({
-      [`GET ${API}/config`]: { available: true, config: CONFIG },
-      [`GET ${API}/reminders/log`]: { entries: [] },
-    });
+const RULES = [
+  { kind: 'before', minutes: 60, assignee: true, fallback: true },
+  { kind: 'end', minutes: 10, assignee: false, fallback: true },
+] as const;
+
+function renderForm(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/ext/splunk-on-call/config" element={<p>Configuração</p>} />
+        <Route path="/ext/splunk-on-call/reminders/new" element={<ReminderForm />} />
+        <Route path="/ext/splunk-on-call/reminders/:key" element={<ReminderForm />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+describe('RemindersList', () => {
+  const noop = () => undefined;
+  const renderList = (rules: unknown[]) =>
+    render(
+      <MemoryRouter>
+        <RemindersList rules={rules as never} onChange={noop} />
+      </MemoryRouter>,
+    );
+
+  it('sem avisos mostra o convite com a sugestão, que salva os 3 avisos', async () => {
+    const host = setupHost({ [`GET ${API}/reminders/log`]: { entries: [] } });
     const user = userEvent.setup();
-    renderPage('/ext/splunk-on-call/reminders', <RemindersPage />);
-    await user.click(await screen.findByRole('button', { name: 'Usar sugestão' }));
-    expect(screen.getAllByRole('group', { name: /Aviso \d/ })).toHaveLength(3);
-    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    renderList([]);
+    expect(screen.getAllByRole('link', { name: 'Novo aviso' })).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Usar sugestão' }));
     await waitFor(() => expect(host.writes()).toHaveLength(1));
-    expect(host.writes()[0]![1]).toBe(`${API}/reminders`);
-    expect((host.writes()[0]![2] as { rules: { kind: string; minutes: number }[] }).rules.map((r) => [r.kind, r.minutes])).toEqual([
+    expect(
+      (host.writes()[0]![2] as { rules: { kind: string; minutes: number }[] }).rules.map((r) => [r.kind, r.minutes]),
+    ).toEqual([
       ['before', 1440],
       ['before', 60],
       ['start', 0],
     ]);
   });
 
-  it('exige ao menos um destinatário e recusa aviso repetido', async () => {
-    const host = setupHost({
-      [`GET ${API}/config`]: {
-        available: true,
-        config: { ...CONFIG, reminders: [{ kind: 'start', minutes: 0, assignee: true, fallback: false }] },
-      },
-      [`GET ${API}/reminders/log`]: { entries: [] },
-    });
+  it('lista, busca e filtra por momento', async () => {
+    setupHost({ [`GET ${API}/reminders/log`]: { entries: [] } });
     const user = userEvent.setup();
-    renderPage('/ext/splunk-on-call/reminders', <RemindersPage />);
-    await user.click(await screen.findByLabelText('Plantonista recebe o aviso 1'));
-    await user.click(screen.getByRole('button', { name: 'Salvar' }));
-    expect(screen.getByRole('alert').textContent).toContain('ao menos um destinatário');
-    await user.click(screen.getByLabelText('Plantonista recebe o aviso 1'));
-    await user.selectOptions(screen.getByLabelText('Momento do aviso 1'), 'end');
-    await user.click(screen.getByRole('button', { name: 'Adicionar aviso' }));
-    await user.selectOptions(screen.getByLabelText('Momento do aviso 2'), 'end');
-    await user.click(screen.getByRole('button', { name: 'Salvar' }));
-    expect(screen.getByRole('alert').textContent).toContain('já existe um aviso igual');
-    expect(host.writes()).toEqual([]);
+    renderList([...RULES]);
+    expect(screen.getByText('1 h antes do início')).toBeTruthy();
+    expect(screen.getByText('10 min depois do fim')).toBeTruthy();
+    expect(screen.getByText('2 de 2 registros')).toBeTruthy();
+    await user.selectOptions(screen.getByLabelText('Momento'), 'end');
+    expect(screen.queryByText('1 h antes do início')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+    await user.type(screen.getByLabelText('Buscar por momento ou destinatário'), 'zzz');
+    expect(screen.getByText('Nenhum registro encontrado para os filtros aplicados.')).toBeTruthy();
   });
 
   it('lista os avisos já enviados', async () => {
     setupHost({
-      [`GET ${API}/config`]: { available: true, config: CONFIG },
       [`GET ${API}/reminders/log`]: {
         entries: [
           {
@@ -228,8 +242,64 @@ describe('RemindersPage', () => {
         ],
       },
     });
-    renderPage('/ext/splunk-on-call/reminders', <RemindersPage />);
-    expect(await screen.findByText('1 h antes')).toBeTruthy();
-    expect(screen.getByText('Bruno (fallback)')).toBeTruthy();
+    renderList([...RULES]);
+    expect(await screen.findByText('Bruno (fallback)')).toBeTruthy();
+  });
+});
+
+describe('ReminderForm', () => {
+  const withRules = (rules: unknown[]) => ({
+    [`GET ${API}/config`]: { available: true, config: { ...CONFIG, reminders: rules } },
+  });
+
+  it('cria um aviso novo e acrescenta à lista', async () => {
+    const host = setupHost(withRules([...RULES]));
+    const user = userEvent.setup();
+    renderForm('/ext/splunk-on-call/reminders/new');
+    const amount = await screen.findByLabelText('Antecedência');
+    await user.clear(amount);
+    await user.type(amount, '15');
+    await user.selectOptions(screen.getByLabelText('Unidade'), 'min');
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(host.writes()).toHaveLength(1));
+    expect(host.writes()[0]![1]).toBe(`${API}/reminders`);
+    expect((host.writes()[0]![2] as { rules: unknown[] }).rules).toEqual([
+      ...RULES,
+      { kind: 'before', minutes: 15, assignee: true, fallback: true },
+    ]);
+    expect(await screen.findByText('Configuração')).toBeTruthy();
+  });
+
+  it('bloqueia aviso repetido e sem destinatário', async () => {
+    const host = setupHost(withRules([...RULES]));
+    const user = userEvent.setup();
+    renderForm('/ext/splunk-on-call/reminders/new');
+    await screen.findByLabelText('Antecedência');
+    expect(screen.getByRole('alert').textContent).toContain('Já existe um aviso igual');
+    expect((screen.getByRole('button', { name: 'Salvar' }) as HTMLButtonElement).disabled).toBe(true);
+    await user.click(screen.getByLabelText('Plantonista'));
+    await user.click(screen.getByLabelText('Fallback'));
+    expect(screen.getByRole('alert').textContent).toContain('ao menos um destinatário');
+    expect(host.writes()).toEqual([]);
+  });
+
+  it('edita um aviso existente; exclui só depois da confirmação', async () => {
+    const host = setupHost(withRules([...RULES]));
+    const user = userEvent.setup();
+    renderForm('/ext/splunk-on-call/reminders/end-10');
+    expect((await screen.findByLabelText(/Depois do fim/) as HTMLInputElement).value).toBe('10');
+    await user.click(screen.getByRole('button', { name: 'Excluir' }));
+    expect(screen.getByText(/deixa de ser enviado/)).toBeTruthy();
+    expect(host.writes()).toEqual([]);
+    await user.click(screen.getAllByRole('button', { name: 'Excluir' }).at(-1)!);
+    await waitFor(() => expect(host.writes()).toHaveLength(1));
+    expect((host.writes()[0]![2] as { rules: unknown[] }).rules).toEqual([RULES[0]]);
+  });
+
+  it('aviso inexistente mostra mensagem com volta para a listagem', async () => {
+    setupHost(withRules([...RULES]));
+    renderForm('/ext/splunk-on-call/reminders/start-0');
+    expect(await screen.findByText('Aviso não encontrado.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Voltar para a listagem' })).toBeTruthy();
   });
 });

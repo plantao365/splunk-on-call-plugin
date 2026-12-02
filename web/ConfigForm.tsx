@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { api, ConfirmDialog, FormActions, FormPage, FormSection } from '@plantao365/web-sdk';
 import { InfoHint } from './InfoHint';
+import { RemindersList } from './RemindersList';
 import { SplunkTeamPicker } from './SplunkTeamPicker';
 import {
   apiPath,
@@ -23,11 +24,11 @@ import {
   type TeamUser,
 } from './types';
 
-type TabId = 'connection' | 'handoff' | 'escalation';
+type TabId = 'connection' | 'escalation' | 'reminders';
 const TABS: { id: TabId; label: string }[] = [
   { id: 'connection', label: 'Conexão' },
-  { id: 'handoff', label: 'Troca da chamada' },
-  { id: 'escalation', label: 'Escalonamento' },
+  { id: 'escalation', label: 'Troca e escalonamento' },
+  { id: 'reminders', label: 'Avisos' },
 ];
 /** Aba de cada campo, na ordem em que aparecem (a primeira com erro é aberta ao salvar). */
 const TAB_OF_FIELD: Partial<Record<keyof ConfigValues, TabId>> = {
@@ -36,7 +37,7 @@ const TAB_OF_FIELD: Partial<Record<keyof ConfigValues, TabId>> = {
   apiKey: 'connection',
   baseUsername: 'connection',
   escalationPolicy: 'connection',
-  handoffMinutes: 'handoff',
+  handoffMinutes: 'escalation',
   fallbackDelayMinutes: 'escalation',
 };
 
@@ -461,7 +462,8 @@ export function ConfigForm() {
       </FormSection>
         </>
       )}
-      {tab === 'handoff' && (
+      {tab === 'escalation' && (
+        <>
       <FormSection
         title="Troca da chamada"
         description="O plugin lê a escala publicada e troca quem recebe a chamada em cada plantão. Defina se a troca acontece antes ou depois do início do turno."
@@ -498,8 +500,6 @@ export function ConfigForm() {
           </p>
         </div>
       </FormSection>
-      )}
-      {tab === 'escalation' && (
       <FormSection title="Escalonamento" description="A chamada toca primeiro para o plantonista; se ele não atender no tempo abaixo, escala para o fallback. Quem também é avisado quando a troca falha.">
         <div className="ui-fields">
           <label className="ui-field">
@@ -537,9 +537,16 @@ export function ConfigForm() {
           )}
         </fieldset>
       </FormSection>
+        </>
+      )}
+      {tab === 'reminders' && (
+        <RemindersList
+          rules={config.reminders}
+          onChange={(reminders) => setLoaded({ ...loaded, config: { ...config, reminders } })}
+        />
       )}
       </div>
-      <FormActions busy={busy} saveDisabled={!available} onCancel={back} />
+      {tab !== 'reminders' && <FormActions busy={busy} saveDisabled={!available} onCancel={back} />}
     </FormPage>
       {confirmingApply && (
         <ConfirmDialog

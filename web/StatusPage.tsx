@@ -6,7 +6,7 @@ import {
   handoffText,
   CONFIG_PATH,
   MEMBERS_PATH,
-  REMINDERS_PATH,
+  REMINDERS_TAB_PATH,
   ROTATION_PATH,
   formatDateTime,
   HISTORY_PATH,
@@ -81,7 +81,7 @@ export function StatusPage() {
       <Link to={ROTATION_PATH} className="btn">
         Rotação
       </Link>
-      <Link to={REMINDERS_PATH} className="btn">
+      <Link to={REMINDERS_TAB_PATH} className="btn">
         Avisos
       </Link>
       <Link to={CONFIG_PATH} className="btn primary">
