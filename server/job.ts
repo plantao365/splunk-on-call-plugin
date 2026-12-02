@@ -1,5 +1,4 @@
-import { isCycleDue } from './cadence.js';
-import type { Cadence } from './config.js';
+import { isRefreshDue } from './refresh.js';
 import { syncTeam, type SyncDeps, type SyncTrigger } from './sync.js';
 
 /** Intervalo do job: só decide quem precisa sincronizar; o trabalho pesado roda por ciclo ou por pedido. */
@@ -13,8 +12,6 @@ const RETRY_AFTER_SKIPPED_MS = 6 * 60 * 60_000;
 
 interface TeamState {
   team_id: string;
-  cadence: Cadence;
-  run_hour: number;
   last_success: Date | null;
   last_run: Date | null;
   last_status: string | null;
@@ -26,12 +23,12 @@ export interface DueTeam {
   trigger: SyncTrigger;
 }
 
-/** Equipes ativas com pedido de ressincronização vencido (evento) ou ciclo vencido (cadência). */
+/** Equipes ativas com pedido de ressincronização vencido (evento) ou releitura periódica vencida. */
 export async function findDueTeams(deps: SyncDeps): Promise<DueTeam[]> {
   const now = deps.now();
   const rows = await deps.withSchema((tx) =>
     tx<TeamState[]>`
-      select c.team_id::text as team_id, c.cadence, c.run_hour,
+      select c.team_id::text as team_id,
         (select max(r.finished_at) from sync_runs r
           where r.team_id = c.team_id and r.status = 'success') as last_success,
         (select max(r.finished_at) from sync_runs r where r.team_id = c.team_id) as last_run,
@@ -48,7 +45,7 @@ export async function findDueTeams(deps: SyncDeps): Promise<DueTeam[]> {
       due.push({ teamId: r.team_id, trigger: 'schedule-impact' });
       continue;
     }
-    if (!isCycleDue(r.cadence, r.run_hour, now, r.last_success)) continue;
+    if (!isRefreshDue(now, r.last_success)) continue;
     const wait = r.last_status === 'skipped' ? RETRY_AFTER_SKIPPED_MS : RETRY_AFTER_MS;
     if (!r.last_run || now.getTime() - r.last_run.getTime() >= wait) {
       due.push({ teamId: r.team_id, trigger: 'scheduled' });

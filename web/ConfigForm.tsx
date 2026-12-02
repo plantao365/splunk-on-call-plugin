@@ -3,15 +3,18 @@ import { useNavigate } from 'react-router';
 import { api, ConfirmDialog, FormActions, FormPage, FormSection } from '@plantao365/web-sdk';
 import {
   apiPath,
-  CADENCE_LABEL,
+  HANDOFF_DIRECTION_LABEL,
+  handoffOffsetOf,
+  handoffText,
+  MAX_OFFSET_MINUTES,
   SECRET_FIELDS,
   SECRET_LABEL,
   SPLUNK_PATH,
   valuesFrom,
   validateConfig,
-  type Cadence,
   type ConfigErrors,
   type ConfigValues,
+  type HandoffDirection,
   type SecretField,
   type SplunkConfig,
   type SplunkTeam,
@@ -23,7 +26,7 @@ interface ConfigResponse {
   config: SplunkConfig;
 }
 
-/** Configuração da integração da equipe ativa: conexão, cadência e fallback (rota própria). */
+/** Configuração da integração da equipe ativa: conexão, troca da chamada e fallback (rota própria). */
 export function ConfigForm() {
   const navigate = useNavigate();
   const [loaded, setLoaded] = useState<ConfigResponse | null>(null);
@@ -97,8 +100,7 @@ export function ConfigForm() {
         apiPath('/config'),
         {
           enabled: values.enabled,
-          cadence: values.cadence,
-          runHour: Number(values.runHour),
+          handoffOffsetMinutes: handoffOffsetOf(values),
           apiUrl: values.apiUrl.trim(),
           escalationPolicy: values.escalationPolicy.trim(),
           baseUsername: values.baseUsername.trim(),
@@ -306,30 +308,40 @@ export function ConfigForm() {
           </div>
         )}
       </FormSection>
-      <FormSection title="Cadência" description="Quando o plugin lê a escala e atualiza quem recebe a chamada.">
+      <FormSection
+        title="Troca da chamada"
+        description="O plugin lê a escala publicada e troca quem recebe a chamada em cada plantão. Defina se a troca acontece antes ou depois do início do turno."
+      >
         <div className="ui-fields">
           <label className="ui-field">
-            Frequência
-            <select value={values.cadence} onChange={(e) => set({ cadence: e.target.value as Cadence })}>
-              {(Object.keys(CADENCE_LABEL) as Cadence[]).map((c) => (
-                <option key={c} value={c}>
-                  {CADENCE_LABEL[c]}
+            Momento da troca
+            <select
+              value={values.handoffDirection}
+              onChange={(e) => set({ handoffDirection: e.target.value as HandoffDirection })}
+            >
+              {(Object.keys(HANDOFF_DIRECTION_LABEL) as HandoffDirection[]).map((d) => (
+                <option key={d} value={d}>
+                  {HANDOFF_DIRECTION_LABEL[d]}
                 </option>
               ))}
             </select>
           </label>
           <label className="ui-field">
-            Hora da sincronização
+            Minutos de diferença
             <input
               type="number"
               min={0}
-              max={23}
-              value={values.runHour}
-              aria-invalid={errors.runHour ? true : undefined}
-              onChange={(e) => set({ runHour: e.target.value })}
+              max={MAX_OFFSET_MINUTES}
+              value={values.handoffMinutes}
+              aria-invalid={errors.handoffMinutes ? true : undefined}
+              onChange={(e) => set({ handoffMinutes: e.target.value })}
             />
-            {fieldError('runHour')}
+            {fieldError('handoffMinutes')}
           </label>
+          <p className="ui-field ui-field--wide muted">
+            Hoje: a chamada troca {handoffText(handoffOffsetOf(values))}. Com 0 minutos, a troca é
+            exatamente no início. O fim de cada plantão acompanha a mesma diferença.
+          </p>
         </div>
       </FormSection>
       <FormSection title="Fallback" description="Quem também é avisado quando a troca falha ou o plantonista não atende.">

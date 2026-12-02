@@ -1,5 +1,5 @@
 import type { PluginEmail, PluginLogger, PluginSql, PluginTx } from '@plantao365/plugin-sdk';
-import { horizonEnd, localDateString } from './cadence.js';
+import { horizonEnd, localDateString, MAX_OFFSET_MINUTES } from './refresh.js';
 import { getConfig, readSecrets, type ConfigDto } from './config.js';
 import type { SecretCipher } from './crypto.js';
 import {
@@ -13,6 +13,8 @@ import {
  *
  * O Splunk não tem "definir quem está de plantão"; ele tem overrides agendados. Cada turno
  * publicado vira um override do usuário base da policy, atribuído ao plantonista do turno.
+ * A troca acontece no início do turno deslocado pelo `handoffOffsetMinutes` da equipe (antes ou
+ * depois); início e fim andam juntos, então turnos seguidos continuam sem lacuna nem sobreposição.
  * O plugin guarda o que criou (`managed_overrides`) para reconciliar: mantém o que já está
  * certo, cria o que falta e remove o que deixou de valer. Só mexe nos seus próprios overrides.
  */
@@ -124,7 +126,17 @@ interface Loaded {
   managed: Managed[];
 }
 
-async function loadShifts(tx: PluginTx, teamId: string, to: Date): Promise<Shift[]> {
+/** Turnos publicados que podem cair na janela [now, to) depois de deslocados por `offsetMinutes`. */
+async function loadShifts(
+  tx: PluginTx,
+  teamId: string,
+  now: Date,
+  to: Date,
+  offsetMinutes: number,
+): Promise<Shift[]> {
+  const margin = MAX_OFFSET_MINUTES * 60_000;
+  const from = new Date(now.getTime() - margin);
+  const until = new Date(to.getTime() + margin);
   const rows = await tx<
     { starts_at: Date; ends_at: Date; user_id: string; name: string; email: string }[]
   >`
@@ -133,15 +145,18 @@ async function loadShifts(tx: PluginTx, teamId: string, to: Date): Promise<Shift
     join schedules sc on sc.id = s.schedule_id
     join users u on u.id = s.user_id
     where sc.team_id = ${teamId} and sc.status = 'published'
-      and s.ends_at > s.starts_at and s.ends_at > now() and s.starts_at < ${to}
+      and s.ends_at > s.starts_at and s.ends_at > ${from} and s.starts_at < ${until}
     order by s.starts_at`;
-  return rows.map((r) => ({
-    startsAt: r.starts_at,
-    endsAt: r.ends_at,
-    userId: r.user_id,
-    userName: r.name,
-    email: r.email,
-  }));
+  const shift = offsetMinutes * 60_000;
+  return rows
+    .map((r) => ({
+      startsAt: new Date(r.starts_at.getTime() + shift),
+      endsAt: new Date(r.ends_at.getTime() + shift),
+      userId: r.user_id,
+      userName: r.name,
+      email: r.email,
+    }))
+    .filter((s) => s.endsAt > now && s.startsAt < to);
 }
 
 const loadManaged = async (tx: PluginTx, teamId: string, policy: string): Promise<Managed[]> =>
@@ -189,11 +204,11 @@ export async function syncTeam(
       await tx`update team_config set sync_lock_until = null where team_id = ${teamId}`;
       return skipped('Integração desativada ou incompleta.');
     }
-    const to = horizonEnd(config.cadence, startedAt);
+    const to = horizonEnd(startedAt);
     return {
       config,
       secrets,
-      shifts: await loadShifts(tx, teamId, to),
+      shifts: await loadShifts(tx, teamId, startedAt, to, config.handoffOffsetMinutes),
       managed: await loadManaged(tx, teamId, config.escalationPolicy),
     };
   });
@@ -316,7 +331,7 @@ export async function syncTeam(
 
   // Fase C: grava o histórico, solta a trava e, se deu problema, avisa o fallback.
   const finishedAt = deps.now();
-  const period = [localDateString(startedAt), localDateString(horizonEnd(config.cadence, startedAt))] as const;
+  const period = [localDateString(startedAt), localDateString(horizonEnd(startedAt))] as const;
   return deps.withSchema(async (tx): Promise<RunSummary> => {
     let fallbackApplied = false;
     if ((status === 'failed' || status === 'partial') && config.fallbackUserIds.length > 0) {

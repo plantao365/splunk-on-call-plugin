@@ -1,14 +1,12 @@
 import type { PluginTx } from '@plantao365/plugin-sdk';
 import { maskSecret, type SecretCipher } from './crypto.js';
+import { MAX_OFFSET_MINUTES } from './refresh.js';
 
 /*
  * Configuração da integração por equipe. As queries usam nomes sem schema: rodam em
  * `ctx.withSchema`, que põe `plugin_splunk_on_call` no search_path. As credenciais só entram e
  * saem cifradas; a API devolve apenas se existem e uma dica com os últimos 4 caracteres.
  */
-
-export const CADENCES = ['daily', 'weekly', 'monthly'] as const;
-export type Cadence = (typeof CADENCES)[number];
 
 export const SECRET_FIELDS = ['apiId', 'apiKey', 'routingKey'] as const;
 export type SecretField = (typeof SECRET_FIELDS)[number];
@@ -33,8 +31,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface ConfigInput {
   enabled: boolean;
-  cadence: Cadence;
-  runHour: number;
+  /** Minutos entre o início do plantão e a troca da chamada: negativo = antes, positivo = depois. */
+  handoffOffsetMinutes: number;
   apiUrl: string;
   escalationPolicy: string;
   /** Usuário "base" da policy dedicada: os overrides do plugin recaem sobre ele. */
@@ -53,8 +51,7 @@ export interface SecretState {
 
 export interface ConfigDto {
   enabled: boolean;
-  cadence: Cadence;
-  runHour: number;
+  handoffOffsetMinutes: number;
   apiUrl: string;
   escalationPolicy: string;
   baseUsername: string;
@@ -67,8 +64,7 @@ export interface ConfigDto {
 interface Row {
   team_id: string;
   enabled: boolean;
-  cadence: Cadence;
-  run_hour: number;
+  handoff_offset_minutes: number;
   api_url: string;
   api_id_enc: string | null;
   api_key_enc: string | null;
@@ -85,8 +81,7 @@ interface Row {
 
 export const DEFAULT_CONFIG: ConfigDto = {
   enabled: false,
-  cadence: 'daily',
-  runHour: 6,
+  handoffOffsetMinutes: 0,
   apiUrl: DEFAULT_API_URL,
   escalationPolicy: '',
   baseUsername: '',
@@ -143,12 +138,13 @@ export function parseConfigInput(body: unknown): { value?: ConfigInput; errors: 
   const enabled = body.enabled === true;
   if (typeof body.enabled !== 'boolean') errors.push('Informe se a integração está ativa.');
 
-  const cadence = body.cadence as Cadence;
-  if (!CADENCES.includes(cadence)) errors.push('Cadência inválida: use diária, semanal ou mensal.');
-
-  const runHour = body.runHour;
-  if (typeof runHour !== 'number' || !Number.isInteger(runHour) || runHour < 0 || runHour > 23) {
-    errors.push('O horário deve ser uma hora cheia entre 0 e 23.');
+  const offset = body.handoffOffsetMinutes;
+  if (
+    typeof offset !== 'number' ||
+    !Number.isInteger(offset) ||
+    Math.abs(offset) > MAX_OFFSET_MINUTES
+  ) {
+    errors.push(`A troca da chamada deve ficar entre ${MAX_OFFSET_MINUTES} minutos antes e ${MAX_OFFSET_MINUTES} depois do início do plantão.`);
   }
 
   let apiUrl = '';
@@ -193,8 +189,7 @@ export function parseConfigInput(body: unknown): { value?: ConfigInput; errors: 
     errors,
     value: {
       enabled,
-      cadence,
-      runHour: runHour as number,
+      handoffOffsetMinutes: offset as number,
       apiUrl,
       escalationPolicy: policy!,
       baseUsername: base!,
@@ -207,8 +202,7 @@ export function parseConfigInput(body: unknown): { value?: ConfigInput; errors: 
 
 const toDto = (r: Row): ConfigDto => ({
   enabled: r.enabled,
-  cadence: r.cadence,
-  runHour: r.run_hour,
+  handoffOffsetMinutes: r.handoff_offset_minutes,
   apiUrl: r.api_url,
   escalationPolicy: r.escalation_policy,
   baseUsername: r.base_username,
@@ -287,17 +281,17 @@ export async function saveConfig(
 
   const [row] = await tx<Row[]>`
     insert into team_config (
-      team_id, enabled, cadence, run_hour, api_url,
+      team_id, enabled, handoff_offset_minutes, api_url,
       api_id_enc, api_key_enc, routing_key_enc, api_id_hint, api_key_hint, routing_key_hint,
       escalation_policy, base_username, fallback_user_ids, fallback_delay_minutes, updated_by, updated_at
     ) values (
-      ${teamId}, ${input.enabled}, ${input.cadence}, ${input.runHour}, ${input.apiUrl},
+      ${teamId}, ${input.enabled}, ${input.handoffOffsetMinutes}, ${input.apiUrl},
       ${enc.apiId}, ${enc.apiKey}, ${enc.routingKey}, ${hint.apiId}, ${hint.apiKey}, ${hint.routingKey},
       ${input.escalationPolicy}, ${input.baseUsername}, ${input.fallbackUserIds}::uuid[], ${input.fallbackDelayMinutes},
       ${actorId}, now()
     )
     on conflict (team_id) do update set
-      enabled = excluded.enabled, cadence = excluded.cadence, run_hour = excluded.run_hour,
+      enabled = excluded.enabled, handoff_offset_minutes = excluded.handoff_offset_minutes,
       api_url = excluded.api_url,
       api_id_enc = excluded.api_id_enc, api_key_enc = excluded.api_key_enc,
       routing_key_enc = excluded.routing_key_enc,

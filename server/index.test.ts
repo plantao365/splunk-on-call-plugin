@@ -7,8 +7,7 @@ const KEK = `1:${randomBytes(32).toString('base64')}`;
 const ROW = {
   team_id: 't1',
   enabled: true,
-  cadence: 'daily',
-  run_hour: 6,
+  handoff_offset_minutes: 0,
   api_url: 'https://api.victorops.com',
   api_id_enc: 'v1.1.SEGREDO-ID.x',
   api_key_enc: 'v1.1.SEGREDO-KEY.x',
@@ -148,8 +147,7 @@ describe('GET /config', () => {
 describe('PUT /config', () => {
   const body = {
     enabled: false,
-    cadence: 'daily',
-    runHour: 6,
+    handoffOffsetMinutes: 0,
     apiUrl: 'https://api.victorops.com',
     escalationPolicy: '',
     baseUsername: '',

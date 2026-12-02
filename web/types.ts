@@ -79,9 +79,9 @@ export interface SplunkStatus {
   available: boolean;
   configured: boolean;
   enabled: boolean;
-  cadence?: Cadence;
+  handoffOffsetMinutes?: number;
   lastRun: Run | null;
-  nextCycleAt: string | null;
+  nextSyncAt: string | null;
 }
 
 export const formatDateTime = (iso: string) =>
@@ -97,11 +97,23 @@ export const runSummary = (run: Run): string => {
   return run.changed ? parts.join(', ') : 'Nada mudou: o Splunk já estava correto.';
 };
 
-export type Cadence = 'daily' | 'weekly' | 'monthly';
-export const CADENCE_LABEL: Record<Cadence, string> = {
-  daily: 'Diária',
-  weekly: 'Semanal',
-  monthly: 'Mensal',
+/** Maior deslocamento da troca da chamada (12 h), igual ao da API. */
+export const MAX_OFFSET_MINUTES = 720;
+
+export type HandoffDirection = 'before' | 'after';
+export const HANDOFF_DIRECTION_LABEL: Record<HandoffDirection, string> = {
+  before: 'Antes do início do plantão',
+  after: 'Depois do início do plantão',
+};
+
+/** Quando a chamada troca em relação ao início do plantão, em linguagem corrente. */
+export const handoffText = (offsetMinutes: number): string => {
+  if (offsetMinutes === 0) return 'no início do plantão';
+  const minutes = Math.abs(offsetMinutes);
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  const amount = [hours > 0 ? `${hours} h` : '', rest > 0 ? `${rest} min` : ''].filter(Boolean).join(' ');
+  return `${amount} ${offsetMinutes < 0 ? 'antes' : 'depois'} do início do plantão`;
 };
 
 export const SECRET_FIELDS = ['apiId', 'apiKey', 'routingKey'] as const;
@@ -120,8 +132,7 @@ export interface SecretState {
 
 export interface SplunkConfig {
   enabled: boolean;
-  cadence: Cadence;
-  runHour: number;
+  handoffOffsetMinutes: number;
   apiUrl: string;
   escalationPolicy: string;
   baseUsername: string;
@@ -144,8 +155,8 @@ export interface TeamMember {
 /** Valores do formulário: credenciais só têm texto quando a pessoa digita um valor novo. */
 export interface ConfigValues {
   enabled: boolean;
-  cadence: Cadence;
-  runHour: string;
+  handoffDirection: HandoffDirection;
+  handoffMinutes: string;
   apiUrl: string;
   escalationPolicy: string;
   baseUsername: string;
@@ -160,10 +171,16 @@ export type ConfigErrors = Partial<Record<keyof ConfigValues, string>>;
 
 const HOST_PATTERN = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i;
 
+/** Deslocamento assinado (negativo = antes) a partir dos campos do formulário. */
+export const handoffOffsetOf = (values: Pick<ConfigValues, 'handoffDirection' | 'handoffMinutes'>): number => {
+  const minutes = Number(values.handoffMinutes) || 0;
+  return values.handoffDirection === 'before' && minutes !== 0 ? -minutes : minutes;
+};
+
 export const valuesFrom = (config: SplunkConfig): ConfigValues => ({
   enabled: config.enabled,
-  cadence: config.cadence,
-  runHour: String(config.runHour),
+  handoffDirection: config.handoffOffsetMinutes > 0 ? 'after' : 'before',
+  handoffMinutes: String(Math.abs(config.handoffOffsetMinutes)),
   apiUrl: config.apiUrl,
   escalationPolicy: config.escalationPolicy,
   baseUsername: config.baseUsername,
@@ -177,8 +194,10 @@ export const valuesFrom = (config: SplunkConfig): ConfigValues => ({
 /** Validação do cliente (a API valida de novo): ativar exige endereço e as três credenciais. */
 export function validateConfig(values: ConfigValues, config: SplunkConfig): ConfigErrors {
   const errors: ConfigErrors = {};
-  const hour = Number(values.runHour);
-  if (!Number.isInteger(hour) || hour < 0 || hour > 23) errors.runHour = 'Informe uma hora entre 0 e 23.';
+  const offset = Number(values.handoffMinutes);
+  if (values.handoffMinutes.trim() === '' || !Number.isInteger(offset) || offset < 0 || offset > MAX_OFFSET_MINUTES) {
+    errors.handoffMinutes = `Informe entre 0 e ${MAX_OFFSET_MINUTES} minutos.`;
+  }
   const delay = Number(values.fallbackDelayMinutes);
   if (!Number.isInteger(delay) || delay < 0 || delay > 1440) {
     errors.fallbackDelayMinutes = 'Informe entre 0 e 1440 minutos.';

@@ -97,8 +97,7 @@ const API_KEY = 'key-secreta';
 const configRow = (over: Record<string, unknown> = {}) => ({
   team_id: 't1',
   enabled: true,
-  cadence: 'daily',
-  run_hour: 6,
+  handoff_offset_minutes: 0,
   api_url: 'https://api.victorops.com',
   api_id_enc: cipher.encrypt(API_ID, { teamId: 't1', field: 'api_id' }),
   api_key_enc: cipher.encrypt(API_KEY, { teamId: 't1', field: 'api_key' }),
@@ -302,7 +301,47 @@ describe('syncTeam', () => {
     expect(t.provider.createOverride).toHaveBeenCalledTimes(1);
   });
 
-  it('falha numa execução por evento pede nova tentativa em ~1 hora; por cadência não', async () => {
+  it('troca antes do início: início e fim do override andam juntos pelo deslocamento', async () => {
+    const rows = [FUTURE, NEXT].map((s) => ({ starts_at: s.startsAt, ends_at: s.endsAt, user_id: s.userId, name: s.userName, email: s.email }));
+    const t = setup({ config: configRow({ handoff_offset_minutes: -15 }), shifts: rows });
+    const result = await syncTeam(t.deps, 't1', 'scheduled');
+
+    expect(result.status).toBe('success');
+    expect(t.provider.createOverride).toHaveBeenNthCalledWith(1, {
+      username: 'plantao365-base',
+      start: '2026-12-03T08:45:00.000Z',
+      end: '2026-12-03T20:45:00.000Z',
+    });
+    // o turno seguinte começa onde o anterior termina: sem lacuna nem sobreposição
+    expect(t.provider.createOverride).toHaveBeenNthCalledWith(2, {
+      username: 'plantao365-base',
+      start: '2026-12-03T20:45:00.000Z',
+      end: '2026-12-04T08:45:00.000Z',
+    });
+  });
+
+  it('troca depois do início desloca o override para frente', async () => {
+    const rows = [{ starts_at: FUTURE.startsAt, ends_at: FUTURE.endsAt, user_id: 'u-ana', name: 'Ana', email: 'ana@x.com' }];
+    const t = setup({ config: configRow({ handoff_offset_minutes: 30 }), shifts: rows });
+    await syncTeam(t.deps, 't1', 'scheduled');
+    expect(t.provider.createOverride).toHaveBeenCalledWith({
+      username: 'plantao365-base',
+      start: '2026-12-03T09:30:00.000Z',
+      end: '2026-12-03T21:30:00.000Z',
+    });
+  });
+
+  it('turno que só entra na janela depois do deslocamento é ignorado quando já acabou', async () => {
+    // turno terminou 10 min antes de agora; com +60 min de deslocamento ainda estaria valendo
+    const ended = { starts_at: new Date('2026-12-03T00:00:00Z'), ends_at: new Date('2026-12-02T14:50:00Z'), user_id: 'u-ana', name: 'Ana', email: 'ana@x.com' };
+    const early = { ...ended, starts_at: new Date('2026-12-02T02:50:00Z') };
+    const t = setup({ config: configRow({ handoff_offset_minutes: -30 }), shifts: [early] });
+    const result = await syncTeam(t.deps, 't1', 'scheduled');
+    expect(t.provider.createOverride).not.toHaveBeenCalled();
+    expect(result.status).toBe('skipped');
+  });
+
+  it('falha numa execução por evento pede nova tentativa em ~1 hora; por releitura periódica não', async () => {
     const failing = {
       healthCheck: vi.fn(async () => {
         throw new ProviderError('unavailable', 'fora', 503);

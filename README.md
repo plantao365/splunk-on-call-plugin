@@ -2,9 +2,9 @@
 
 # Splunk On-Call: plugin do Plantão365
 
-Troca quem recebe a chamada no Splunk On-Call conforme a escala de plantão publicada, numa cadência diária, semanal ou mensal, com fallback para notificar usuários extras.
+Troca quem recebe a chamada no Splunk On-Call conforme a escala de plantão publicada, trocando a chamada no início de cada plantão (com deslocamento antes ou depois, configurável), com fallback para notificar usuários extras.
 
-> **Status: em desenvolvimento.** Configuração por equipe, sincronização por cadência e por mudança na escala, status e histórico.
+> **Status: em desenvolvimento.** Configuração por equipe, leitura periódica da escala e por mudança nela, status e histórico.
 
 ## Requisitos
 

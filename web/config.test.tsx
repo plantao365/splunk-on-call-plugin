@@ -16,8 +16,7 @@ const MEMBERS = [
 
 const EMPTY: SplunkConfig = {
   enabled: false,
-  cadence: 'daily',
-  runHour: 6,
+  handoffOffsetMinutes: 0,
   apiUrl: 'https://api.victorops.com',
   escalationPolicy: '',
   baseUsername: '',
@@ -95,7 +94,7 @@ afterEach(cleanup);
 describe('status', () => {
   it('sem configuração mostra o EmptyState com o CTA Configurar', async () => {
     setupHost(ADMIN, {
-      [`GET ${API}/status`]: { available: true, configured: false, enabled: false, lastRun: null, nextCycleAt: null },
+      [`GET ${API}/status`]: { available: true, configured: false, enabled: false, lastRun: null, nextSyncAt: null },
     });
     renderAt('/ext/splunk-on-call');
     expect(await screen.findByText(/Integração não configurada/)).toBeTruthy();
@@ -104,7 +103,7 @@ describe('status', () => {
 
   it('sem a chave de criptografia avisa que está indisponível', async () => {
     setupHost(ADMIN, {
-      [`GET ${API}/status`]: { available: false, configured: false, enabled: false, lastRun: null, nextCycleAt: null },
+      [`GET ${API}/status`]: { available: false, configured: false, enabled: false, lastRun: null, nextSyncAt: null },
     });
     renderAt('/ext/splunk-on-call');
     expect(await screen.findByText(/chave de criptografia não está configurada/)).toBeTruthy();
@@ -112,7 +111,7 @@ describe('status', () => {
 
   it('quem só vê o histórico não tem o botão Configurar', async () => {
     setupHost([PERMISSION.viewHistory], {
-      [`GET ${API}/status`]: { available: true, configured: true, enabled: true, lastRun: null, nextCycleAt: null },
+      [`GET ${API}/status`]: { available: true, configured: true, enabled: true, lastRun: null, nextSyncAt: null },
     });
     renderAt('/ext/splunk-on-call');
     expect(await screen.findByText(/Integração ativa/)).toBeTruthy();
@@ -156,8 +155,7 @@ describe('formulário de configuração', () => {
           `${API}/config`,
           {
             enabled: true,
-            cadence: 'daily',
-            runHour: 6,
+            handoffOffsetMinutes: 0,
             apiUrl: 'https://api.victorops.com',
             escalationPolicy: 'pol-abc',
             baseUsername: 'plantao365-base',
@@ -189,6 +187,38 @@ describe('formulário de configuração', () => {
     const body = host.writes()[0]![2] as Record<string, unknown>;
     expect(body.fallbackDelayMinutes).toBe(10);
     expect('apiKey' in body || 'apiId' in body || 'routingKey' in body).toBe(false);
+  });
+
+  it('envia a troca da chamada 15 minutos antes como deslocamento negativo', async () => {
+    const host = setupHost(ADMIN, loadRoutes(CONFIGURED));
+    const user = userEvent.setup();
+    renderAt('/ext/splunk-on-call/config');
+    await user.selectOptions(await screen.findByLabelText('Momento da troca'), 'before');
+    const minutes = screen.getByLabelText('Minutos de diferença');
+    await user.clear(minutes);
+    await user.type(minutes, '15');
+    expect(screen.getByText(/a chamada troca 15 min antes do início do plantão/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(host.writes()).toHaveLength(1));
+    expect((host.writes()[0]![2] as Record<string, unknown>).handoffOffsetMinutes).toBe(-15);
+  });
+
+  it('troca depois do início vira deslocamento positivo e valida o limite', async () => {
+    const host = setupHost(ADMIN, loadRoutes(CONFIGURED));
+    const user = userEvent.setup();
+    renderAt('/ext/splunk-on-call/config');
+    await user.selectOptions(await screen.findByLabelText('Momento da troca'), 'after');
+    const minutes = screen.getByLabelText('Minutos de diferença');
+    await user.clear(minutes);
+    await user.type(minutes, '721');
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    expect(screen.getByText('Informe entre 0 e 720 minutos.')).toBeTruthy();
+    expect(host.writes()).toEqual([]);
+    await user.clear(minutes);
+    await user.type(minutes, '30');
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(host.writes()).toHaveLength(1));
+    expect((host.writes()[0]![2] as Record<string, unknown>).handoffOffsetMinutes).toBe(30);
   });
 
   it('endereço http é recusado no cliente', async () => {

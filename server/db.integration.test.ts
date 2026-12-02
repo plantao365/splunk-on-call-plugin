@@ -100,8 +100,7 @@ describe.skipIf(!url)('SQL no Postgres real', () => {
   const input = (patch: Record<string, unknown> = {}) =>
     parseConfigInput({
       enabled: true,
-      cadence: 'daily',
-      runHour: 6,
+      handoffOffsetMinutes: 0,
       apiUrl: 'https://api.victorops.com',
       escalationPolicy: 'pol-abc',
       baseUsername: 'plantao365-base',
@@ -179,10 +178,10 @@ describe.skipIf(!url)('SQL no Postgres real', () => {
       expect(secrets).toEqual({ apiId: 'id-1', apiKey: 'key-2', routingKey: 'route-3' });
 
       // update: mantém as credenciais não enviadas e troca o resto
-      const second = await saveDefault({ cadence: 'weekly', runHour: 8, apiId: '', apiKey: '', routingKey: '' });
+      const second = await saveDefault({ handoffOffsetMinutes: -15, apiId: '', apiKey: '', routingKey: '' });
       expect(second.ok).toBe(true);
       const config = await withSchema((tx) => getConfig(tx, ids.team));
-      expect(config).toMatchObject({ cadence: 'weekly', runHour: 8, fallbackUserIds: [ids.fabio], baseUsername: 'plantao365-base' });
+      expect(config).toMatchObject({ handoffOffsetMinutes: -15, fallbackUserIds: [ids.fabio], baseUsername: 'plantao365-base' });
       expect(config.secrets.apiKey.set).toBe(true);
       expect(await withSchema((tx) => readSecrets(tx, cipher, ids.team))).toMatchObject({ apiKey: 'key-2' });
     });
@@ -330,8 +329,8 @@ describe.skipIf(!url)('SQL no Postgres real', () => {
   });
 
   describe('job', () => {
-    it('findDueTeams lê o banco: ciclo vencido e pedido por evento com debounce', async () => {
-      await saveDefault({ runHour: 0 });
+    it('findDueTeams lê o banco: releitura vencida e pedido por evento com debounce', async () => {
+      await saveDefault({});
       const { deps: d } = deps(fakeProvider());
       expect(await findDueTeams(d)).toEqual([{ teamId: ids.team, trigger: 'scheduled' }]);
 

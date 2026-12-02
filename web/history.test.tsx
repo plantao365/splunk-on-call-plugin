@@ -84,9 +84,9 @@ const activeStatus = (lastRun: Run | null) => ({
     available: true,
     configured: true,
     enabled: true,
-    cadence: 'weekly',
+    handoffOffsetMinutes: -15,
     lastRun,
-    nextCycleAt: '2026-12-07T09:00:00.000Z',
+    nextSyncAt: '2026-12-07T09:00:00.000Z',
   },
 });
 
@@ -99,8 +99,8 @@ describe('status com resultado da troca', () => {
     renderAt('/ext/splunk-on-call');
     expect(await screen.findByText(/A troca de quem recebe a chamada foi aplicada/)).toBeTruthy();
     expect(screen.getByText('Sucesso')).toBeTruthy();
-    expect(screen.getByText(/cadência semanal/)).toBeTruthy();
-    expect(screen.getByText(/Próxima sincronização/)).toBeTruthy();
+    expect(screen.getByText(/a chamada troca 15 min antes do início do plantão/)).toBeTruthy();
+    expect(screen.getByText(/Próxima leitura da escala/)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Ver detalhes' })).toBeTruthy();
   });
 
