@@ -1,0 +1,326 @@
+import { randomBytes } from 'node:crypto';
+import type { PluginEmail, PluginSql } from '@plantao365/plugin-sdk';
+import { describe, expect, it, vi } from 'vitest';
+import { createSecretCipher, parseKeyring } from './crypto.js';
+import { ProviderError, type OnCallProvider } from './provider/types.js';
+import { reconcile, syncTeam, type Desired, type Managed, type Shift, type SyncDeps } from './sync.js';
+
+const cipher = createSecretCipher(parseKeyring(`1:${randomBytes(32).toString('base64')}`));
+const NOW = new Date('2026-12-02T15:00:00Z'); // 12:00 em São Paulo
+
+const shift = (startIso: string, endIso: string, over: Partial<Shift> = {}): Shift => ({
+  startsAt: new Date(startIso),
+  endsAt: new Date(endIso),
+  userId: 'u-ana',
+  userName: 'Ana',
+  email: 'ana@x.com',
+  ...over,
+});
+const desired = (s: Shift, username = 'ana'): Desired => ({ shift: s, username });
+const managed = (id: string, startIso: string, endIso: string, username = 'ana'): Managed => ({
+  publicId: id,
+  startsAt: new Date(startIso),
+  endsAt: new Date(endIso),
+  assignedUsername: username,
+});
+
+const FUTURE = shift('2026-12-03T09:00:00Z', '2026-12-03T21:00:00Z');
+const NEXT = shift('2026-12-03T21:00:00Z', '2026-12-04T09:00:00Z', { userId: 'u-bia', userName: 'Bia', email: 'bia@x.com' });
+
+describe('reconcile', () => {
+  it('cria o que falta, mantém o que já existe e remove o que deixou de valer', () => {
+    const plan = reconcile(
+      [desired(FUTURE), desired(NEXT, 'bia')],
+      [
+        managed('keep', '2026-12-03T09:00:00Z', '2026-12-03T21:00:00Z', 'ana'),
+        managed('stale', '2026-12-05T09:00:00Z', '2026-12-05T21:00:00Z', 'zé'),
+      ],
+      NOW,
+    );
+    expect(plan.keep.map((k) => k.managed.publicId)).toEqual(['keep']);
+    expect(plan.create.map((c) => c.username)).toEqual(['bia']);
+    expect(plan.remove.map((m) => m.publicId)).toEqual(['stale']);
+    expect(plan.tooSoon).toEqual([]);
+  });
+
+  it('troca de plantonista no mesmo turno: remove o antigo e cria o novo', () => {
+    const plan = reconcile(
+      [desired(FUTURE, 'bia')],
+      [managed('old', '2026-12-03T09:00:00Z', '2026-12-03T21:00:00Z', 'ana')],
+      NOW,
+    );
+    expect(plan.create).toHaveLength(1);
+    expect(plan.remove.map((m) => m.publicId)).toEqual(['old']);
+  });
+
+  it('turno em andamento ou a menos de 30 min sem cobertura vira tooSoon, nunca criação', () => {
+    const running = shift('2026-12-02T09:00:00Z', '2026-12-02T21:00:00Z');
+    const soon = shift('2026-12-02T15:20:00Z', '2026-12-03T03:00:00Z');
+    const plan = reconcile([desired(running), desired(soon)], [], NOW);
+    expect(plan.create).toEqual([]);
+    expect(plan.tooSoon).toHaveLength(2);
+  });
+
+  it('turno em andamento já coberto é mantido; override ativo ou passado nunca é removido', () => {
+    const running = shift('2026-12-02T09:00:00Z', '2026-12-02T21:00:00Z');
+    const plan = reconcile(
+      [desired(running)],
+      [
+        managed('active', '2026-12-02T09:00:00Z', '2026-12-02T21:00:00Z'),
+        managed('active-other', '2026-12-02T10:00:00Z', '2026-12-02T20:00:00Z', 'zé'),
+      ],
+      NOW,
+    );
+    expect(plan.keep).toHaveLength(1);
+    expect(plan.remove).toEqual([]);
+  });
+
+  it('ignora turno que já terminou', () => {
+    const past = shift('2026-12-01T09:00:00Z', '2026-12-01T21:00:00Z');
+    expect(reconcile([desired(past)], [], NOW)).toEqual({ create: [], keep: [], remove: [], tooSoon: [] });
+  });
+
+  it('é idempotente: rodar de novo com o resultado anterior não muda nada', () => {
+    const first = reconcile([desired(FUTURE), desired(NEXT, 'bia')], [], NOW);
+    const created = first.create.map((c, i) =>
+      managed(`id${i}`, c.shift.startsAt.toISOString(), c.shift.endsAt.toISOString(), c.username),
+    );
+    const second = reconcile([desired(FUTURE), desired(NEXT, 'bia')], created, NOW);
+    expect(second.create).toEqual([]);
+    expect(second.remove).toEqual([]);
+    expect(second.keep).toHaveLength(2);
+  });
+});
+
+const API_ID = 'id-secreto';
+const API_KEY = 'key-secreta';
+const configRow = (over: Record<string, unknown> = {}) => ({
+  team_id: 't1',
+  enabled: true,
+  cadence: 'daily',
+  run_hour: 6,
+  api_url: 'https://api.victorops.com',
+  api_id_enc: cipher.encrypt(API_ID, { teamId: 't1', field: 'api_id' }),
+  api_key_enc: cipher.encrypt(API_KEY, { teamId: 't1', field: 'api_key' }),
+  routing_key_enc: cipher.encrypt('rk', { teamId: 't1', field: 'routing_key' }),
+  api_id_hint: '••••cret',
+  api_key_hint: '••••reta',
+  routing_key_hint: '••••rk',
+  escalation_policy: 'pol-abc',
+  base_username: 'plantao365-base',
+  fallback_user_ids: ['f1'],
+  fallback_delay_minutes: 5,
+  updated_at: new Date(),
+  ...over,
+});
+
+interface World {
+  config?: ReturnType<typeof configRow>;
+  locked?: boolean;
+  shifts?: { starts_at: Date; ends_at: Date; user_id: string; name: string; email: string }[];
+  managed?: { public_id: string; starts_at: Date; ends_at: Date; assigned_username: string }[];
+}
+
+/** Banco falso: responde por trecho do SQL e registra escritas. */
+function fakeWorld(world: World) {
+  const writes: { sql: string; params: unknown[] }[] = [];
+  const tx = ((strings: TemplateStringsArray, ...params: unknown[]) => {
+    const sql = strings.join('?');
+    if (sql.includes('set sync_lock_until = now()')) {
+      return Promise.resolve(world.locked === false ? [] : [{ team_id: 't1' }]);
+    }
+    if (sql.includes('from team_config')) return Promise.resolve(world.config ? [world.config] : []);
+    if (sql.includes('from shifts')) return Promise.resolve(world.shifts ?? []);
+    if (sql.includes('from managed_overrides') && !sql.includes('delete from')) return Promise.resolve(world.managed ?? []);
+    if (sql.includes('from users')) {
+      return Promise.resolve([{ id: 'f1', email: 'fallback@x.com', name: 'Fábio' }]);
+    }
+    if (sql.includes('from teams')) return Promise.resolve([{ name: 'Infra' }]);
+    writes.push({ sql, params });
+    if (sql.includes('insert into sync_runs')) return Promise.resolve([{ id: 'run-1' }]);
+    return Promise.resolve([]);
+  }) as unknown as PluginSql;
+  return { tx, writes };
+}
+
+function setup(world: World, providerOver: Partial<OnCallProvider> = {}) {
+  const { tx, writes } = fakeWorld(world);
+  const provider: OnCallProvider = {
+    healthCheck: vi.fn(async () => undefined),
+    findUsernameByEmail: vi.fn(async (email: string) => email.split('@')[0]!),
+    createOverride: vi.fn(async () => `ovr-${Math.random().toString(36).slice(2, 8)}`),
+    assignOverride: vi.fn(async () => undefined),
+    deleteOverride: vi.fn(async () => undefined),
+    ...providerOver,
+  };
+  const emails: PluginEmail[] = [];
+  const createProvider = vi.fn(() => provider);
+  const deps: SyncDeps = {
+    withSchema: (fn) => Promise.resolve(fn(tx)),
+    enqueueEmail: async (_tx, email) => void emails.push(email),
+    logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    cipher,
+    createProvider,
+    now: () => NOW,
+  };
+  const row = (s: Shift) => ({ starts_at: s.startsAt, ends_at: s.endsAt, user_id: s.userId, name: s.userName, email: s.email });
+  return { deps, provider, writes, emails, createProvider, row };
+}
+
+const runWrite = (writes: { sql: string; params: unknown[] }[]) => writes.find((w) => w.sql.includes('insert into sync_runs'))!;
+
+describe('syncTeam', () => {
+  it('cria overrides do usuário base atribuídos ao plantonista e grava o histórico', async () => {
+    const t = setup({ config: configRow(), shifts: [FUTURE, NEXT].map((s) => ({ ...t0(s) })) });
+    function t0(s: Shift) {
+      return { starts_at: s.startsAt, ends_at: s.endsAt, user_id: s.userId, name: s.userName, email: s.email };
+    }
+    const result = await syncTeam(t.deps, 't1', 'scheduled');
+
+    expect(result.status).toBe('success');
+    expect(result.changed).toBe(true);
+    expect(t.provider.createOverride).toHaveBeenCalledTimes(2);
+    expect(t.provider.createOverride).toHaveBeenCalledWith({
+      username: 'plantao365-base',
+      start: '2026-12-03T09:00:00.000Z',
+      end: '2026-12-03T21:00:00.000Z',
+    });
+    expect(t.provider.assignOverride).toHaveBeenCalledWith(expect.any(String), 'pol-abc', 'ana');
+    expect(t.provider.assignOverride).toHaveBeenCalledWith(expect.any(String), 'pol-abc', 'bia');
+    expect(t.writes.filter((w) => w.sql.includes('insert into managed_overrides'))).toHaveLength(2);
+    expect(result.assignments.map((a) => a.action)).toEqual(['created', 'created']);
+    // credenciais decifradas só para o provider, nunca no histórico
+    expect(t.createProvider).toHaveBeenCalledWith({ baseUrl: 'https://api.victorops.com', apiId: API_ID, apiKey: API_KEY });
+    expect(JSON.stringify(runWrite(t.writes).params)).not.toContain(API_KEY);
+    // libera a trava ao final
+    expect(t.writes.some((w) => w.sql.includes('set sync_lock_until = null'))).toBe(true);
+  });
+
+  it('sem mudança quando já está tudo criado (idempotente)', async () => {
+    const t = setup({
+      config: configRow(),
+      shifts: [{ starts_at: FUTURE.startsAt, ends_at: FUTURE.endsAt, user_id: 'u-ana', name: 'Ana', email: 'ana@x.com' }],
+      managed: [{ public_id: 'ovr-1', starts_at: FUTURE.startsAt, ends_at: FUTURE.endsAt, assigned_username: 'ana' }],
+    });
+    const result = await syncTeam(t.deps, 't1', 'manual');
+    expect(result.status).toBe('success');
+    expect(result.changed).toBe(false);
+    expect(t.provider.createOverride).not.toHaveBeenCalled();
+    expect(result.assignments.map((a) => a.action)).toEqual(['kept']);
+  });
+
+  it('remove override que deixou de valer', async () => {
+    const t = setup({
+      config: configRow(),
+      shifts: [{ starts_at: FUTURE.startsAt, ends_at: FUTURE.endsAt, user_id: 'u-ana', name: 'Ana', email: 'ana@x.com' }],
+      managed: [
+        { public_id: 'ovr-1', starts_at: FUTURE.startsAt, ends_at: FUTURE.endsAt, assigned_username: 'ana' },
+        { public_id: 'ovr-old', starts_at: new Date('2026-12-03T22:00:00Z'), ends_at: new Date('2026-12-04T08:00:00Z'), assigned_username: 'zé' },
+      ],
+    });
+    const result = await syncTeam(t.deps, 't1', 'scheduled');
+    expect(t.provider.deleteOverride).toHaveBeenCalledWith('ovr-old');
+    expect(t.writes.some((w) => w.sql.includes('delete from managed_overrides'))).toBe(true);
+    expect(result.assignments.map((a) => a.action).sort()).toEqual(['kept', 'removed']);
+  });
+
+  it('usuário sem conta no Splunk: parcial, avisa o fallback e não cria nada para ele', async () => {
+    const t = setup(
+      {
+        config: configRow(),
+        shifts: [
+          { starts_at: FUTURE.startsAt, ends_at: FUTURE.endsAt, user_id: 'u-ana', name: 'Ana', email: 'ana@x.com' },
+          { starts_at: NEXT.startsAt, ends_at: NEXT.endsAt, user_id: 'u-bia', name: 'Bia', email: 'bia@x.com' },
+        ],
+      },
+      { findUsernameByEmail: vi.fn(async (e: string) => (e === 'bia@x.com' ? null : 'ana')) },
+    );
+    const result = await syncTeam(t.deps, 't1', 'scheduled');
+    expect(result.status).toBe('partial');
+    expect(result.fallbackApplied).toBe(true);
+    expect(t.provider.createOverride).toHaveBeenCalledTimes(1);
+    expect(result.assignments.find((a) => a.userName === 'Bia')).toMatchObject({ action: 'failed' });
+    expect(t.emails).toHaveLength(1);
+    expect(t.emails[0]).toMatchObject({ to: 'fallback@x.com' });
+    expect(t.emails[0]!.dedupeKey).toContain('sync-problem:t1:');
+  });
+
+  it('falha ao atribuir desfaz o override criado (sem órfão no Splunk)', async () => {
+    const t = setup(
+      { config: configRow(), shifts: [{ starts_at: FUTURE.startsAt, ends_at: FUTURE.endsAt, user_id: 'u-ana', name: 'Ana', email: 'ana@x.com' }] },
+      {
+        createOverride: vi.fn(async () => 'ovr-9'),
+        assignOverride: vi.fn(async () => {
+          throw new ProviderError('invalid', 'Splunk recusou o pedido.', 422);
+        }),
+      },
+    );
+    const result = await syncTeam(t.deps, 't1', 'scheduled');
+    expect(t.provider.deleteOverride).toHaveBeenCalledWith('ovr-9');
+    expect(t.writes.some((w) => w.sql.includes('insert into managed_overrides'))).toBe(false);
+    expect(result.status).toBe('failed');
+  });
+
+  it('erro de credencial: falha, nada é criado, a trava é solta e o fallback é avisado', async () => {
+    const t = setup(
+      { config: configRow(), shifts: [{ starts_at: FUTURE.startsAt, ends_at: FUTURE.endsAt, user_id: 'u-ana', name: 'Ana', email: 'ana@x.com' }] },
+      {
+        healthCheck: vi.fn(async () => {
+          throw new ProviderError('auth', 'Splunk recusou o API ID ou a API key.', 401);
+        }),
+      },
+    );
+    const result = await syncTeam(t.deps, 't1', 'scheduled');
+    expect(result.status).toBe('failed');
+    expect(result.message).toContain('API ID');
+    expect(runWrite(t.writes).params).toContain('auth');
+    expect(t.provider.createOverride).not.toHaveBeenCalled();
+    expect(t.writes.some((w) => w.sql.includes('set sync_lock_until = null'))).toBe(true);
+    expect(result.fallbackApplied).toBe(true);
+  });
+
+  it('erro de sistema no meio (429) interrompe e registra falha', async () => {
+    const t = setup(
+      {
+        config: configRow(),
+        shifts: [FUTURE, NEXT].map((s) => ({ starts_at: s.startsAt, ends_at: s.endsAt, user_id: s.userId, name: s.userName, email: s.email })),
+      },
+      {
+        createOverride: vi.fn(async () => {
+          throw new ProviderError('rate_limited', 'limite', 429);
+        }),
+      },
+    );
+    const result = await syncTeam(t.deps, 't1', 'scheduled');
+    expect(result.status).toBe('failed');
+    expect(t.provider.createOverride).toHaveBeenCalledTimes(1);
+  });
+
+  it('sem fallback configurado não envia e-mail', async () => {
+    const t = setup(
+      { config: configRow({ fallback_user_ids: [] }), shifts: [{ starts_at: FUTURE.startsAt, ends_at: FUTURE.endsAt, user_id: 'u-ana', name: 'Ana', email: 'ana@x.com' }] },
+      { healthCheck: vi.fn(async () => { throw new ProviderError('unavailable', 'fora', 503); }) },
+    );
+    const result = await syncTeam(t.deps, 't1', 'scheduled');
+    expect(result.fallbackApplied).toBe(false);
+    expect(t.emails).toEqual([]);
+  });
+
+  it('sem turnos publicados no período: skipped', async () => {
+    const t = setup({ config: configRow(), shifts: [] });
+    const result = await syncTeam(t.deps, 't1', 'scheduled');
+    expect(result.status).toBe('skipped');
+    expect(result.message).toBe('Nenhum turno publicado no período.');
+  });
+
+  it('equipe com sincronização em andamento ou desativada não chama o Splunk', async () => {
+    const busy = setup({ config: configRow(), locked: false });
+    expect((await syncTeam(busy.deps, 't1', 'scheduled')).status).toBe('skipped');
+    expect(busy.createProvider).not.toHaveBeenCalled();
+
+    const off = setup({ config: configRow({ enabled: false }) });
+    expect((await syncTeam(off.deps, 't1', 'manual')).status).toBe('skipped');
+    expect(off.createProvider).not.toHaveBeenCalled();
+    expect(off.writes.some((w) => w.sql.includes('set sync_lock_until = null'))).toBe(true);
+  });
+});

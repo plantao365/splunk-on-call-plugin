@@ -16,7 +16,8 @@ const ROW = {
   api_id_hint: '••••1111',
   api_key_hint: '••••2222',
   routing_key_hint: '••••3333',
-  escalation_policy: 'noc',
+  escalation_policy: 'pol-abc',
+  base_username: 'plantao365-base',
   fallback_user_ids: [],
   fallback_delay_minutes: 5,
   updated_at: new Date('2026-12-02T10:00:00Z'),
@@ -34,16 +35,18 @@ async function activate() {
     guards.set(`${method} ${path}`, guard);
   };
   const audit = vi.fn();
+  const register = vi.fn();
   const warn = vi.fn();
   const tx = () => Promise.resolve([ROW]);
   await plugin.setup({
-    router: { get: route('GET'), put: route('PUT') },
+    router: { get: route('GET'), put: route('PUT'), post: route('POST') },
+    jobs: { register },
     auth: { requirePermission },
     withSchema: (fn: (t: unknown) => unknown) => Promise.resolve(fn(tx)),
     audit,
     logger: { warn },
   } as unknown as PluginContext);
-  return { routes, guards, audit, warn };
+  return { routes, guards, audit, warn, register };
 }
 
 const call = (handler: Handler, body: unknown = {}, vars: Record<string, unknown> = {}) => {
@@ -65,6 +68,44 @@ describe('permissões das rotas', () => {
     expect(guards.get('PUT /config')).toEqual({ guard: ['splunk-on-call.config:manage'] });
     expect(guards.get('GET /members')).toEqual({ guard: ['splunk-on-call.config:manage'] });
     expect(guards.get('GET /status')).toEqual({ guard: ['splunk-on-call.history:view'] });
+    expect(guards.get('GET /runs')).toEqual({ guard: ['splunk-on-call.history:view'] });
+    expect(guards.get('GET /runs/:id')).toEqual({ guard: ['splunk-on-call.history:view'] });
+    expect(guards.get('POST /sync')).toEqual({ guard: ['splunk-on-call.sync:run'] });
+    expect(guards.get('POST /test')).toEqual({ guard: ['splunk-on-call.sync:run'] });
+  });
+});
+
+describe('job de sincronização', () => {
+  it('é registrado com a chave de criptografia e fica de fora sem ela', async () => {
+    vi.stubEnv('SPLUNK_PLUGIN_KEK', KEK);
+    const withKey = await activate();
+    expect(withKey.register).toHaveBeenCalledWith(expect.objectContaining({ name: 'sync', intervalMs: 300000 }));
+
+    vi.stubEnv('SPLUNK_PLUGIN_KEK', '');
+    const without = await activate();
+    expect(without.register).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /sync e /test', () => {
+  it('sem a chave de criptografia respondem 503 e não chamam o Splunk', async () => {
+    vi.stubEnv('SPLUNK_PLUGIN_KEK', '');
+    const { routes, audit } = await activate();
+    expect((await call(routes.get('POST /sync')!)).status).toBe(503);
+    expect((await call(routes.get('POST /test')!)).status).toBe(503);
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it('GET /runs/:id com id inválido responde 404', async () => {
+    vi.stubEnv('SPLUNK_PLUGIN_KEK', KEK);
+    const { routes } = await activate();
+    const handler = routes.get('GET /runs/:id')!;
+    const res = (await handler({
+      get: (k: string) => (k === 'teamId' ? 't1' : undefined),
+      req: { param: () => 'nao-e-uuid' },
+      json: (data: unknown, status = 200) => ({ data, status }),
+    })) as { status: number };
+    expect(res.status).toBe(404);
   });
 });
 
@@ -96,6 +137,7 @@ describe('PUT /config', () => {
     runHour: 6,
     apiUrl: 'https://api.victorops.com',
     escalationPolicy: '',
+    baseUsername: '',
     fallbackUserIds: [],
     fallbackDelayMinutes: 5,
     apiKey: 'key-abcdefgh',

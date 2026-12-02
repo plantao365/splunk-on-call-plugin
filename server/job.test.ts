@@ -1,0 +1,75 @@
+import type { PluginSql } from '@plantao365/plugin-sdk';
+import { describe, expect, it, vi } from 'vitest';
+import { findDueTeams, runDueTeams } from './job.js';
+import type { SyncDeps } from './sync.js';
+
+const NOW = new Date('2026-12-02T15:00:00Z'); // 12:00 em São Paulo
+
+const team = (over: Record<string, unknown> = {}) => ({
+  team_id: 't1',
+  cadence: 'daily',
+  run_hour: 6,
+  last_success: null,
+  last_run: null,
+  last_status: null,
+  ...over,
+});
+
+function setup(rows: ReturnType<typeof team>[]) {
+  const calls: string[] = [];
+  const tx = ((strings: TemplateStringsArray) => {
+    const sql = strings.join('?');
+    calls.push(sql);
+    if (sql.includes('from team_config')) return Promise.resolve(rows);
+    return Promise.resolve([]);
+  }) as unknown as PluginSql;
+  const error = vi.fn();
+  const deps = {
+    withSchema: (fn: (t: PluginSql) => unknown) => Promise.resolve(fn(tx)),
+    logger: { info: vi.fn(), warn: vi.fn(), error },
+    now: () => NOW,
+  } as unknown as SyncDeps;
+  return { deps, calls, error };
+}
+
+describe('findDueTeams', () => {
+  it('equipe sem sucesso no ciclo e sem tentativa recente está vencida', async () => {
+    expect(await findDueTeams(setup([team()]).deps)).toEqual(['t1']);
+  });
+
+  it('já teve sucesso no ciclo: não vence', async () => {
+    const last = new Date('2026-12-02T09:30:00Z');
+    expect(await findDueTeams(setup([team({ last_success: last, last_run: last, last_status: 'success' })]).deps)).toEqual([]);
+  });
+
+  it('antes da hora configurada não vence', async () => {
+    expect(await findDueTeams(setup([team({ run_hour: 14 })]).deps)).toEqual([]);
+  });
+
+  it('falha recente espera 1 hora antes de tentar de novo', async () => {
+    const recent = new Date('2026-12-02T14:30:00Z');
+    const old = new Date('2026-12-02T13:30:00Z');
+    expect(await findDueTeams(setup([team({ last_run: recent, last_status: 'failed' })]).deps)).toEqual([]);
+    expect(await findDueTeams(setup([team({ last_run: old, last_status: 'failed' })]).deps)).toEqual(['t1']);
+  });
+
+  it('sem turnos publicados espera 6 horas', async () => {
+    const twoHours = new Date('2026-12-02T13:00:00Z');
+    const sevenHours = new Date('2026-12-02T08:00:00Z');
+    expect(await findDueTeams(setup([team({ last_run: twoHours, last_status: 'skipped' })]).deps)).toEqual([]);
+    expect(await findDueTeams(setup([team({ last_run: sevenHours, last_status: 'skipped' })]).deps)).toEqual(['t1']);
+  });
+});
+
+describe('runDueTeams', () => {
+  it('nunca lança: erro na leitura das equipes só vai para o log', async () => {
+    const { deps, error } = setup([]);
+    const broken = { ...deps, withSchema: () => Promise.reject(new Error('banco fora')) } as unknown as SyncDeps;
+    await expect(runDueTeams(broken)).resolves.toBe(0);
+    expect(error).toHaveBeenCalledOnce();
+  });
+
+  it('sem equipes vencidas não sincroniza nada', async () => {
+    expect(await runDueTeams(setup([team({ run_hour: 14 })]).deps)).toBe(0);
+  });
+});

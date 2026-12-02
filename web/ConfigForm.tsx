@@ -95,6 +95,7 @@ export function ConfigForm() {
           runHour: Number(values.runHour),
           apiUrl: values.apiUrl.trim(),
           escalationPolicy: values.escalationPolicy.trim(),
+          baseUsername: values.baseUsername.trim(),
           fallbackUserIds: values.fallbackUserIds,
           fallbackDelayMinutes: Number(values.fallbackDelayMinutes),
           // Só segue credencial digitada agora; em branco mantém a guardada no servidor.
@@ -170,12 +171,25 @@ export function ConfigForm() {
           </label>
           {SECRET_FIELDS.map(secretInput)}
           <label className="ui-field">
-            Política de escalonamento
+            Política de escalonamento (slug)
             <input
               type="text"
+              placeholder="pol-xxxxxxxxxxxxxxxx"
               value={values.escalationPolicy}
+              aria-invalid={errors.escalationPolicy ? true : undefined}
               onChange={(e) => set({ escalationPolicy: e.target.value })}
             />
+            {fieldError('escalationPolicy')}
+          </label>
+          <label className="ui-field">
+            Usuário base da política (username no Splunk)
+            <input
+              type="text"
+              value={values.baseUsername}
+              aria-invalid={errors.baseUsername ? true : undefined}
+              onChange={(e) => set({ baseUsername: e.target.value })}
+            />
+            {fieldError('baseUsername')}
           </label>
         </div>
       </FormSection>

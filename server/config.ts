@@ -37,6 +37,8 @@ export interface ConfigInput {
   runHour: number;
   apiUrl: string;
   escalationPolicy: string;
+  /** Usuário "base" da policy dedicada: os overrides do plugin recaem sobre ele. */
+  baseUsername: string;
   fallbackUserIds: string[];
   fallbackDelayMinutes: number;
   /** Só os campos enviados; ausente = manter o valor guardado. */
@@ -55,6 +57,7 @@ export interface ConfigDto {
   runHour: number;
   apiUrl: string;
   escalationPolicy: string;
+  baseUsername: string;
   fallbackUserIds: string[];
   fallbackDelayMinutes: number;
   secrets: Record<SecretField, SecretState>;
@@ -74,6 +77,7 @@ interface Row {
   api_key_hint: string | null;
   routing_key_hint: string | null;
   escalation_policy: string;
+  base_username: string;
   fallback_user_ids: string[];
   fallback_delay_minutes: number;
   updated_at: Date;
@@ -85,6 +89,7 @@ export const DEFAULT_CONFIG: ConfigDto = {
   runHour: 6,
   apiUrl: DEFAULT_API_URL,
   escalationPolicy: '',
+  baseUsername: '',
   fallbackUserIds: [],
   fallbackDelayMinutes: 5,
   secrets: {
@@ -157,6 +162,9 @@ export function parseConfigInput(body: unknown): { value?: ConfigInput; errors: 
   const policy = typeof body.escalationPolicy === 'string' ? body.escalationPolicy.trim() : null;
   if (policy === null || policy.length > 100) errors.push('Política de escalonamento inválida (até 100 caracteres).');
 
+  const base = typeof body.baseUsername === 'string' ? body.baseUsername.trim() : null;
+  if (base === null || base.length > 100) errors.push('Usuário base inválido (até 100 caracteres).');
+
   const ids = body.fallbackUserIds;
   if (
     !Array.isArray(ids) ||
@@ -189,6 +197,7 @@ export function parseConfigInput(body: unknown): { value?: ConfigInput; errors: 
       runHour: runHour as number,
       apiUrl,
       escalationPolicy: policy!,
+      baseUsername: base!,
       fallbackUserIds: [...new Set(ids as string[])],
       fallbackDelayMinutes: delay as number,
       secrets,
@@ -202,6 +211,7 @@ const toDto = (r: Row): ConfigDto => ({
   runHour: r.run_hour,
   apiUrl: r.api_url,
   escalationPolicy: r.escalation_policy,
+  baseUsername: r.base_username,
   fallbackUserIds: r.fallback_user_ids,
   fallbackDelayMinutes: r.fallback_delay_minutes,
   secrets: {
@@ -239,6 +249,8 @@ export async function saveConfig(
   const errors: string[] = [];
   if (input.enabled) {
     if (!input.apiUrl) errors.push('Informe o endereço da API para ativar.');
+    if (!input.escalationPolicy) errors.push('Informe a política de escalonamento para ativar.');
+    if (!input.baseUsername) errors.push('Informe o usuário base para ativar.');
     for (const field of SECRET_FIELDS) {
       if (!finalSet(field)) errors.push(`Informe a ${SECRET_LABEL[field]} para ativar.`);
     }
@@ -277,11 +289,11 @@ export async function saveConfig(
     insert into team_config (
       team_id, enabled, cadence, run_hour, api_url,
       api_id_enc, api_key_enc, routing_key_enc, api_id_hint, api_key_hint, routing_key_hint,
-      escalation_policy, fallback_user_ids, fallback_delay_minutes, updated_by, updated_at
+      escalation_policy, base_username, fallback_user_ids, fallback_delay_minutes, updated_by, updated_at
     ) values (
       ${teamId}, ${input.enabled}, ${input.cadence}, ${input.runHour}, ${input.apiUrl},
       ${enc.apiId}, ${enc.apiKey}, ${enc.routingKey}, ${hint.apiId}, ${hint.apiKey}, ${hint.routingKey},
-      ${input.escalationPolicy}, ${input.fallbackUserIds}::uuid[], ${input.fallbackDelayMinutes},
+      ${input.escalationPolicy}, ${input.baseUsername}, ${input.fallbackUserIds}::uuid[], ${input.fallbackDelayMinutes},
       ${actorId}, now()
     )
     on conflict (team_id) do update set
@@ -292,6 +304,7 @@ export async function saveConfig(
       api_id_hint = excluded.api_id_hint, api_key_hint = excluded.api_key_hint,
       routing_key_hint = excluded.routing_key_hint,
       escalation_policy = excluded.escalation_policy,
+      base_username = excluded.base_username,
       fallback_user_ids = excluded.fallback_user_ids,
       fallback_delay_minutes = excluded.fallback_delay_minutes,
       updated_by = excluded.updated_by, updated_at = now()
@@ -306,4 +319,27 @@ export async function listTeamMembers(tx: PluginTx, teamId: string) {
     join users u on u.id = tm.user_id
     where tm.team_id = ${teamId} and u.active
     order by lower(u.name)`;
+}
+
+export interface Secrets {
+  apiId: string;
+  apiKey: string;
+  routingKey: string;
+}
+
+/** Decifra as credenciais da equipe para uso interno (provider); nunca sai por rota. */
+export async function readSecrets(
+  tx: PluginTx,
+  cipher: SecretCipher,
+  teamId: string,
+): Promise<Secrets | null> {
+  const [row] = await tx<Row[]>`select * from team_config where team_id = ${teamId}`;
+  if (!row?.api_id_enc || !row.api_key_enc || !row.routing_key_enc) return null;
+  const open = (blob: string, field: SecretField) =>
+    cipher.decrypt(blob, { teamId, field: AAD_FIELD[field] });
+  return {
+    apiId: open(row.api_id_enc, 'apiId'),
+    apiKey: open(row.api_key_enc, 'apiKey'),
+    routingKey: open(row.routing_key_enc, 'routingKey'),
+  };
 }
