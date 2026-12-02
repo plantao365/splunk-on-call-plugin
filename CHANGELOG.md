@@ -1,3 +1,19 @@
+# [v1.5.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.4.0...v1.5.0) (2026-12-02)
+
+## ✨ New Features
+- [`440de63`](https://github.com/plantao365/splunk-on-call-plugin/commit/440de63)  feat(plugin): vincula membros, cria rotação e envia avisos de plantão 
+- [`9471b5f`](https://github.com/plantao365/splunk-on-call-plugin/commit/9471b5f)  feat(config): usuário base em lista do time, routing key na Rotação e ajuda de credenciais 
+- [`0d34e9c`](https://github.com/plantao365/splunk-on-call-plugin/commit/0d34e9c)  feat(config): botão Testar conexão e orientação sobre a criação da política 
+- [`ab6bf03`](https://github.com/plantao365/splunk-on-call-plugin/commit/ab6bf03)  feat(reminders): aviso N minutos depois do fim do plantão 
+- [`aa77561`](https://github.com/plantao365/splunk-on-call-plugin/commit/aa77561)  feat(reminders): avisos em listagem e cadastro dentro da configuração 
+
+## 🐛 Bug Fixes
+- [`768c883`](https://github.com/plantao365/splunk-on-call-plugin/commit/768c883)  fix(web): evita que FormSection apague a cor e o tamanho dos textos 
+- [`8448f7e`](https://github.com/plantao365/splunk-on-call-plugin/commit/8448f7e)  fix(config): torna a routing key opcional 
+- [`03e6ecc`](https://github.com/plantao365/splunk-on-call-plugin/commit/03e6ecc)  fix(migrations): torna a 0006 idempotente e adiciona teste de guarda 
+- [`3cc29e4`](https://github.com/plantao365/splunk-on-call-plugin/commit/3cc29e4)  fix(config): usa token de cor na borda das abas 
+- [`8d84e35`](https://github.com/plantao365/splunk-on-call-plugin/commit/8d84e35)  fix(rotation): avisa rotação desatualizada, trata username em uso e cacheia consulta de membros
+
 # [v1.4.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.3.1...v1.4.0) (2026-12-02)
 
 ## ✨ New Features
