@@ -51,6 +51,8 @@ const CONFIGURED: SplunkConfig = {
 };
 
 /** Host falso: api e permissões registradas no web-sdk, como o app faz. */
+const toast = { success: vi.fn(), warning: vi.fn(), error: vi.fn() };
+
 function setupHost(permissions: string[], routes: Record<string, unknown>) {
   const calls: [string, string, unknown?][] = [];
   const reply = <T,>(method: string, path: string, body?: unknown): Promise<T> => {
@@ -67,7 +69,7 @@ function setupHost(permissions: string[], routes: Record<string, unknown>) {
       patch: (path, body) => reply('PATCH', path, body),
       delete: (path) => reply('DELETE', path),
     },
-    toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() },
+    toast,
     useActiveTeam: () => ({ id: 't1', name: 'Infra' }),
     usePermissions: () => ({
       permissions,
@@ -294,14 +296,14 @@ describe('abas da configuração', () => {
 });
 
 describe('testar conexão', () => {
-  it('envia o que está na tela e mostra o resultado', async () => {
+  it('envia o que está na tela e mostra o resultado em toast', async () => {
     const host = setupHost(ADMIN, { ...loadRoutes(EMPTY), [`POST ${API}/connection/test`]: { teams: 3 } });
     const user = userEvent.setup();
     renderAt('/ext/splunk-on-call/config');
     await user.type(await screen.findByLabelText('API ID'), 'id-1');
     await user.type(screen.getByLabelText('API key'), 'key-2');
     await user.click(screen.getByRole('button', { name: 'Testar conexão' }));
-    expect((await screen.findByRole('status')).textContent).toContain('3 time(s)');
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Conexão ok: 3 time(s) encontrado(s) no Splunk.'));
     expect(host.writes()).toEqual([
       ['POST', `${API}/connection/test`, { apiUrl: 'https://api.victorops.com', apiId: 'id-1', apiKey: 'key-2' }],
     ]);
