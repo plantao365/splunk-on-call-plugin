@@ -8,6 +8,8 @@ export const SPLUNK_PATH = `/ext/${PLUGIN_ID}`;
 export const CONFIG_PATH = `${SPLUNK_PATH}/config`;
 export const HISTORY_PATH = `${SPLUNK_PATH}/history`;
 export const MEMBERS_PATH = `${SPLUNK_PATH}/members`;
+/** Aba de horários do plantão no cadastro de escala do Plantão365. */
+export const SCHEDULE_TIMES_PATH = '/schedule-admin?tab=times';
 export const ROTATION_PATH = `${SPLUNK_PATH}/rotation`;
 export const REMINDERS_PATH = `${SPLUNK_PATH}/reminders`;
 export const REMINDERS_TAB_PATH = `${CONFIG_PATH}?tab=reminders`;
@@ -152,21 +154,19 @@ export interface SplunkConfig {
   rotationSlug: string;
   /** Horários mudaram depois de a rotation ser criada no Splunk. */
   rotationOutdated: boolean;
-  rotation: RotationSettings;
+  /** Horários da rotation, derivados do cadastro de escala. */
+  rotation: CoverageGroup[];
   reminders: ReminderRule[];
   secrets: Record<SecretField, SecretState>;
   updatedAt: string | null;
 }
 
-export interface CoverageWindow {
-  enabled: boolean;
+/** Dias da semana com o mesmo horário de plantão (um turno da rotation). */
+export interface CoverageGroup {
+  days: string[];
+  label: string;
   start: string;
   end: string;
-}
-
-export interface RotationSettings {
-  weekday: CoverageWindow;
-  weekend: CoverageWindow;
 }
 
 export type ReminderKind = 'before' | 'start' | 'end';

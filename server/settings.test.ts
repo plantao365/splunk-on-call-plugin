@@ -1,33 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  isRotationOutdated,
-  DEFAULT_ROTATION,
-  parseRemindersInput,
-  parseRotationInput,
-  readReminders,
-  readRotationSettings,
-} from './settings.js';
-
-describe('rotação', () => {
-  it('completa com o padrão o que faltar no jsonb', () => {
-    expect(readRotationSettings({})).toEqual(DEFAULT_ROTATION);
-    expect(readRotationSettings({ weekday: { enabled: false, start: '09:00', end: 'x' } }).weekday).toEqual({
-      enabled: false,
-      start: '09:00',
-      end: '08:00',
-    });
-  });
-
-  it('valida horários, início diferente do fim e ao menos um período ativo', () => {
-    const ok = { weekday: { enabled: true, start: '18:00', end: '08:00' }, weekend: { enabled: false, start: '00:00', end: '23:59' } };
-    expect(parseRotationInput(ok).value).toBeDefined();
-    expect(parseRotationInput({ ...ok, weekday: { enabled: true, start: '18:00', end: '18:00' } }).errors[0]).toMatch(/iguais/);
-    expect(parseRotationInput({ ...ok, weekday: { enabled: true, start: '25:00', end: '08:00' } }).errors[0]).toMatch(/HH:MM/);
-    expect(
-      parseRotationInput({ weekday: { ...ok.weekday, enabled: false }, weekend: ok.weekend }).errors[0],
-    ).toMatch(/ao menos um/);
-  });
-});
+import type { CoverageGroup } from './coverage.js';
+import { isRotationOutdated, parseRemindersInput, readReminders, rotationSnapshot } from './settings.js';
 
 describe('avisos', () => {
   const rule = { kind: 'before', minutes: 60, assignee: true, fallback: false };
@@ -58,24 +31,22 @@ describe('avisos', () => {
 });
 
 describe('rotação desatualizada', () => {
-  const applied = {
-    weekday: { enabled: true, start: '18:00', end: '08:00' },
-    weekend: { enabled: true, start: '00:00', end: '23:59' },
-    baseUsername: 'base',
-  };
-  const current = {
-    weekday: { enabled: true, start: '18:00', end: '08:00' },
-    weekend: { enabled: true, start: '00:00', end: '23:59' },
-  };
+  const coverage = [
+    { days: ['m', 't', 'w', 'th', 'f'], label: 'Seg, Ter, Qua, Qui, Sex', start: '18:00', end: '08:00' },
+    { days: ['sa', 'su'], label: 'Sáb, Dom', start: '08:00', end: '07:59' },
+  ] as CoverageGroup[];
+  const applied = rotationSnapshot(coverage, 'base');
 
   it('igual: não avisa; horário ou usuário base diferente: avisa', () => {
-    expect(isRotationOutdated(applied, current, 'base')).toBe(false);
-    expect(isRotationOutdated(applied, { ...current, weekday: { ...current.weekday, start: '19:00' } }, 'base')).toBe(true);
-    expect(isRotationOutdated(applied, current, 'outro')).toBe(true);
+    expect(isRotationOutdated(applied, coverage, 'base')).toBe(false);
+    expect(isRotationOutdated(applied, [{ ...coverage[0]!, start: '19:00' }, coverage[1]!], 'base')).toBe(true);
+    expect(isRotationOutdated(applied, coverage.slice(0, 1), 'base')).toBe(true);
+    expect(isRotationOutdated(applied, coverage, 'outro')).toBe(true);
   });
 
-  it('sem registro (criada antes) não avisa', () => {
-    expect(isRotationOutdated({}, current, 'base')).toBe(false);
-    expect(isRotationOutdated(null, current, 'base')).toBe(false);
+  it('sem registro ou no formato antigo (criada antes) não avisa', () => {
+    expect(isRotationOutdated({}, coverage, 'base')).toBe(false);
+    expect(isRotationOutdated(null, coverage, 'base')).toBe(false);
+    expect(isRotationOutdated({ weekday: {}, weekend: {}, baseUsername: 'base' }, coverage, 'base')).toBe(false);
   });
 });

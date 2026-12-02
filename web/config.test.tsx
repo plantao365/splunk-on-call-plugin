@@ -25,10 +25,10 @@ const EMPTY: SplunkConfig = {
   splunkTeamSlug: '',
   rotationSlug: '',
   rotationOutdated: false,
-  rotation: {
-    weekday: { enabled: true, start: '18:00', end: '08:00' },
-    weekend: { enabled: true, start: '00:00', end: '23:59' },
-  },
+  rotation: [
+    { days: ['m', 't', 'w', 'th', 'f'], label: 'Seg, Ter, Qua, Qui, Sex', start: '18:00', end: '08:00' },
+    { days: ['sa', 'su'], label: 'Sáb, Dom', start: '08:00', end: '07:59' },
+  ],
   reminders: [],
   secrets: {
     apiId: { set: false, hint: null },

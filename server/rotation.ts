@@ -1,19 +1,18 @@
 import { connect, failure, fromProviderError, type Failure, type IntegrationDeps } from './members.js';
-import { ProviderError, type RotationShiftInput, type WeekDay } from './provider/types.js';
+import { ProviderError, type RotationShiftInput } from './provider/types.js';
 import { TIME_ZONE } from './refresh.js';
 import { saveRoutingKey } from './config.js';
-import { isRotationOutdated, rotationSnapshot, saveRotationSlug, type CoverageWindow } from './settings.js';
+import { loadCoverage, type CoverageGroup } from './coverage.js';
+import { isRotationOutdated, rotationSnapshot, saveRotationSlug } from './settings.js';
 
 /*
- * Rotation do plugin no Splunk. Ela só define a JANELA de cobertura (dias úteis e fins de semana,
- * com horário), tendo o usuário base como único membro: quem recebe a chamada em cada plantão é
+ * Rotation do plugin no Splunk. Ela só define a JANELA de cobertura (os horários do plantão por dia
+ * da semana, vindos do cadastro de escala), tendo o usuário base como único membro: quem recebe a chamada em cada plantão é
  * decidido pelos overrides da sincronização, que trocam o usuário base. Feriados não cabem na
  * máscara da rotation (ela só conhece dia da semana e horário); eles são cobertos pelos overrides,
  * que seguem os plantões publicados.
  */
 
-const WEEKDAYS: WeekDay[] = ['m', 't', 'w', 'th', 'f'];
-const WEEKEND: WeekDay[] = ['sa', 'su'];
 /** Duração de cada turno em dias; com um só membro a rotação se repete sem troca. */
 const SHIFT_DAYS = 7;
 
@@ -25,26 +24,17 @@ const startOfToday = (now: Date): number => {
   return Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()) + 3 * 3600_000;
 };
 
-export function buildShifts(
-  weekday: CoverageWindow,
-  weekend: CoverageWindow,
-  baseUsername: string,
-  now: Date,
-): RotationShiftInput[] {
-  const shift = (label: string, days: WeekDay[], w: CoverageWindow): RotationShiftInput => ({
-    label,
+export function buildShifts(coverage: CoverageGroup[], baseUsername: string, now: Date): RotationShiftInput[] {
+  return coverage.map((g) => ({
+    label: g.label,
     timezone: TIME_ZONE,
     start: startOfToday(now),
     duration: SHIFT_DAYS,
-    days,
-    startTime: parseTime(w.start),
-    endTime: parseTime(w.end),
+    days: g.days,
+    startTime: parseTime(g.start),
+    endTime: parseTime(g.end),
     usernames: [baseUsername],
-  });
-  const shifts: RotationShiftInput[] = [];
-  if (weekday.enabled) shifts.push(shift('Dias de semana', WEEKDAYS, weekday));
-  if (weekend.enabled) shifts.push(shift('Fins de semana', WEEKEND, weekend));
-  return shifts;
+  }));
 }
 
 export type RotationResult = { ok: true; slug: string; created: boolean; outdated: boolean } | Failure;
@@ -69,8 +59,9 @@ export async function applyRotation(
     async (tx) => (await tx<{ name: string }[]>`select name from teams where id = ${teamId}`)[0]?.name ?? 'equipe',
   );
   const label = `Plantão365 - ${teamName}`.slice(0, 100);
-  const shifts = buildShifts(config.rotation.weekday, config.rotation.weekend, config.baseUsername, now);
-  if (shifts.length === 0) return failure(422, 'validation_error', 'Ative ao menos um período de cobertura.');
+  const coverage = await deps.withSchema((tx) => loadCoverage(tx, teamId));
+  const shifts = buildShifts(coverage, config.baseUsername, now);
+  if (shifts.length === 0) return failure(422, 'validation_error', 'A equipe não tem horário de plantão cadastrado.');
 
   try {
     const existing = (await provider.listRotations(config.splunkTeamSlug)).find((r) => r.label === label);
@@ -79,13 +70,13 @@ export async function applyRotation(
         async (tx) => (await tx<{ rotation_applied: unknown }[]>`select rotation_applied from team_config where team_id = ${teamId}`)[0]?.rotation_applied,
       );
       await deps.withSchema((tx) => saveRotationSlug(tx, teamId, existing.slug));
-      const outdated = isRotationOutdated(applied, config.rotation, config.baseUsername);
+      const outdated = isRotationOutdated(applied, coverage, config.baseUsername);
       return { ok: true, slug: existing.slug, created: false, outdated };
     }
     const slug = await provider.createRotation({ teamSlug: config.splunkTeamSlug, label, shifts });
     try {
       await deps.withSchema((tx) =>
-        saveRotationSlug(tx, teamId, slug, rotationSnapshot(config.rotation, config.baseUsername)),
+        saveRotationSlug(tx, teamId, slug, rotationSnapshot(coverage, config.baseUsername)),
       );
     } catch {
       deps.logger.error({ teamId, slug }, 'Rotação criada no Splunk, mas o slug não foi salvo');

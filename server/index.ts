@@ -15,9 +15,7 @@ import {
   isUsername,
   saveBaseUsername,
   parseRemindersInput,
-  parseRotationInput,
   saveReminders,
-  saveRotationSettings,
   saveSplunkTeam,
 } from './settings.js';
 import { ProviderError, type SplunkUser } from './provider/types.js';
@@ -320,16 +318,6 @@ export default definePlugin({
         username: result.username,
         message: result.invited ? 'Convite enviado e membro adicionado ao time.' : 'Membro adicionado ao time do Splunk.',
       });
-    });
-
-    router.put('/rotation/settings', auth.requirePermission(PERMISSION.manageConfig), async (c) => {
-      const teamId = teamOf(c);
-      if (!teamId) return noTeam(c);
-      const { value, errors } = parseRotationInput(await c.req.json().catch(() => null));
-      if (!value) return c.json({ error: 'validation_error', message: errors.join(' '), details: errors }, 422);
-      await ctx.withSchema((tx) => saveRotationSettings(tx, teamId, value, c.get('user')!.id));
-      await audit(c, teamId, 'rotation.settings', { ...value });
-      return c.json({ rotation: value, message: 'Horários da rotação salvos.' });
     });
 
     router.post('/rotation', auth.requirePermission(PERMISSION.manageConfig), async (c) => {
