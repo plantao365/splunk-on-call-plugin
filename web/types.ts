@@ -176,7 +176,7 @@ export interface ReminderRule {
 export const REMINDER_KIND_LABEL: Record<ReminderKind, string> = {
   before: 'Antes de o plantão começar',
   start: 'Quando o plantão começa',
-  end: 'Quando o plantão termina',
+  end: 'Depois que o plantão termina',
 };
 
 /** Sugestão: 24 h e 1 h antes e no início, para plantonista e fallback. */

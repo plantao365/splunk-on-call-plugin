@@ -77,7 +77,7 @@ export function readReminders(raw: unknown): ReminderRule[] {
     if (r.kind !== 'before' && r.kind !== 'start' && r.kind !== 'end') continue;
     rules.push({
       kind: r.kind,
-      minutes: r.kind === 'before' && typeof r.minutes === 'number' ? r.minutes : 0,
+      minutes: (r.kind === 'before' || r.kind === 'end') && typeof r.minutes === 'number' ? r.minutes : 0,
       assignee: r.assignee === true,
       fallback: r.fallback === true,
     });
@@ -125,13 +125,18 @@ export function parseRemindersInput(body: unknown): { value?: ReminderRule[]; er
       errors.push(`Aviso ${n}: tipo inválido.`);
       continue;
     }
-    const minutes = r.kind === 'before' ? r.minutes : 0;
+    const minutes = r.kind === 'before' || r.kind === 'end' ? r.minutes : 0;
     if (
       typeof minutes !== 'number' ||
       !Number.isInteger(minutes) ||
-      (r.kind === 'before' && (minutes < 1 || minutes > MAX_BEFORE_MINUTES))
+      (r.kind === 'before' && (minutes < 1 || minutes > MAX_BEFORE_MINUTES)) ||
+      (r.kind === 'end' && (minutes < 0 || minutes > MAX_BEFORE_MINUTES))
     ) {
-      errors.push(`Aviso ${n}: a antecedência deve ficar entre 1 minuto e 7 dias.`);
+      errors.push(
+        r.kind === 'end'
+          ? `Aviso ${n}: o tempo depois do fim deve ficar entre 0 e 7 dias.`
+          : `Aviso ${n}: a antecedência deve ficar entre 1 minuto e 7 dias.`,
+      );
       continue;
     }
     if (typeof r.assignee !== 'boolean' || typeof r.fallback !== 'boolean') {

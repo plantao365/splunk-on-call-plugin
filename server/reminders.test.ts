@@ -78,6 +78,14 @@ describe('humanMinutes e buildEmail', () => {
   });
 });
 
+describe('aviso depois do fim', () => {
+  it('dispara N minutos depois do fim do plantão', () => {
+    const r = rule({ kind: 'end', minutes: 30 });
+    expect(dueReminders([shift], [r], [], at('2026-12-06T11:29:00Z'))).toHaveLength(0);
+    expect(dueReminders([shift], [r], [], at('2026-12-06T11:31:00Z'))).toHaveLength(1);
+  });
+});
+
 describe('sendTeamReminders', () => {
   function world(logged: Set<string> = new Set()) {
     const sql: string[] = [];

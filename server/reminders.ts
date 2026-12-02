@@ -40,7 +40,7 @@ export const reminderAt = (rule: ReminderRule, shift: ReminderShift): Date =>
     ? new Date(shift.startsAt.getTime() - rule.minutes * 60_000)
     : rule.kind === 'start'
       ? shift.startsAt
-      : shift.endsAt;
+      : new Date(shift.endsAt.getTime() + rule.minutes * 60_000);
 
 /** Avisos vencidos agora. Função pura: o plantonista recebe como assignee; o fallback uma vez só. */
 export function dueReminders(
@@ -134,7 +134,10 @@ export function buildEmail(item: DueReminder, teamName: string, fallbackNames: s
     subject: `Plantão365: o plantão de ${teamName} terminou`,
     heading: 'Plantão encerrado',
     badge: { label: 'Encerrado', tone: 'info' },
-    paragraphs: [hello, `O plantão de ${teamName} terminou. ${roleNote}`],
+    paragraphs: [
+      hello,
+      `O plantão de ${teamName} terminou${rule.minutes > 0 ? ` há ${humanMinutes(rule.minutes)}` : ''}. ${roleNote}`,
+    ],
     lines,
   };
 }
@@ -155,7 +158,9 @@ export async function sendTeamReminders(
   fallbackIds: string[],
 ): Promise<number> {
   const now = deps.now();
-  const from = new Date(now.getTime() - LOOKBACK_MS);
+  // Aviso "depois do fim" olha turnos que acabaram há até N minutos.
+  const afterEnd = Math.max(0, ...rules.filter((r) => r.kind === 'end').map((r) => r.minutes));
+  const from = new Date(now.getTime() - LOOKBACK_MS - afterEnd * 60_000);
   const until = new Date(now.getTime() + MAX_BEFORE_MINUTES * 60_000);
   const rows = await tx<
     { starts_at: Date; ends_at: Date; user_id: string; name: string; email: string }[]

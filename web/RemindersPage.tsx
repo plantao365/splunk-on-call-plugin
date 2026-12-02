@@ -32,14 +32,15 @@ const toRow = (r: ReminderRule): Row => {
   const unit: Unit = r.minutes % 1440 === 0 && r.minutes > 0 ? 'd' : r.minutes % 60 === 0 && r.minutes > 0 ? 'h' : 'min';
   return {
     kind: r.kind,
-    amount: r.kind === 'before' ? String(r.minutes / UNIT_MINUTES[unit]) : '',
+    amount: r.kind === 'before' || r.kind === 'end' ? String(r.minutes / UNIT_MINUTES[unit]) : '',
     unit,
     assignee: r.assignee,
     fallback: r.fallback,
   };
 };
 
-const minutesOf = (row: Row) => (row.kind === 'before' ? Number(row.amount) * UNIT_MINUTES[row.unit] : 0);
+const minutesOf = (row: Row) =>
+  row.kind === 'before' || row.kind === 'end' ? Number(row.amount) * UNIT_MINUTES[row.unit] : 0;
 
 function validate(rows: Row[]): string | null {
   const seen = new Set<string>();
@@ -48,6 +49,9 @@ function validate(rows: Row[]): string | null {
     const minutes = minutesOf(row);
     if (row.kind === 'before' && (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_BEFORE_MINUTES)) {
       return `Aviso ${n}: a antecedência deve ficar entre 1 minuto e 7 dias.`;
+    }
+    if (row.kind === 'end' && (!Number.isInteger(minutes) || minutes < 0 || minutes > MAX_BEFORE_MINUTES)) {
+      return `Aviso ${n}: o tempo depois do fim deve ficar entre 0 e 7 dias.`;
     }
     if (!row.assignee && !row.fallback) return `Aviso ${n}: escolha ao menos um destinatário.`;
     const key = `${row.kind}:${minutes}`;
@@ -58,7 +62,13 @@ function validate(rows: Row[]): string | null {
 }
 
 const logLabel = (e: ReminderLogEntry) =>
-  e.kind === 'before' ? `${humanMinutes(e.minutes)} antes` : e.kind === 'start' ? 'No início' : 'No fim';
+  e.kind === 'before'
+    ? `${humanMinutes(e.minutes)} antes`
+    : e.kind === 'start'
+      ? 'No início'
+      : e.minutes > 0
+        ? `${humanMinutes(e.minutes)} depois do fim`
+        : 'No fim';
 
 /** Avisos por e-mail antes/no início/no fim do plantão, para quem assume e para o fallback. */
 export function RemindersPage() {
@@ -156,7 +166,10 @@ export function RemindersPage() {
               <select
                 value={row.kind}
                 aria-label={`Momento do aviso ${i + 1}`}
-                onChange={(e) => update(i, { kind: e.target.value as ReminderKind })}
+                onChange={(e) => {
+                  const kind = e.target.value as ReminderKind;
+                  update(i, kind === 'end' ? { kind, amount: '0', unit: 'min' } : { kind });
+                }}
               >
                 {(Object.keys(REMINDER_KIND_LABEL) as ReminderKind[]).map((k) => (
                   <option key={k} value={k}>
@@ -165,13 +178,13 @@ export function RemindersPage() {
                 ))}
               </select>
             </label>
-            {row.kind === 'before' && (
+            {(row.kind === 'before' || row.kind === 'end') && (
               <>
                 <label className="ui-field">
-                  Antecedência
+                  {row.kind === 'end' ? 'Depois do fim (0 = no fim)' : 'Antecedência'}
                   <input
                     type="number"
-                    min={1}
+                    min={row.kind === 'end' ? 0 : 1}
                     value={row.amount}
                     aria-label={`Antecedência do aviso ${i + 1}`}
                     onChange={(e) => update(i, { amount: e.target.value })}
