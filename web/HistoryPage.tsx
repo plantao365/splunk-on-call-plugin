@@ -87,17 +87,18 @@ export function HistoryPage() {
             }}
             clearable={Boolean(search || status)}
           >
-            <label>
-              Resultado
-              <select value={status} onChange={(e) => setStatus(e.target.value as RunStatus | '')}>
-                <option value="">Todos</option>
-                {STATUSES.map((s) => (
-                  <option key={s} value={s}>
-                    {STATUS_LABEL[s]}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <select
+              aria-label="Resultado"
+              value={status}
+              onChange={(e) => setStatus(e.target.value as RunStatus | '')}
+            >
+              <option value="">Todos os resultados</option>
+              {STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {STATUS_LABEL[s]}
+                </option>
+              ))}
+            </select>
           </FilterBar>
           {visible.length === 0 ? (
             <p className="muted">Nenhum registro encontrado para os filtros aplicados.</p>
@@ -112,7 +113,9 @@ export function HistoryPage() {
                     <th>Trocou</th>
                     <th>Período</th>
                     <th>Detalhe</th>
-                    <th />
+                    <th scope="col">
+                      <span className="sr-only">Ações</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -128,8 +131,8 @@ export function HistoryPage() {
                         {r.periodStart} a {r.periodEnd}
                       </td>
                       <td>{r.errorMessage ?? `${r.counts.created} criado(s), ${r.counts.removed} removido(s)`}</td>
-                      <td>
-                        <Link to={runPath(r.id)} aria-label={`Ver ${formatDateTime(r.startedAt)}`}>
+                      <td className="ui-col-actions">
+                        <Link to={runPath(r.id)} className="btn sm" aria-label={`Ver ${formatDateTime(r.startedAt)}`}>
                           Ver
                         </Link>
                       </td>

@@ -299,7 +299,7 @@ export function ConfigForm() {
             </label>
             <button
               type="button"
-              className="btn primary"
+              className="btn"
               disabled={policyBusy || !teamSlug}
               onClick={() => void applyPolicy(false)}
             >

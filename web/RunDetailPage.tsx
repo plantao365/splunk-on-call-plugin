@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { api, PluginPage } from '@plantao365/web-sdk';
+import { api, FormSection, PluginPage } from '@plantao365/web-sdk';
 import {
   ACTION_LABEL,
   apiPath,
@@ -43,7 +43,9 @@ export function RunDetailPage() {
         <p className="alert" role="alert">
           {error}
         </p>
-        <Link to={HISTORY_PATH}>Voltar para o histórico</Link>
+        <Link to={HISTORY_PATH} className="btn">
+          Voltar para o histórico
+        </Link>
       </PluginPage>
     );
   }
@@ -61,12 +63,19 @@ export function RunDetailPage() {
       description={`${TRIGGER_LABEL[run.trigger]} · período ${run.periodStart} a ${run.periodEnd}`}
       crumbs={crumbs}
     >
-      <p>
-        <span className={`splunk-badge splunk-badge--${run.status}`}>{STATUS_LABEL[run.status]}</span>{' '}
-        {runSummary(run)}
-      </p>
-      {run.errorMessage && run.status !== 'success' && <p role="alert" className="alert">{run.errorMessage}</p>}
-      {run.fallbackApplied && <p>Os usuários de fallback foram avisados por e-mail.</p>}
+      <FormSection title="Resultado" description="Situação da troca de quem recebe a chamada neste período.">
+        <p>
+          <span className={`splunk-badge splunk-badge--${run.status}`}>{STATUS_LABEL[run.status]}</span>{' '}
+          {runSummary(run)}
+        </p>
+        {run.errorMessage && run.status !== 'success' && (
+          <p role="alert" className="alert">
+            {run.errorMessage}
+          </p>
+        )}
+        {run.fallbackApplied && <p className="muted">Os usuários de fallback foram avisados por e-mail.</p>}
+      </FormSection>
+      <FormSection title="Turnos processados" description="O que foi feito em cada plantão do período.">
       {run.assignments.length === 0 ? (
         <p className="muted">Nenhum turno processado.</p>
       ) : (
@@ -97,6 +106,7 @@ export function RunDetailPage() {
           </table>
         </div>
       )}
+      </FormSection>
     </PluginPage>
   );
 }
