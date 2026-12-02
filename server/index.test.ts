@@ -36,17 +36,19 @@ async function activate() {
   };
   const audit = vi.fn();
   const register = vi.fn();
+  const subscribe = vi.fn();
   const warn = vi.fn();
   const tx = () => Promise.resolve([ROW]);
   await plugin.setup({
     router: { get: route('GET'), put: route('PUT'), post: route('POST') },
     jobs: { register },
+    events: { subscribe },
     auth: { requirePermission },
     withSchema: (fn: (t: unknown) => unknown) => Promise.resolve(fn(tx)),
     audit,
     logger: { warn },
   } as unknown as PluginContext);
-  return { routes, guards, audit, warn, register };
+  return { routes, guards, audit, warn, register, subscribe };
 }
 
 const call = (handler: Handler, body: unknown = {}, vars: Record<string, unknown> = {}) => {
@@ -79,11 +81,20 @@ describe('job de sincronização', () => {
   it('é registrado com a chave de criptografia e fica de fora sem ela', async () => {
     vi.stubEnv('SPLUNK_PLUGIN_KEK', KEK);
     const withKey = await activate();
-    expect(withKey.register).toHaveBeenCalledWith(expect.objectContaining({ name: 'sync', intervalMs: 300000 }));
+    expect(withKey.register).toHaveBeenCalledWith(expect.objectContaining({ name: 'sync', intervalMs: 60000 }));
+
+    expect(withKey.subscribe.mock.calls.map(([type]) => type)).toEqual([
+      'schedule.published',
+      'shift.changed',
+      'swap.approved',
+      'shifts.recalculated',
+      'schedule.impact',
+    ]);
 
     vi.stubEnv('SPLUNK_PLUGIN_KEK', '');
     const without = await activate();
     expect(without.register).not.toHaveBeenCalled();
+    expect(without.subscribe).not.toHaveBeenCalled();
   });
 });
 

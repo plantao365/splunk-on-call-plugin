@@ -3,6 +3,7 @@ import type { Context } from 'hono';
 import { nextCycleAt } from './cadence.js';
 import { getConfig, listTeamMembers, parseConfigInput, readSecrets, saveConfig } from './config.js';
 import { createSecretCipher, parseKeyring, SecretConfigError, type SecretCipher } from './crypto.js';
+import { registerSyncEvents } from './events.js';
 import { JOB_INTERVAL_MS, runDueTeams } from './job.js';
 import { createVictorOpsProvider } from './provider/victorops.js';
 import { ProviderError } from './provider/types.js';
@@ -212,8 +213,9 @@ export default definePlugin({
       return c.json({ config: result.config, message: 'Configuração salva.' });
     });
 
-    // Sem a chave de criptografia não há credenciais para usar: o job nem é registrado.
+    // Sem a chave de criptografia não há credenciais para usar: job e eventos nem são registrados.
     if (cipher) {
+      registerSyncEvents(ctx);
       const deps = syncDeps(cipher);
       ctx.jobs.register({ name: 'sync', intervalMs: JOB_INTERVAL_MS, run: async () => void (await runDueTeams(deps)) });
     }
