@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { PluginTx } from '@plantao365/plugin-sdk';
 import { describe, expect, it } from 'vitest';
-import { normalizeApiUrl, parseConfigInput, saveConfig, type ConfigInput } from './config.js';
+import { normalizeApiUrl, parseConfigInput, readSecrets, saveConfig, type ConfigInput } from './config.js';
 import { createSecretCipher, parseKeyring } from './crypto.js';
 
 const cipher = createSecretCipher(parseKeyring(`1:${randomBytes(32).toString('base64')}`));
@@ -169,14 +169,13 @@ describe('saveConfig', () => {
     ]);
   });
 
-  it('só permite ativar com endereço e as três credenciais', async () => {
+  it('só permite ativar com endereço, API ID e API key (routing key é opcional)', async () => {
     const { tx, calls } = fakeTx({ members: [MEMBER] });
     const result = await saveConfig(tx, cipher, 't1', input({ secrets: { apiKey: 'k' } }), 'u1');
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.errors).toEqual([
       'Informe a API ID para ativar.',
-      'Informe a Routing key para ativar.',
     ]);
     expect(calls.some((c) => c.sql.includes('insert into'))).toBe(false);
   });
@@ -219,5 +218,27 @@ describe('saveConfig', () => {
     );
     expect(result).toEqual({ ok: false, errors: ['O fallback só aceita membros da equipe.'] });
     expect(calls.some((c) => c.sql.includes('insert into'))).toBe(false);
+  });
+});
+
+describe('routing key opcional', () => {
+  it('ativa sem routing key e readSecrets devolve só API ID e API key', async () => {
+    const { tx } = fakeTx({ members: [MEMBER] });
+    const result = await saveConfig(
+      tx,
+      cipher,
+      't1',
+      input({ secrets: { apiId: 'i', apiKey: 'k' } }),
+      'u1',
+    );
+    expect(result.ok).toBe(true);
+    const row = {
+      team_id: 't1',
+      api_id_enc: cipher.encrypt('i', { teamId: 't1', field: 'api_id' }),
+      api_key_enc: cipher.encrypt('k', { teamId: 't1', field: 'api_key' }),
+      routing_key_enc: null,
+    };
+    const readTx = (() => Promise.resolve([row])) as unknown as PluginTx;
+    expect(await readSecrets(readTx, cipher, 't1')).toEqual({ apiId: 'i', apiKey: 'k', routingKey: null });
   });
 });

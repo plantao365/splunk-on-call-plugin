@@ -121,6 +121,8 @@ export const handoffText = (offsetMinutes: number): string => {
 
 export const SECRET_FIELDS = ['apiId', 'apiKey', 'routingKey'] as const;
 export type SecretField = (typeof SECRET_FIELDS)[number];
+/** A routing key é opcional (só o botão da tela Rotação a usa). */
+export const REQUIRED_SECRET_FIELDS = ['apiId', 'apiKey'] as const;
 export const SECRET_LABEL: Record<SecretField, string> = {
   apiId: 'API ID',
   apiKey: 'API key',
@@ -293,7 +295,7 @@ export function validateConfig(values: ConfigValues, config: SplunkConfig): Conf
   if (values.enabled) {
     if (!values.escalationPolicy.trim()) errors.escalationPolicy = 'Informe a política para ativar.';
     if (!values.baseUsername.trim()) errors.baseUsername = 'Informe o usuário base para ativar.';
-    for (const field of SECRET_FIELDS) {
+    for (const field of REQUIRED_SECRET_FIELDS) {
       if (!values[field].trim() && !config.secrets[field].set) {
         errors[field] = `Informe a ${SECRET_LABEL[field]} para ativar.`;
       }

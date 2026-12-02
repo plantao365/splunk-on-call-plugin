@@ -157,7 +157,8 @@ export function ConfigForm() {
   const canManagePolicy =
     available &&
     config.baseUsername !== '' &&
-    Object.values(config.secrets).every((secret) => secret.set);
+    config.secrets.apiId.set &&
+    config.secrets.apiKey.set;
 
   const fieldError = (key: keyof ConfigValues) =>
     errors[key] && (
@@ -182,7 +183,13 @@ export function ConfigForm() {
           type="password"
           autoComplete="off"
           value={values[field]}
-          placeholder={state.set ? `${state.hint ?? '••••'} (em branco mantém a atual)` : 'Não definida'}
+          placeholder={
+            state.set
+              ? `${state.hint ?? '••••'} (em branco mantém a atual)`
+              : field === 'routingKey'
+                ? 'Opcional: só para ligar a política'
+                : 'Não definida'
+          }
           aria-invalid={errors[field] ? true : undefined}
           onChange={(e) => set({ [field]: e.target.value })}
         />

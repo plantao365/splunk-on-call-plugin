@@ -75,7 +75,8 @@ export default definePlugin({
         success: await lastSuccessAt(tx, teamId),
       }));
       const configured =
-        Object.values(config.secrets).every((s) => s.set) &&
+        config.secrets.apiId.set &&
+        config.secrets.apiKey.set &&
         config.apiUrl !== '' &&
         config.escalationPolicy !== '' &&
         config.baseUsername !== '';

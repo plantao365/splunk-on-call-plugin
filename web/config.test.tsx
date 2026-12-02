@@ -127,7 +127,7 @@ describe('status', () => {
 });
 
 describe('formulário de configuração', () => {
-  it('valida no cliente: ativar exige as três credenciais e não envia', async () => {
+  it('valida no cliente: ativar exige API ID e API key (routing key é opcional) e não envia', async () => {
     const host = setupHost(ADMIN, loadRoutes(EMPTY));
     const user = userEvent.setup();
     renderAt('/ext/splunk-on-call/config');
@@ -136,7 +136,6 @@ describe('formulário de configuração', () => {
     expect(screen.getAllByRole('alert').map((a) => a.textContent)).toEqual([
       'Informe a API ID para ativar.',
       'Informe a API key para ativar.',
-      'Informe a Routing key para ativar.',
       'Informe a política para ativar.',
       'Informe o usuário base para ativar.',
     ]);

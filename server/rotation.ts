@@ -97,6 +97,7 @@ export async function linkRoutingKey(
   if (!connected.ok) return connected;
   const { provider, config, routingKey } = connected.conn;
   if (!config.escalationPolicy) return failure(422, 'config_incomplete', 'Crie a política antes de ligar a routing key.');
+  if (!routingKey) return failure(422, 'routing_key_missing', 'Salve a routing key na configuração antes de ligá-la à política.');
   try {
     await provider.createRoutingKey(routingKey, config.escalationPolicy);
     return { ok: true };

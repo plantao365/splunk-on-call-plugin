@@ -17,6 +17,8 @@ import {
 
 export const SECRET_FIELDS = ['apiId', 'apiKey', 'routingKey'] as const;
 export type SecretField = (typeof SECRET_FIELDS)[number];
+/** A routing key é opcional: só o botão "Ligar routing key à política" a usa. */
+export const REQUIRED_SECRET_FIELDS = ['apiId', 'apiKey'] as const satisfies readonly SecretField[];
 
 /** Nome usado na AAD da criptografia: amarra o blob ao campo. */
 const AAD_FIELD: Record<SecretField, string> = {
@@ -270,7 +272,7 @@ export async function saveConfig(
     if (!input.apiUrl) errors.push('Informe o endereço da API para ativar.');
     if (!input.escalationPolicy) errors.push('Informe a política de escalonamento para ativar.');
     if (!input.baseUsername) errors.push('Informe o usuário base para ativar.');
-    for (const field of SECRET_FIELDS) {
+    for (const field of REQUIRED_SECRET_FIELDS) {
       if (!finalSet(field)) errors.push(`Informe a ${SECRET_LABEL[field]} para ativar.`);
     }
   }
@@ -343,7 +345,8 @@ export async function listTeamMembers(tx: PluginTx, teamId: string) {
 export interface Secrets {
   apiId: string;
   apiKey: string;
-  routingKey: string;
+  /** Opcional: null quando não foi salva. */
+  routingKey: string | null;
 }
 
 /** Decifra as credenciais da equipe para uso interno (provider); nunca sai por rota. */
@@ -353,12 +356,12 @@ export async function readSecrets(
   teamId: string,
 ): Promise<Secrets | null> {
   const [row] = await tx<Row[]>`select * from team_config where team_id = ${teamId}`;
-  if (!row?.api_id_enc || !row.api_key_enc || !row.routing_key_enc) return null;
+  if (!row?.api_id_enc || !row.api_key_enc) return null;
   const open = (blob: string, field: SecretField) =>
     cipher.decrypt(blob, { teamId, field: AAD_FIELD[field] });
   return {
     apiId: open(row.api_id_enc, 'apiId'),
     apiKey: open(row.api_key_enc, 'apiKey'),
-    routingKey: open(row.routing_key_enc, 'routingKey'),
+    routingKey: row.routing_key_enc ? open(row.routing_key_enc, 'routingKey') : null,
   };
 }

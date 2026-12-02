@@ -164,6 +164,7 @@ describe('linkRoutingKey', () => {
 
     const refused = setup({}, { createRoutingKey: vi.fn(async () => { throw new ProviderError('invalid', 'x', 400); }) });
     expect(await linkRoutingKey(refused.deps, 't1')).toMatchObject({ ok: false, error: 'routing_key_rejected' });
+    expect(await linkRoutingKey(setup({ routing_key_enc: null }).deps, 't1')).toMatchObject({ ok: false, error: 'routing_key_missing' });
     expect(await linkRoutingKey(setup({ escalation_policy: '' }).deps, 't1')).toMatchObject({ ok: false, error: 'config_incomplete' });
   });
 });

@@ -34,7 +34,7 @@ export const fromProviderError = (err: ProviderError): Failure =>
 export interface Connection {
   config: ConfigDto;
   provider: OnCallProvider;
-  routingKey: string;
+  routingKey: string | null;
 }
 
 /** Config + provider da equipe, ou o motivo de não dar para falar com o Splunk. */
