@@ -167,6 +167,8 @@ function setup(world: World, providerOver: Partial<OnCallProvider> = {}) {
   return { deps, provider, writes, emails, createProvider, row };
 }
 
+const ROW_ANA = { starts_at: FUTURE.startsAt, ends_at: FUTURE.endsAt, user_id: 'u-ana', name: 'Ana', email: 'ana@x.com' };
+
 const runWrite = (writes: { sql: string; params: unknown[] }[]) => writes.find((w) => w.sql.includes('insert into sync_runs'))!;
 
 describe('syncTeam', () => {
@@ -294,6 +296,29 @@ describe('syncTeam', () => {
     const result = await syncTeam(t.deps, 't1', 'scheduled');
     expect(result.status).toBe('failed');
     expect(t.provider.createOverride).toHaveBeenCalledTimes(1);
+  });
+
+  it('falha numa execução por evento pede nova tentativa em ~1 hora; por cadência não', async () => {
+    const failing = {
+      healthCheck: vi.fn(async () => {
+        throw new ProviderError('unavailable', 'fora', 503);
+      }),
+    };
+    const shifts = [ROW_ANA];
+
+    const ev = setup({ config: configRow(), shifts }, failing);
+    await syncTeam(ev.deps, 't1', 'schedule-impact');
+    expect(ev.writes.some((w) => w.sql.includes("sync_requested_at = now() + interval '58 minutes'"))).toBe(true);
+
+    const cad = setup({ config: configRow(), shifts }, failing);
+    await syncTeam(cad.deps, 't1', 'scheduled');
+    expect(cad.writes.some((w) => w.sql.includes('58 minutes'))).toBe(false);
+  });
+
+  it('sucesso numa execução por evento não pede nova tentativa', async () => {
+    const t = setup({ config: configRow(), shifts: [ROW_ANA] });
+    await syncTeam(t.deps, 't1', 'schedule-impact');
+    expect(t.writes.some((w) => w.sql.includes('58 minutes'))).toBe(false);
   });
 
   it('sem fallback configurado não envia e-mail', async () => {

@@ -169,7 +169,7 @@ export async function syncTeam(
   const loaded = await deps.withSchema(async (tx): Promise<Loaded | RunSummary> => {
     const locked = await tx<{ team_id: string }[]>`
       update team_config
-      set sync_lock_until = now() + ${`${LOCK_MINUTES} minutes`}::interval
+      set sync_lock_until = now() + ${`${LOCK_MINUTES} minutes`}::interval, sync_requested_at = null
       where team_id = ${teamId} and (sync_lock_until is null or sync_lock_until < now())
       returning team_id`;
     const skipped = (message: string): RunSummary => ({
@@ -329,7 +329,15 @@ export async function syncTeam(
       values (${teamId}, ${trigger}, ${period[0]}, ${period[1]}, ${status}, ${changed}, ${fallbackApplied},
               ${JSON.stringify(results)}::jsonb, ${errorCode}, ${errorMessage}, ${startedAt}, ${finishedAt})
       returning id::text as id`;
-    await tx`update team_config set sync_lock_until = null where team_id = ${teamId}`;
+    // Falha numa execução disparada por mudança na escala: pede nova tentativa daqui a ~1 hora.
+    if (trigger === 'schedule-impact' && (status === 'failed' || status === 'partial')) {
+      await tx`
+        update team_config
+        set sync_lock_until = null, sync_requested_at = now() + interval '58 minutes'
+        where team_id = ${teamId}`;
+    } else {
+      await tx`update team_config set sync_lock_until = null where team_id = ${teamId}`;
+    }
     deps.logger.info({ teamId, status, changed, trigger }, 'Sincronização com o Splunk concluída');
     return {
       id: run!.id,

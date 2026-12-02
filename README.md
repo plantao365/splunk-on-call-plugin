@@ -2,7 +2,7 @@
 
 Troca quem recebe a chamada no Splunk On-Call conforme a escala de plantão publicada, numa cadência diária, semanal ou mensal, com fallback para notificar usuários extras.
 
-> **Status: em desenvolvimento.** Configuração por equipe, sincronização por cadência, status e histórico. Ainda não reage a mudanças na escala fora da cadência (publicação, troca de plantão).
+> **Status: em desenvolvimento.** Configuração por equipe, sincronização por cadência e por mudança na escala, status e histórico.
 
 ## Requisitos
 
@@ -20,6 +20,8 @@ O Splunk On-Call não tem "definir quem está de plantão". O plugin usa **overr
 4. É idempotente: mantém o que já está certo, cria o que falta e remove só o que o próprio plugin criou e deixou de valer (`managed_overrides`).
 
 Limites do Splunk: 2 chamadas por segundo (o plugin espera 550 ms entre chamadas e refaz 429/5xx) e override só com mais de 30 minutos de antecedência (turno que já começou sem cobertura vira "ignorado" e a execução, "parcial").
+
+**Mudanças na escala:** publicar uma escala, editar um plantão, aprovar uma troca, recalcular por feriado ou férias e qualquer impacto em escala publicada (`schedule.published`, `shift.changed`, `swap.approved`, `shifts.recalculated`, `schedule.impact`) marcam a equipe para ressincronizar. O job (a cada 1 minuto) espera 2 minutos depois do último evento, para juntar várias edições, e sincroniza só as equipes com a integração ativa. Se essa execução falhar ou ficar parcial, tenta de novo em cerca de 1 hora.
 
 **Fallback:** quando a sincronização falha ou fica parcial, os membros escolhidos como fallback recebem e-mail (uma vez por dia por pessoa). Para o fallback de chamada no próprio Splunk, adicione os usuários extras como passos seguintes da policy (o atraso em minutos é do Splunk). O plugin não edita a policy.
 
