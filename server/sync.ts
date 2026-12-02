@@ -327,7 +327,7 @@ export async function syncTeam(
         (team_id, trigger, period_start, period_end, status, changed, fallback_applied,
          assignments, error_code, error_message, started_at, finished_at)
       values (${teamId}, ${trigger}, ${period[0]}, ${period[1]}, ${status}, ${changed}, ${fallbackApplied},
-              ${JSON.stringify(results)}::jsonb, ${errorCode}, ${errorMessage}, ${startedAt}, ${finishedAt})
+              ${JSON.stringify(results)}::text::jsonb, ${errorCode}, ${errorMessage}, ${startedAt}, ${finishedAt})
       returning id::text as id`;
     // Falha numa execução disparada por mudança na escala: pede nova tentativa daqui a ~1 hora.
     if (trigger === 'schedule-impact' && (status === 'failed' || status === 'partial')) {
