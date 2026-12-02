@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
-import { api, ConfirmDialog, FormActions, FormPage, FormSection } from '@plantao365/web-sdk';
+import { api, ConfirmDialog, FormActions, FormPage, FormSection, toast } from '@plantao365/web-sdk';
 import { InfoHint } from './InfoHint';
 import { RemindersList } from './RemindersList';
 import { SplunkTeamPicker } from './SplunkTeamPicker';
@@ -85,7 +85,6 @@ export function ConfigForm() {
   const [usersError, setUsersError] = useState<string | null>(null);
   const [handoffOpen, setHandoffOpen] = useState(false);
   const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<string | null>(null);
   const [openHelp, setOpenHelp] = useState<SecretField | null>(null);
   const [policyName, setPolicyName] = useState('');
   const [confirmingApply, setConfirmingApply] = useState(false);
@@ -244,12 +243,11 @@ export function ConfigForm() {
   /** Testa com o que está na tela (credencial em branco usa a salva). */
   const testConnection = async () => {
     setTesting(true);
-    setTestResult(null);
     try {
       const body: Record<string, string> = { apiUrl: values.apiUrl.trim() };
       for (const f of FORM_SECRET_FIELDS) if (values[f].trim()) body[f] = values[f].trim();
       const { teams } = await api.post<{ teams: number }>(apiPath('/connection/test'), body);
-      setTestResult(`Conexão ok: ${teams} time(s) encontrado(s) no Splunk.`);
+      toast.success(`Conexão ok: ${teams} time(s) encontrado(s) no Splunk.`);
     } catch {
       // erro exibido pelo toast do host
     } finally {
@@ -351,7 +349,6 @@ export function ConfigForm() {
                 Testar conexão
               </button>
             </span>
-            {testResult && <span role="status">{testResult}</span>}
           </div>
         </div>
       </FormSection>
