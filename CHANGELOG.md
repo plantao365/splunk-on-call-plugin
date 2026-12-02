@@ -1,3 +1,8 @@
+# [v1.5.1](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.5.0...v1.5.1) (2026-12-02)
+
+## 🐛 Bug Fixes
+- [`cf29c65`](https://github.com/plantao365/splunk-on-call-plugin/commit/cf29c65)  fix(config): resultado de Testar conexão da configuração em toast (#14) (Issues: [`#14`](https://github.com/plantao365/splunk-on-call-plugin/issues/14))
+
 # [v1.5.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.4.0...v1.5.0) (2026-12-02)
 
 ## ✨ New Features
