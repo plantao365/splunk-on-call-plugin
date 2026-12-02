@@ -14,8 +14,8 @@ Troca quem recebe a chamada no Splunk On-Call conforme a escala de plantão publ
 
 O Splunk On-Call não tem "definir quem está de plantão". O plugin usa **overrides agendados** numa **policy dedicada**:
 
-1. No Splunk, crie uma escalation policy só para o Plantão365, com um **usuário base** (ex.: `plantao365-base`) como único alvo do primeiro passo. Os alertas que devem seguir a escala roteiam para essa policy.
-2. Em **Splunk > Configurar**, informe o slug da policy (`pol-...`), o username do usuário base, API ID e API key (a chave precisa de escrita; só admins do Splunk criam) e a cadência.
+1. Em **Splunk > Configurar**, informe o endereço da API, API ID e API key (a chave precisa de escrita; só admins do Splunk criam), o **usuário base** (ex.: `plantao365-base`, um usuário já existente no Splunk) e salve.
+2. Ainda na tela, em **Política no Splunk**, o plugin **cria a escalation policy dedicada** num time do Splunk à sua escolha: passo 1 (imediato) com o usuário base e, se houver fallback, passo 2 com os usuários de fallback depois do atraso configurado. Depois pode **aplicar de novo** quando o fallback mudar. Se preferir, crie a policy à mão e informe o slug (`pol-...`); os alertas que devem seguir a escala roteiam para essa policy.
 3. A cada ciclo (diário, semanal ou mensal, na hora configurada, fuso `America/Sao_Paulo`) o plugin lê os turnos publicados até o fim da **próxima** unidade (amanhã, semana ou mês seguinte) e, para cada turno, cria um override do usuário base atribuído ao plantonista na policy. O plantonista é achado no Splunk pelo **e-mail** (precisa existir e estar verificado).
 4. É idempotente: mantém o que já está certo, cria o que falta e remove só o que o próprio plugin criou e deixou de valer (`managed_overrides`).
 
@@ -23,7 +23,7 @@ Limites do Splunk: 2 chamadas por segundo (o plugin espera 550 ms entre chamadas
 
 **Mudanças na escala:** publicar uma escala, editar um plantão, aprovar uma troca, recalcular por feriado ou férias e qualquer impacto em escala publicada (`schedule.published`, `shift.changed`, `swap.approved`, `shifts.recalculated`, `schedule.impact`) marcam a equipe para ressincronizar. O job (a cada 1 minuto) espera 2 minutos depois do último evento, para juntar várias edições, e sincroniza só as equipes com a integração ativa. Se essa execução falhar ou ficar parcial, tenta de novo em cerca de 1 hora.
 
-**Fallback:** quando a sincronização falha ou fica parcial, os membros escolhidos como fallback recebem e-mail (uma vez por dia por pessoa). Para o fallback de chamada no próprio Splunk, adicione os usuários extras como passos seguintes da policy (o atraso em minutos é do Splunk). O plugin não edita a policy.
+**Fallback:** quando a sincronização falha ou fica parcial, os membros escolhidos como fallback recebem e-mail (uma vez por dia por pessoa). O fallback de chamada no próprio Splunk é o passo 2 da policy gerenciada pelo plugin (cada usuário de fallback precisa ter conta no Splunk, achada pelo e-mail). Aplicar numa policy existente **substitui todos os passos**: a tela sempre pede confirmação antes e a API recusa (sem `confirmReplace`) quando a policy tem rotação, webhook, e-mail ou outra policy.
 
 **Histórico:** cada execução (agendada, manual) fica registrada com resultado, período e o que foi feito em cada turno, em **Splunk > Histórico**.
 

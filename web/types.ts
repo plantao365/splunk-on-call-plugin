@@ -131,6 +131,11 @@ export interface SplunkConfig {
   updatedAt: string | null;
 }
 
+export interface SplunkTeam {
+  slug: string;
+  name: string;
+}
+
 export interface TeamMember {
   id: string;
   name: string;

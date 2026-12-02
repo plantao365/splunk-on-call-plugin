@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { registerWebSdk, type PermissionRequirement } from '@plantao365/web-sdk';
@@ -215,5 +215,56 @@ describe('formulário de configuração', () => {
     renderAt('/ext/splunk-on-call/config');
     expect(await screen.findByText('falhou')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Voltar para a integração' })).toBeTruthy();
+  });
+});
+
+describe('política no Splunk', () => {
+  it('sem credenciais ou usuário base salvos mostra só o aviso', async () => {
+    setupHost(ADMIN, loadRoutes(EMPTY));
+    renderAt('/ext/splunk-on-call/config');
+    expect(await screen.findByText(/Salve a conexão/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Carregar times do Splunk' })).toBeNull();
+  });
+
+  it('sem política: carrega os times, cria e passa a oferecer a atualização', async () => {
+    const noPolicy = { ...CONFIGURED, escalationPolicy: '' };
+    const host = setupHost(ADMIN, {
+      ...loadRoutes(noPolicy),
+      [`GET ${API}/policy/teams`]: { teams: [{ slug: 'team-a', name: 'Infra' }, { slug: 'team-b', name: 'Dados' }] },
+      [`POST ${API}/policy`]: { slug: 'pol-novo', created: true },
+    });
+    const user = userEvent.setup();
+    renderAt('/ext/splunk-on-call/config');
+    await user.click(await screen.findByRole('button', { name: 'Carregar times do Splunk' }));
+    await user.selectOptions(await screen.findByLabelText('Time do Splunk'), 'team-b');
+    await user.type(screen.getByLabelText('Nome da política'), 'Minha policy');
+    await user.click(screen.getByRole('button', { name: 'Criar política no Splunk' }));
+    await waitFor(() =>
+      expect(host.writes()).toEqual([
+        ['POST', `${API}/policy`, { teamSlug: 'team-b', name: 'Minha policy', confirmReplace: false }],
+      ]),
+    );
+    expect(await screen.findByRole('button', { name: 'Aplicar usuário base e fallback' })).toBeTruthy();
+    expect((screen.getByLabelText(/^Política de escalonamento/) as HTMLInputElement).value).toBe('pol-novo');
+  });
+
+  it('com política: só aplica depois da confirmação; cancelar não envia', async () => {
+    const host = setupHost(ADMIN, {
+      ...loadRoutes(CONFIGURED),
+      [`POST ${API}/policy`]: { slug: 'pol-abc', created: false },
+    });
+    const user = userEvent.setup();
+    renderAt('/ext/splunk-on-call/config');
+    await user.click(await screen.findByRole('button', { name: 'Aplicar usuário base e fallback' }));
+    expect(screen.getByText(/serão substituídos/)).toBeTruthy();
+    const dialog = screen.getByRole('button', { name: 'Substituir' }).closest('.ui-dialog-actions') as HTMLElement;
+    await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    expect(host.writes()).toEqual([]);
+
+    await user.click(screen.getByRole('button', { name: 'Aplicar usuário base e fallback' }));
+    await user.click(screen.getByRole('button', { name: 'Substituir' }));
+    await waitFor(() =>
+      expect(host.writes()).toEqual([['POST', `${API}/policy`, { teamSlug: '', confirmReplace: true }]]),
+    );
   });
 });

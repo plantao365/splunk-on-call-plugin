@@ -72,6 +72,8 @@ describe('permissões das rotas', () => {
     expect(guards.get('GET /status')).toEqual({ guard: ['splunk-on-call.history:view'] });
     expect(guards.get('GET /runs')).toEqual({ guard: ['splunk-on-call.history:view'] });
     expect(guards.get('GET /runs/:id')).toEqual({ guard: ['splunk-on-call.history:view'] });
+    expect(guards.get('GET /policy/teams')).toEqual({ guard: ['splunk-on-call.config:manage'] });
+    expect(guards.get('POST /policy')).toEqual({ guard: ['splunk-on-call.config:manage'] });
     expect(guards.get('POST /sync')).toEqual({ guard: ['splunk-on-call.sync:run'] });
     expect(guards.get('POST /test')).toEqual({ guard: ['splunk-on-call.sync:run'] });
   });
@@ -104,6 +106,8 @@ describe('POST /sync e /test', () => {
     const { routes, audit } = await activate();
     expect((await call(routes.get('POST /sync')!)).status).toBe(503);
     expect((await call(routes.get('POST /test')!)).status).toBe(503);
+    expect((await call(routes.get('POST /policy')!)).status).toBe(503);
+    expect((await call(routes.get('GET /policy/teams')!)).status).toBe(503);
     expect(audit).not.toHaveBeenCalled();
   });
 

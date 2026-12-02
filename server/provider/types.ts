@@ -25,6 +25,23 @@ export interface OverrideWindow {
   end: string;
 }
 
+/** Passo de uma escalation policy: espera `timeoutMinutes` e avisa os usuários. */
+export interface PolicyStep {
+  timeoutMinutes: number;
+  usernames: string[];
+}
+
+/** Policy como o Splunk devolve: entradas que não são usuário (rotação, webhook, e-mail...) são "custom". */
+export interface PolicyInfo {
+  slug: string;
+  steps: { timeoutMinutes: number; entries: { type: string; username: string | null }[] }[];
+}
+
+export interface SplunkTeam {
+  slug: string;
+  name: string;
+}
+
 /** Contrato com o on-call externo; o Splunk On-Call é a única implementação por ora. */
 export interface OnCallProvider {
   /** Confere credenciais e se a policy existe. */
@@ -37,4 +54,11 @@ export interface OnCallProvider {
   assignOverride(publicId: string, policySlug: string, username: string): Promise<void>;
   /** Remove o override; 404 conta como já removido. */
   deleteOverride(publicId: string): Promise<void>;
+  /** Times do Splunk (a policy nasce dentro de um). */
+  listTeams(): Promise<SplunkTeam[]>;
+  getPolicy(policySlug: string): Promise<PolicyInfo>;
+  /** Cria a policy e devolve o slug. */
+  createPolicy(input: { name: string; teamSlug: string; steps: PolicyStep[] }): Promise<string>;
+  /** Substitui TODOS os passos da policy. */
+  updatePolicySteps(policySlug: string, steps: PolicyStep[]): Promise<void>;
 }

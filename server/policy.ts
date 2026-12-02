@@ -1,0 +1,167 @@
+import type { PluginLogger, PluginSql } from '@plantao365/plugin-sdk';
+import { getConfig, readSecrets } from './config.js';
+import type { SecretCipher } from './crypto.js';
+import {
+  ProviderError,
+  type OnCallProvider,
+  type PolicyInfo,
+  type PolicyStep,
+} from './provider/types.js';
+
+/*
+ * Gestão da escalation policy dedicada no Splunk. A policy do plugin tem:
+ *  - passo 1 (imediato): o usuário base, sobre o qual os overrides trocam o plantonista;
+ *  - passo 2 (depois do atraso configurado): os usuários de fallback, se houver.
+ * Criar usa POST /policies (a policy nasce num time do Splunk); aplicar numa policy existente usa
+ * PUT, que SUBSTITUI todos os passos: por isso só segue se a policy não tiver passos que o plugin
+ * não entende (rotação, webhook, e-mail, outra policy) ou com confirmação explícita.
+ */
+
+export interface PolicyDeps {
+  withSchema<T>(fn: (tx: PluginSql) => Promise<T>): Promise<T>;
+  logger: Pick<PluginLogger, 'info' | 'warn' | 'error'>;
+  cipher: SecretCipher;
+  createProvider(options: { baseUrl: string; apiId: string; apiKey: string }): OnCallProvider;
+}
+
+export interface ApplyPolicyInput {
+  /** Nome da policy nova (padrão: "Plantão365 - <equipe>"). */
+  name?: string;
+  /** Time do Splunk onde criar; obrigatório quando ainda não há policy configurada. */
+  teamSlug?: string;
+  /** Confirma substituir passos existentes que o plugin não criou. */
+  confirmReplace?: boolean;
+}
+
+export type ApplyPolicyResult =
+  | { ok: true; slug: string; created: boolean; steps: PolicyStep[] }
+  | { ok: false; status: 409 | 422 | 502; error: string; message: string };
+
+export function buildSteps(baseUsername: string, fallbackUsernames: string[], delayMinutes: number): PolicyStep[] {
+  const steps: PolicyStep[] = [{ timeoutMinutes: 0, usernames: [baseUsername] }];
+  const extras = [...new Set(fallbackUsernames)].filter((u) => u !== baseUsername);
+  if (extras.length > 0) steps.push({ timeoutMinutes: delayMinutes, usernames: extras });
+  return steps;
+}
+
+/** A policy tem entradas que não são usuário: substituir os passos apagaria configuração de alguém. */
+export const hasCustomEntries = (policy: PolicyInfo): boolean =>
+  policy.steps.some((s) => s.entries.some((e) => e.type !== 'user'));
+
+const fail = (status: 409 | 422 | 502, error: string, message: string): ApplyPolicyResult => ({
+  ok: false,
+  status,
+  error,
+  message,
+});
+
+const fromProvider = (err: ProviderError): ApplyPolicyResult =>
+  fail(
+    err.code === 'not_found' || err.code === 'invalid' ? 422 : 502,
+    `splunk_${err.code}`,
+    err.message,
+  );
+
+interface Loaded {
+  secrets: { apiId: string; apiKey: string };
+  apiUrl: string;
+  baseUsername: string;
+  policySlug: string;
+  delay: number;
+  fallback: { name: string; email: string }[];
+  teamName: string;
+}
+
+export async function applyPolicy(
+  deps: PolicyDeps,
+  teamId: string,
+  input: ApplyPolicyInput,
+): Promise<ApplyPolicyResult> {
+  const loaded = await deps.withSchema(async (tx): Promise<Loaded | null> => {
+    const config = await getConfig(tx, teamId);
+    const secrets = await readSecrets(tx, deps.cipher, teamId).catch(() => null);
+    if (!secrets || !config.apiUrl) return null;
+    const fallback = config.fallbackUserIds.length
+      ? await tx<{ name: string; email: string }[]>`
+          select name, email from users where id = any(${config.fallbackUserIds}::uuid[]) and active`
+      : [];
+    const [team] = await tx<{ name: string }[]>`select name from teams where id = ${teamId}`;
+    return {
+      secrets,
+      apiUrl: config.apiUrl,
+      baseUsername: config.baseUsername,
+      policySlug: config.escalationPolicy,
+      delay: config.fallbackDelayMinutes,
+      fallback,
+      teamName: team?.name ?? 'equipe',
+    };
+  });
+
+  if (!loaded) {
+    return fail(422, 'config_incomplete', 'Salve o endereço e as credenciais antes de gerenciar a política.');
+  }
+  if (!loaded.baseUsername) {
+    return fail(422, 'config_incomplete', 'Salve o usuário base antes de gerenciar a política.');
+  }
+
+  const creating = !loaded.policySlug;
+  const name = (input.name?.trim() || `Plantão365 - ${loaded.teamName}`).slice(0, 100);
+  if (creating) {
+    if (!input.teamSlug?.trim()) return fail(422, 'team_required', 'Escolha o time do Splunk onde criar a política.');
+    if (name.length < 3) return fail(422, 'validation_error', 'O nome da política precisa de ao menos 3 caracteres.');
+  }
+
+  try {
+    const provider = deps.createProvider({
+      baseUrl: loaded.apiUrl,
+      apiId: loaded.secrets.apiId,
+      apiKey: loaded.secrets.apiKey,
+    });
+
+    // Todo usuário de fallback precisa existir no Splunk (pelo e-mail); senão o passo ficaria incompleto.
+    const fallbackUsernames: string[] = [];
+    const missing: string[] = [];
+    for (const person of loaded.fallback) {
+      const username = await provider.findUsernameByEmail(person.email);
+      if (username) fallbackUsernames.push(username);
+      else missing.push(person.name);
+    }
+    if (missing.length > 0) {
+      return fail(422, 'fallback_user_missing', `Sem conta no Splunk (pelo e-mail): ${missing.join(', ')}.`);
+    }
+    const steps = buildSteps(loaded.baseUsername, fallbackUsernames, loaded.delay);
+
+    if (creating) {
+      const slug = await provider.createPolicy({ name, teamSlug: input.teamSlug!.trim(), steps });
+      try {
+        await deps.withSchema(
+          (tx) => tx`update team_config set escalation_policy = ${slug}, updated_at = now() where team_id = ${teamId}`,
+        );
+      } catch {
+        deps.logger.error({ teamId, slug }, 'Política criada no Splunk, mas o slug não foi salvo');
+        return fail(
+          502,
+          'slug_not_saved',
+          `Política criada no Splunk (${slug}), mas não foi possível salvar o slug. Informe-o na configuração.`,
+        );
+      }
+      deps.logger.info({ teamId, slug }, 'Política do Splunk criada');
+      return { ok: true, slug, created: true, steps };
+    }
+
+    const existing = await provider.getPolicy(loaded.policySlug);
+    if (hasCustomEntries(existing) && !input.confirmReplace) {
+      return fail(
+        409,
+        'policy_has_custom_steps',
+        'A política tem passos que não foram criados pelo plugin (rotação, webhook, e-mail ou outra política). Confirme para substituí-los.',
+      );
+    }
+    await provider.updatePolicySteps(loaded.policySlug, steps);
+    deps.logger.info({ teamId, slug: loaded.policySlug }, 'Passos da política do Splunk atualizados');
+    return { ok: true, slug: loaded.policySlug, created: false, steps };
+  } catch (err) {
+    if (err instanceof ProviderError) return fromProvider(err);
+    throw err;
+  }
+}
