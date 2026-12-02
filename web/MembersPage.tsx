@@ -81,7 +81,7 @@ export function MembersPage() {
       )}
       {config?.splunkTeamSlug && members === null && !error && (
         <p className="status" role="status">
-          Consultando o Splunk…
+          Consultando o Splunk… Com muitos membros pode levar alguns segundos (uma consulta por membro; o Splunk limita a 2 por segundo).
         </p>
       )}
       {members !== null && members.length === 0 && <EmptyState>Nenhum membro ativo na equipe.</EmptyState>}

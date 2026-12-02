@@ -94,6 +94,25 @@ describe('listMemberLinks', () => {
   });
 });
 
+describe('cache de usuários', () => {
+  it('usuário verificado achado por e-mail não é consultado de novo', async () => {
+    const t = setup();
+    t.deps.userCache = new Map();
+    await listMemberLinks(t.deps, 't1');
+    expect(t.provider.findUserByEmail).toHaveBeenCalledTimes(3);
+    await listMemberLinks(t.deps, 't1');
+    expect(t.provider.findUserByEmail).toHaveBeenCalledTimes(3);
+  });
+
+  it('não guarda convite pendente nem usuário inexistente', async () => {
+    const t = setup({}, { findUserByEmail: vi.fn(async () => null) });
+    t.deps.userCache = new Map();
+    await listMemberLinks(t.deps, 't1');
+    await listMemberLinks(t.deps, 't1');
+    expect(t.provider.findUserByEmail).toHaveBeenCalledTimes(6);
+  });
+});
+
 describe('inviteMember', () => {
   it('sem conta: convida e adiciona ao time', async () => {
     const t = setup({}, { findUserByEmail: vi.fn(async () => null) });
@@ -121,6 +140,26 @@ describe('inviteMember', () => {
     expect(t.provider.addTeamMember).not.toHaveBeenCalled();
   });
 
+  it('username já usado por outra pessoa: tenta com sufixo numérico', async () => {
+    const inviteUser = vi
+      .fn()
+      .mockRejectedValueOnce(new ProviderError('invalid', 'existe', 409))
+      .mockResolvedValueOnce(undefined);
+    const t = setup({}, { findUserByEmail: vi.fn(async () => null), inviteUser });
+    expect(await inviteMember(t.deps, 't1', 'u3')).toMatchObject({ ok: true, username: 'carla2', invited: true });
+    expect(inviteUser).toHaveBeenLastCalledWith(expect.objectContaining({ username: 'carla2' }));
+  });
+
+  it('todos os usernames ocupados: mensagem clara, sem 502', async () => {
+    const inviteUser = vi.fn(async () => {
+      throw new ProviderError('invalid', 'existe', 409);
+    });
+    const t = setup({}, { findUserByEmail: vi.fn(async () => null), inviteUser });
+    const result = await inviteMember(t.deps, 't1', 'u3');
+    expect(result).toMatchObject({ ok: false, status: 422, error: 'username_taken' });
+    expect(inviteUser).toHaveBeenCalledTimes(4);
+  });
+
   it('membro desconhecido e erro do Splunk viram falha tratada', async () => {
     const t = setup({}, { findUserByEmail: vi.fn(async () => null), inviteUser: vi.fn(async () => { throw new ProviderError('invalid', 'limite', 422); }) });
     expect(await inviteMember(t.deps, 't1', 'nao-existe')).toMatchObject({ ok: false, error: 'member_not_found' });
@@ -142,13 +181,27 @@ describe('rotation', () => {
 
   it('cria uma vez e guarda o slug; se já existir pelo nome, só reaproveita', async () => {
     const t = setup();
-    expect(await applyRotation(t.deps, 't1', NOW)).toEqual({ ok: true, slug: 'rtg-novo', created: true });
+    expect(await applyRotation(t.deps, 't1', NOW)).toEqual({ ok: true, slug: 'rtg-novo', created: true, outdated: false });
     expect(t.provider.createRotation).toHaveBeenCalledWith(expect.objectContaining({ teamSlug: 'team-a', label: 'Plantão365 - Infra' }));
     expect(t.writes.some((w) => w.includes('set rotation_slug'))).toBe(true);
 
     const again = setup({}, { listRotations: vi.fn(async () => [{ slug: 'rtg-1', label: 'Plantão365 - Infra' }]) });
-    expect(await applyRotation(again.deps, 't1', NOW)).toEqual({ ok: true, slug: 'rtg-1', created: false });
+    expect(await applyRotation(again.deps, 't1', NOW)).toEqual({ ok: true, slug: 'rtg-1', created: false, outdated: false });
     expect(again.provider.createRotation).not.toHaveBeenCalled();
+  });
+
+  it('avisa quando os horários mudaram depois da criação (sem endpoint de atualização)', async () => {
+    const applied = {
+      weekday: { enabled: true, start: '19:00', end: '08:00' },
+      weekend: DEFAULT_ROTATION.weekend,
+      baseUsername: 'base',
+    };
+    const t = setup(
+      { rotation_slug: 'rtg-1', rotation_applied: applied },
+      { listRotations: vi.fn(async () => [{ slug: 'rtg-1', label: 'Plantão365 - Infra' }]) },
+    );
+    expect(await applyRotation(t.deps, 't1', NOW)).toEqual({ ok: true, slug: 'rtg-1', created: false, outdated: true });
+    expect(t.provider.createRotation).not.toHaveBeenCalled();
   });
 
   it('exige usuário base', async () => {

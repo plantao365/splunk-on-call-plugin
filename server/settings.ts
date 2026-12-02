@@ -170,6 +170,8 @@ export async function saveSplunkTeam(tx: PluginTx, teamId: string, slug: string,
       -- Outro time no Splunk: a rotation guardada deixa de valer.
       rotation_slug = case when team_config.splunk_team_slug = excluded.splunk_team_slug
         then team_config.rotation_slug else '' end,
+      rotation_applied = case when team_config.splunk_team_slug = excluded.splunk_team_slug
+        then team_config.rotation_applied else '{}'::jsonb end,
       updated_by = excluded.updated_by, updated_at = now()`;
 }
 
@@ -186,8 +188,39 @@ export async function saveRotationSettings(
       rotation_settings = excluded.rotation_settings, updated_by = excluded.updated_by, updated_at = now()`;
 }
 
-export async function saveRotationSlug(tx: PluginTx, teamId: string, slug: string) {
-  await tx`update team_config set rotation_slug = ${slug}, updated_at = now() where team_id = ${teamId}`;
+/** Retrato do que foi criado no Splunk: serve para detectar mudança de horário depois. */
+export interface RotationSnapshot {
+  weekday: CoverageWindow;
+  weekend: CoverageWindow;
+  baseUsername: string;
+}
+
+export const rotationSnapshot = (rotation: RotationSettings, baseUsername: string): RotationSnapshot => ({
+  weekday: rotation.weekday,
+  weekend: rotation.weekend,
+  baseUsername,
+});
+
+const sameWindow = (a: CoverageWindow, b: CoverageWindow) =>
+  a.enabled === b.enabled && a.start === b.start && a.end === b.end;
+
+/** True quando a rotation foi criada com horários ou usuário base diferentes dos atuais. */
+export function isRotationOutdated(applied: unknown, rotation: RotationSettings, baseUsername: string): boolean {
+  if (!isObject(applied) || Object.keys(applied).length === 0) return false; // criada antes do registro
+  const old = readRotationSettings(applied);
+  return (
+    !sameWindow(old.weekday, rotation.weekday) ||
+    !sameWindow(old.weekend, rotation.weekend) ||
+    applied.baseUsername !== baseUsername
+  );
+}
+
+export async function saveRotationSlug(tx: PluginTx, teamId: string, slug: string, snapshot?: RotationSnapshot) {
+  await tx`
+    update team_config set rotation_slug = ${slug},
+      rotation_applied = coalesce(${snapshot ? JSON.stringify(snapshot) : null}::text::jsonb, rotation_applied),
+      updated_at = now()
+    where team_id = ${teamId}`;
 }
 
 export async function saveReminders(tx: PluginTx, teamId: string, rules: ReminderRule[], actorId: string) {

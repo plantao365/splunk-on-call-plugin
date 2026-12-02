@@ -1,7 +1,7 @@
 import type { PluginLogger, PluginSql } from '@plantao365/plugin-sdk';
 import { getConfig, readSecrets, type ConfigDto } from './config.js';
 import type { SecretCipher } from './crypto.js';
-import { ProviderError, type OnCallProvider } from './provider/types.js';
+import { ProviderError, type OnCallProvider, type SplunkUser } from './provider/types.js';
 
 /*
  * Vínculo dos membros do Plantão365 com os usuários do Splunk (sempre pelo e-mail) e convite de
@@ -14,7 +14,11 @@ export interface IntegrationDeps {
   logger: Pick<PluginLogger, 'info' | 'warn' | 'error'>;
   cipher: SecretCipher;
   createProvider(options: { baseUrl: string; apiId: string; apiKey: string }): OnCallProvider;
+  /** Usuários verificados já achados por e-mail (evita refazer ~1 consulta por membro a cada abertura). */
+  userCache?: Map<string, { at: number; user: SplunkUser }>;
 }
+
+const USER_CACHE_TTL_MS = 5 * 60_000;
 
 export type Failure = { ok: false; status: 409 | 422 | 502; error: string; message: string };
 export const failure = (status: Failure['status'], error: string, message: string): Failure => ({
@@ -121,7 +125,14 @@ export async function listMemberLinks(
     const teamUsers = new Set(inTeam.map((m) => m.username));
     const members: MemberLink[] = [];
     for (const person of people) {
-      const user = await provider.findUserByEmail(person.email);
+      const cacheKey = `${teamId}|${person.email.toLowerCase()}`;
+      const cached = deps.userCache?.get(cacheKey);
+      let user: SplunkUser | null =
+        cached && Date.now() - cached.at < USER_CACHE_TTL_MS ? cached.user : null;
+      if (!user) {
+        user = await provider.findUserByEmail(person.email);
+        if (user?.verified) deps.userCache?.set(cacheKey, { at: Date.now(), user });
+      }
       let status: LinkStatus = 'missing';
       if (user) status = !user.verified ? 'pending' : teamUsers.has(user.username) ? 'linked' : 'not_in_team';
       members.push({ userId: person.id, name: person.name, email: person.email, status, username: user?.username ?? null });
@@ -149,9 +160,26 @@ export async function inviteMember(deps: IntegrationDeps, teamId: string, userId
     let username = existing?.username ?? '';
     let invited = false;
     if (!existing) {
-      username = usernameFromEmail(person.email);
-      await provider.inviteUser({ ...splitName(person.name), username, email: person.email });
-      invited = true;
+      const base = usernameFromEmail(person.email);
+      // Outro usuário com o mesmo username (e e-mail diferente): tenta com sufixo numérico.
+      for (const candidate of [base, ...[2, 3, 4].map((n) => `${base.slice(0, 38)}${n}`)]) {
+        try {
+          await provider.inviteUser({ ...splitName(person.name), username: candidate, email: person.email });
+          username = candidate;
+          invited = true;
+          break;
+        } catch (err) {
+          if (err instanceof ProviderError && err.status === 409) continue;
+          throw err;
+        }
+      }
+      if (!invited) {
+        return failure(
+          422,
+          'username_taken',
+          `Já existe no Splunk um usuário "${base}" com outro e-mail. Convide ${person.email} direto no Splunk.`,
+        );
+      }
     }
     const inTeam = await provider.listTeamMembers(config.splunkTeamSlug);
     const addedToTeam = !inTeam.some((m) => m.username === username);

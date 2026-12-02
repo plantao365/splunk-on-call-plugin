@@ -89,8 +89,12 @@ export function RotationPage() {
   const createRotation = async () => {
     setRemoteBusy(true);
     try {
-      const { slug } = await api.post<{ slug: string }>(apiPath('/rotation'), {}, { successMessage: 'Rotação pronta no Splunk.' });
-      setConfig({ ...config, rotationSlug: slug });
+      const { slug, outdated } = await api.post<{ slug: string; outdated: boolean }>(
+        apiPath('/rotation'),
+        {},
+        { successMessage: 'Rotação pronta no Splunk.' },
+      );
+      setConfig({ ...config, rotationSlug: slug, rotationOutdated: outdated === true });
     } catch {
       // erro exibido pelo toast do host
     } finally {
@@ -152,8 +156,9 @@ export function RotationPage() {
         {windowFields('weekday', 'Dias de semana')}
         {windowFields('weekend', 'Fins de semana')}
         <p className="muted">
-          Feriados não cabem na rotação do Splunk (ela só conhece dia da semana e horário): quem cobre um
-          feriado é o override gerado a partir do plantão publicado no Plantão365.
+          Feriados não cabem na rotação do Splunk (a máscara dos turnos só tem dia da semana e horário; não
+          há rotação de feriado): quem cobre um feriado é o override gerado a partir do plantão publicado no
+          Plantão365.
         </p>
         {error && (
           <p className="ui-field-error" role="alert">
@@ -169,6 +174,14 @@ export function RotationPage() {
           <p className="muted">Escolha o time do Splunk e salve o usuário base na configuração para criar a rotação.</p>
         ) : (
           <div className="ui-fields">
+            {config.rotationOutdated && (
+              <p className="ui-field-error ui-field--wide" role="alert">
+                Os horários ou o usuário base mudaram depois que a rotação foi criada, e o Splunk continua com
+                os antigos. Não há como atualizar uma rotação existente por aqui (não encontrei esse endpoint
+                na API pública): ajuste os turnos em Teams &gt; Rotations no Splunk, ou exclua a rotação lá e
+                clique em "Criar rotação no Splunk" de novo.
+              </p>
+            )}
             <p className="ui-field ui-field--wide">
               {config.rotationSlug
                 ? `Rotação criada (${config.rotationSlug}). Reaplique a política na configuração para usá-la no primeiro passo.`

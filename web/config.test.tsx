@@ -24,6 +24,7 @@ const EMPTY: SplunkConfig = {
   fallbackDelayMinutes: 5,
   splunkTeamSlug: '',
   rotationSlug: '',
+  rotationOutdated: false,
   rotation: {
     weekday: { enabled: true, start: '18:00', end: '08:00' },
     weekend: { enabled: true, start: '00:00', end: '23:59' },

@@ -41,6 +41,8 @@ Pela tela **Splunk**, em ordem (nada precisa ser cadastrado à mão no Splunk On
 
 A rotation só define a janela de cobertura; quem atende em cada plantão continua sendo decidido pelos overrides sobre o usuário base.
 
+**Limites conhecidos:** a rotation é criada uma vez; não usamos endpoint de atualização (não o encontramos na API pública do Splunk On-Call). Se os horários ou o usuário base mudarem depois, a tela Rotação avisa que o Splunk ficou com os antigos: ajuste os turnos em Teams > Rotations no Splunk, ou exclua a rotation lá e crie de novo. Também não há rotation de feriado (a máscara só tem dia da semana e horário); feriados ficam por conta dos overrides gerados do plantão publicado. A lista de Membros faz uma consulta por membro (limite de 2 por segundo); usuários verificados ficam em cache por 5 minutos.
+
 ## Avisos por e-mail do plantão
 
 Em **Splunk > Configurar > aba Avisos**, listagem de regras (até 10) por equipe, com cadastro em tela própria (**Novo aviso**): *antes de o plantão começar* (de 1 minuto a 7 dias), *no início* e *depois que termina* (0 = no fim, até 7 dias), cada uma para o **plantonista** e/ou o **fallback** (o mesmo definido na aba Troca e escalonamento). Há uma sugestão (24 h e 1 h antes e no início). Sem regras, nada é enviado.

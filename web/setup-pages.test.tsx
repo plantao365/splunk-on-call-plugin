@@ -22,6 +22,7 @@ const CONFIG: SplunkConfig = {
   fallbackDelayMinutes: 5,
   splunkTeamSlug: 'team-a',
   rotationSlug: '',
+  rotationOutdated: false,
   rotation: {
     weekday: { enabled: true, start: '18:00', end: '08:00' },
     weekend: { enabled: true, start: '00:00', end: '23:59' },
@@ -160,6 +161,17 @@ describe('RotationPage', () => {
     await user.click(button);
     await waitFor(() => expect(host.writes()).toHaveLength(1));
     expect(host.writes()[0]).toEqual(['POST', `${API}/routing-key`, { routingKey: 'plantao365' }]);
+  });
+
+  it('avisa que a rotação do Splunk ficou desatualizada (sem atualização pela API)', async () => {
+    setupHost({
+      [`GET ${API}/config`]: {
+        available: true,
+        config: { ...CONFIG, rotationSlug: 'rtg-1', rotationOutdated: true },
+      },
+    });
+    renderPage('/ext/splunk-on-call/rotation', <RotationPage />);
+    expect((await screen.findByRole('alert')).textContent).toContain('Teams > Rotations');
   });
 
   it('feriado é explicado como override, não como turno da rotação', async () => {

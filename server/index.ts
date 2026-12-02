@@ -20,9 +20,12 @@ import {
   saveRotationSettings,
   saveSplunkTeam,
 } from './settings.js';
-import { ProviderError } from './provider/types.js';
+import { ProviderError, type SplunkUser } from './provider/types.js';
 import { getRun, isRunId, lastRun, lastSuccessAt, listRuns } from './runs.js';
 import { syncTeam, type SyncDeps } from './sync.js';
+
+/** Usuários verificados do Splunk achados por e-mail (compartilhado entre requisições). */
+const userCache = new Map<string, { at: number; user: SplunkUser }>();
 
 /** Permissões declaradas em plantao365.plugin.json (o kernel prefixa com o id do plugin). */
 export const PERMISSION = {
@@ -293,7 +296,7 @@ export default definePlugin({
       const teamId = teamOf(c);
       if (!teamId) return noTeam(c);
       if (!cipher) return unavailable(c);
-      const result = await listMemberLinks(syncDeps(cipher), teamId);
+      const result = await listMemberLinks({ ...syncDeps(cipher), userCache }, teamId);
       return result.ok
         ? c.json({ members: result.members })
         : c.json({ error: result.error, message: result.message }, result.status);
@@ -305,7 +308,7 @@ export default definePlugin({
       if (!teamId) return noTeam(c);
       if (!cipher) return unavailable(c);
       if (!isRunId(userId)) return c.json({ error: 'not_found', message: 'Membro não encontrado.' }, 404);
-      const result = await inviteMember(syncDeps(cipher), teamId, userId);
+      const result = await inviteMember({ ...syncDeps(cipher), userCache }, teamId, userId);
       if (!result.ok) return c.json({ error: result.error, message: result.message }, result.status);
       await audit(c, teamId, 'member.invite', {
         userId,
@@ -339,6 +342,7 @@ export default definePlugin({
       return c.json({
         slug: result.slug,
         created: result.created,
+        outdated: result.outdated,
         message: result.created ? 'Rotação criada no Splunk.' : 'A rotação já existe no Splunk.',
       });
     });

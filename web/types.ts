@@ -150,6 +150,8 @@ export interface SplunkConfig {
   fallbackDelayMinutes: number;
   splunkTeamSlug: string;
   rotationSlug: string;
+  /** Horários mudaram depois de a rotation ser criada no Splunk. */
+  rotationOutdated: boolean;
   rotation: RotationSettings;
   reminders: ReminderRule[];
   secrets: Record<SecretField, SecretState>;

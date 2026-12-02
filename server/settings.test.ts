@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  isRotationOutdated,
   DEFAULT_ROTATION,
   parseRemindersInput,
   parseRotationInput,
@@ -53,5 +54,28 @@ describe('avisos', () => {
       { kind: 'end', minutes: 0, assignee: true, fallback: false },
     ]);
     expect(readReminders(null)).toEqual([]);
+  });
+});
+
+describe('rotação desatualizada', () => {
+  const applied = {
+    weekday: { enabled: true, start: '18:00', end: '08:00' },
+    weekend: { enabled: true, start: '00:00', end: '23:59' },
+    baseUsername: 'base',
+  };
+  const current = {
+    weekday: { enabled: true, start: '18:00', end: '08:00' },
+    weekend: { enabled: true, start: '00:00', end: '23:59' },
+  };
+
+  it('igual: não avisa; horário ou usuário base diferente: avisa', () => {
+    expect(isRotationOutdated(applied, current, 'base')).toBe(false);
+    expect(isRotationOutdated(applied, { ...current, weekday: { ...current.weekday, start: '19:00' } }, 'base')).toBe(true);
+    expect(isRotationOutdated(applied, current, 'outro')).toBe(true);
+  });
+
+  it('sem registro (criada antes) não avisa', () => {
+    expect(isRotationOutdated({}, current, 'base')).toBe(false);
+    expect(isRotationOutdated(null, current, 'base')).toBe(false);
   });
 });

@@ -3,6 +3,7 @@ import { maskSecret, type SecretCipher } from './crypto.js';
 import { MAX_OFFSET_MINUTES } from './refresh.js';
 import {
   DEFAULT_ROTATION,
+  isRotationOutdated,
   readReminders,
   readRotationSettings,
   type ReminderRule,
@@ -70,6 +71,8 @@ export interface ConfigDto {
   splunkTeamSlug: string;
   /** Rotation criada pelo plugin (slug `rtg-...`); vazia = ainda não criada. */
   rotationSlug: string;
+  /** Horários ou usuário base mudaram depois de a rotation ser criada no Splunk. */
+  rotationOutdated: boolean;
   rotation: RotationSettings;
   reminders: ReminderRule[];
   secrets: Record<SecretField, SecretState>;
@@ -94,6 +97,7 @@ interface Row {
   splunk_team_slug?: string;
   rotation_slug?: string;
   rotation_settings?: unknown;
+  rotation_applied?: unknown;
   reminders?: unknown;
   updated_at: Date;
 }
@@ -108,6 +112,7 @@ export const DEFAULT_CONFIG: ConfigDto = {
   fallbackDelayMinutes: 5,
   splunkTeamSlug: '',
   rotationSlug: '',
+  rotationOutdated: false,
   rotation: DEFAULT_ROTATION,
   reminders: [],
   secrets: {
@@ -233,6 +238,9 @@ const toDto = (r: Row): ConfigDto => ({
   fallbackDelayMinutes: r.fallback_delay_minutes,
   splunkTeamSlug: r.splunk_team_slug ?? '',
   rotationSlug: r.rotation_slug ?? '',
+  rotationOutdated:
+    (r.rotation_slug ?? '') !== '' &&
+    isRotationOutdated(r.rotation_applied, readRotationSettings(r.rotation_settings), r.base_username),
   rotation: readRotationSettings(r.rotation_settings),
   reminders: readReminders(r.reminders),
   secrets: {

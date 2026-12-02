@@ -2,7 +2,7 @@ import { connect, failure, fromProviderError, type Failure, type IntegrationDeps
 import { ProviderError, type RotationShiftInput, type WeekDay } from './provider/types.js';
 import { TIME_ZONE } from './refresh.js';
 import { saveRoutingKey } from './config.js';
-import { saveRotationSlug, type CoverageWindow } from './settings.js';
+import { isRotationOutdated, rotationSnapshot, saveRotationSlug, type CoverageWindow } from './settings.js';
 
 /*
  * Rotation do plugin no Splunk. Ela só define a JANELA de cobertura (dias úteis e fins de semana,
@@ -47,9 +47,13 @@ export function buildShifts(
   return shifts;
 }
 
-export type RotationResult = { ok: true; slug: string; created: boolean } | Failure;
+export type RotationResult = { ok: true; slug: string; created: boolean; outdated: boolean } | Failure;
 
-/** Cria a rotation no time do Splunk (uma vez) e guarda o slug. Idempotente pelo nome. */
+/**
+ * Cria a rotation no time do Splunk (uma vez) e guarda o slug. Idempotente pelo nome. Se ela já existe
+ * e os horários mudaram, devolve `outdated`: não há atualização de rotation na API pública que
+ * tenhamos confirmado, então quem ajusta é a pessoa, no Splunk.
+ */
 export async function applyRotation(
   deps: IntegrationDeps,
   teamId: string,
@@ -71,18 +75,24 @@ export async function applyRotation(
   try {
     const existing = (await provider.listRotations(config.splunkTeamSlug)).find((r) => r.label === label);
     if (existing) {
+      const applied = await deps.withSchema(
+        async (tx) => (await tx<{ rotation_applied: unknown }[]>`select rotation_applied from team_config where team_id = ${teamId}`)[0]?.rotation_applied,
+      );
       await deps.withSchema((tx) => saveRotationSlug(tx, teamId, existing.slug));
-      return { ok: true, slug: existing.slug, created: false };
+      const outdated = isRotationOutdated(applied, config.rotation, config.baseUsername);
+      return { ok: true, slug: existing.slug, created: false, outdated };
     }
     const slug = await provider.createRotation({ teamSlug: config.splunkTeamSlug, label, shifts });
     try {
-      await deps.withSchema((tx) => saveRotationSlug(tx, teamId, slug));
+      await deps.withSchema((tx) =>
+        saveRotationSlug(tx, teamId, slug, rotationSnapshot(config.rotation, config.baseUsername)),
+      );
     } catch {
       deps.logger.error({ teamId, slug }, 'Rotação criada no Splunk, mas o slug não foi salvo');
       return failure(502, 'slug_not_saved', `Rotação criada no Splunk (${slug}), mas não foi possível salvar o slug.`);
     }
     deps.logger.info({ teamId, slug }, 'Rotação do Splunk criada');
-    return { ok: true, slug, created: true };
+    return { ok: true, slug, created: true, outdated: false };
   } catch (err) {
     if (err instanceof ProviderError) return fromProviderError(err);
     throw err;
