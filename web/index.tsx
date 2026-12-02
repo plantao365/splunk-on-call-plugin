@@ -1,4 +1,4 @@
-import { definePluginWeb } from '@plantao365/web-sdk';
+import { definePluginWeb, type PluginNavItem } from '@plantao365/web-sdk';
 import { ConfigForm } from './ConfigForm';
 import { HistoryPage } from './HistoryPage';
 import { RunDetailPage } from './RunDetailPage';
@@ -16,9 +16,9 @@ export default definePluginWeb({
   nav: [
     {
       label: 'Splunk',
-      // O kernel 2.0.0 só tem 'schedule' e 'admin'. O grupo "Integrações" depende de um
-      // NavGroup novo no core; até lá o item fica em 'admin'.
-      group: 'admin',
+      // Seção declarada em `navGroups` no manifesto (kernel 2.1.0): o host a cria ou reaproveita.
+      // O web-sdk 1.30.0 ainda tipa `group` como 'schedule' | 'admin'; o cast cai com o SDK novo.
+      group: 'integrations' as PluginNavItem['group'],
       permission: PERMISSION.viewHistory,
       // Sinal de rádio, em traço.
       icon: [
