@@ -19,3 +19,10 @@
 .plg-splunk-on-call .splunk-badge--failed {
   color: var(--danger);
 }
+
+.plg-splunk-on-call .splunk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: calc(var(--space) / 2);
+}
