@@ -1,28 +1,14 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router';
-import { api, FormActions, FormPage, FormSection } from '@plantao365/web-sdk';
+import { Link, useNavigate } from 'react-router';
+import { api, FormPage, FormSection } from '@plantao365/web-sdk';
 import { SplunkTeamPicker } from './SplunkTeamPicker';
-import { apiPath, SPLUNK_PATH, type CoverageWindow, type RotationSettings, type SplunkConfig } from './types';
+import { apiPath, SCHEDULE_TIMES_PATH, SPLUNK_PATH, type SplunkConfig } from './types';
 
-const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
-
-function validate(r: RotationSettings): string | null {
-  for (const [label, w] of [['Dias de semana', r.weekday], ['Fins de semana', r.weekend]] as const) {
-    if (!TIME.test(w.start) || !TIME.test(w.end)) return `${label}: informe o horário no formato HH:MM.`;
-    if (w.start === w.end) return `${label}: início e fim não podem ser iguais.`;
-  }
-  if (!r.weekday.enabled && !r.weekend.enabled) return 'Ative ao menos um período de cobertura.';
-  return null;
-}
-
-/** Janelas de cobertura da rotation (dias úteis e fins de semana), criação no Splunk e routing key. */
+/** Rotation no Splunk: horários (lidos do cadastro de escala), criação no Splunk e routing key. */
 export function RotationPage() {
   const navigate = useNavigate();
   const [config, setConfig] = useState<SplunkConfig | null>(null);
-  const [values, setValues] = useState<RotationSettings | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const [remoteBusy, setRemoteBusy] = useState(false);
   const [routingKey, setRoutingKey] = useState('');
 
@@ -30,10 +16,7 @@ export function RotationPage() {
     const controller = new AbortController();
     api
       .get<{ config: SplunkConfig }>(apiPath('/config'), controller.signal)
-      .then((r) => {
-        setConfig(r.config);
-        setValues(r.config.rotation);
-      })
+      .then((r) => setConfig(r.config))
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;
         setLoadError(err instanceof Error ? err.message : 'Não foi possível carregar a configuração.');
@@ -58,33 +41,13 @@ export function RotationPage() {
       </FormPage>
     );
   }
-  if (!config || !values) {
+  if (!config) {
     return (
       <p className="status" role="status">
         Carregando…
       </p>
     );
   }
-
-  const patch = (key: 'weekday' | 'weekend', change: Partial<CoverageWindow>) => {
-    setError(null);
-    setValues({ ...values, [key]: { ...values[key], ...change } });
-  };
-
-  const save = async () => {
-    const found = validate(values);
-    setError(found);
-    if (found) return;
-    setBusy(true);
-    try {
-      await api.put(apiPath('/rotation/settings'), values, { successMessage: 'Horários da rotação salvos.' });
-      back();
-    } catch {
-      // erro exibido pelo toast do host
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const createRotation = async () => {
     setRemoteBusy(true);
@@ -116,59 +79,55 @@ export function RotationPage() {
     }
   };
 
-  const windowFields = (key: 'weekday' | 'weekend', label: string) => (
-    <div className="ui-fields" role="group" aria-label={label}>
-      <label className="ui-choice">
-        <input
-          type="checkbox"
-          checked={values[key].enabled}
-          onChange={(e) => patch(key, { enabled: e.target.checked })}
-        />
-        {label}
-      </label>
-      <label className="ui-field">
-        Início ({label.toLowerCase()})
-        <input type="time" value={values[key].start} onChange={(e) => patch(key, { start: e.target.value })} />
-      </label>
-      <label className="ui-field">
-        Fim ({label.toLowerCase()})
-        <input type="time" value={values[key].end} onChange={(e) => patch(key, { end: e.target.value })} />
-      </label>
-    </div>
-  );
-
   const ready = config.splunkTeamSlug !== '' && config.baseUsername !== '';
 
   return (
     <FormPage
       crumbs={crumbs}
       title="Rotação no Splunk"
-      description="Janelas de cobertura da rotação criada pelo plugin. Horários no fuso de São Paulo."
-      onSubmit={() => void save()}
+      description="Rotação criada pelo plugin no time do Splunk, com os horários do plantão da equipe."
+      onSubmit={back}
     >
       <FormSection title="Time do Splunk" description="A rotação, a política e os membros ficam neste time.">
         <SplunkTeamPicker current={config.splunkTeamSlug} onSaved={(slug) => setConfig({ ...config, splunkTeamSlug: slug, rotationSlug: '' })} />
       </FormSection>
       <FormSection
-        title="Janelas de cobertura"
-        description="Fim menor que o início atravessa a meia-noite (ex.: 18:00 a 08:00)."
+        title="Horários de cobertura"
+        description="Vêm do horário do plantão da equipe, no cadastro de escala. Fuso de São Paulo."
       >
-        {windowFields('weekday', 'Dias de semana')}
-        {windowFields('weekend', 'Fins de semana')}
+        <div className="ui-table-wrap">
+          <table className="ui-table" aria-label="Horários de cobertura">
+            <thead>
+              <tr>
+                <th>Dias</th>
+                <th>Início</th>
+                <th>Fim</th>
+              </tr>
+            </thead>
+            <tbody>
+              {config.rotation.map((g) => (
+                <tr key={g.label}>
+                  <td>{g.label}</td>
+                  <td>{g.start}</td>
+                  <td>{g.end}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
         <p className="muted">
-          Feriados não cabem na rotação do Splunk (a máscara dos turnos só tem dia da semana e horário; não
-          há rotação de feriado): quem cobre um feriado é o override gerado a partir do plantão publicado no
-          Plantão365.
+          Para mudar, edite o horário do plantão em{' '}
+          <Link to={SCHEDULE_TIMES_PATH}>Gestão &gt; Escala &gt; Horário do plantão</Link>. Fim menor que o início atravessa
+          a meia-noite; plantão de 24 h termina um minuto antes do início.
         </p>
-        {error && (
-          <p className="ui-field-error" role="alert">
-            {error}
-          </p>
-        )}
+        <p className="muted">
+          Feriados e exceções por data não cabem na rotação do Splunk (a máscara dos turnos só tem dia da semana e
+          horário): quem cobre é o override gerado a partir do plantão publicado no Plantão365.
+        </p>
       </FormSection>
       <FormSection
         title="Criar no Splunk"
-        description="Usa os horários SALVOS. A rotação tem o usuário base como único membro; os overrides trocam quem atende."
+        description="Usa os horários atuais da escala. A rotação tem o usuário base como único membro; os overrides trocam quem atende."
       >
         {!ready ? (
           <p className="muted">Escolha o time do Splunk e salve o usuário base na configuração para criar a rotação.</p>
@@ -176,7 +135,7 @@ export function RotationPage() {
           <div className="ui-fields">
             {config.rotationOutdated && (
               <p className="ui-field-error ui-field--wide" role="alert">
-                Os horários ou o usuário base mudaram depois que a rotação foi criada, e o Splunk continua com
+                Os horários da escala ou o usuário base mudaram depois que a rotação foi criada, e o Splunk continua com
                 os antigos. Não há como atualizar uma rotação existente por aqui (não encontrei esse endpoint
                 na API pública): ajuste os turnos em Teams &gt; Rotations no Splunk, ou exclua a rotação lá e
                 clique em "Criar rotação no Splunk" de novo.
@@ -219,7 +178,11 @@ export function RotationPage() {
           </div>
         )}
       </FormSection>
-      <FormActions busy={busy} onCancel={back} />
+      <div className="ui-actions">
+        <button type="button" className="btn" onClick={back}>
+          Voltar
+        </button>
+      </div>
     </FormPage>
   );
 }

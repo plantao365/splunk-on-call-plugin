@@ -6,12 +6,13 @@ import { inviteMember, listMemberLinks, splitName, usernameFromEmail, type Integ
 import { extraProviderFakes } from './provider/testing.js';
 import { ProviderError, type OnCallProvider } from './provider/types.js';
 import { applyRotation, buildShifts, linkRoutingKey } from './rotation.js';
-import { DEFAULT_ROTATION } from './settings.js';
+import { loadCoverage } from './coverage.js';
 
 const cipher = createSecretCipher(parseKeyring(`1:${randomBytes(32).toString('base64')}`));
 
 function setup(configOver: Record<string, unknown> = {}, providerOver: Partial<OnCallProvider> = {}) {
   const writes: string[] = [];
+  const shiftRows: { types: unknown[]; days: unknown[] } = { types: [], days: [] };
   const row = {
     team_id: 't1',
     enabled: true,
@@ -38,6 +39,7 @@ function setup(configOver: Record<string, unknown> = {}, providerOver: Partial<O
         { id: 'u3', name: 'Carla Dias', email: 'carla@x.com' },
       ]);
     }
+    if (sql.includes('from shift_settings') || sql.includes('from shift_weekday_times')) return Promise.resolve(shiftRows[sql.includes('shift_settings') ? 'types' : 'days']);
     if (sql.includes('from teams')) return Promise.resolve([{ name: 'Infra' }]);
     writes.push(sql);
     return Promise.resolve([]);
@@ -53,7 +55,7 @@ function setup(configOver: Record<string, unknown> = {}, providerOver: Partial<O
     cipher,
     createProvider: () => provider,
   };
-  return { deps, provider, writes };
+  return { deps, provider, writes, shiftRows, tx };
 }
 
 describe('helpers', () => {
@@ -170,13 +172,25 @@ describe('inviteMember', () => {
 describe('rotation', () => {
   const NOW = new Date('2026-12-02T15:00:00Z');
 
-  it('monta turnos de semana e fim de semana com o usuário base', () => {
-    const shifts = buildShifts(DEFAULT_ROTATION.weekday, DEFAULT_ROTATION.weekend, 'base', NOW);
-    expect(shifts.map((s) => s.label)).toEqual(['Dias de semana', 'Fins de semana']);
+  it('monta turnos de semana e fim de semana com o usuário base', async () => {
+    const t = setup();
+    const shifts = buildShifts(await loadCoverage(t.tx, 't1'), 'base', NOW);
+    expect(shifts.map((s) => s.label)).toEqual(['Seg, Ter, Qua, Qui, Sex', 'Sáb, Dom']);
     expect(shifts[0]).toMatchObject({ days: ['m', 't', 'w', 'th', 'f'], startTime: { hour: 18, minute: 0 }, endTime: { hour: 8, minute: 0 }, usernames: ['base'] });
-    expect(shifts[1]!.days).toEqual(['sa', 'su']);
+    expect(shifts[1]).toMatchObject({ days: ['sa', 'su'], startTime: { hour: 8, minute: 0 }, endTime: { hour: 7, minute: 59 } });
     expect(shifts[0]!.start).toBe(Date.UTC(2026, 11, 2, 3, 0, 0));
-    expect(buildShifts({ ...DEFAULT_ROTATION.weekday, enabled: false }, DEFAULT_ROTATION.weekend, 'b', NOW)).toHaveLength(1);
+  });
+
+  it('usa o horário cadastrado na escala, inclusive por dia da semana', async () => {
+    const t = setup();
+    t.shiftRows.types = [{ day_type: 'weekday', start_hour: 19, end_hour: 7 }];
+    t.shiftRows.days = [{ weekday: 5, start_hour: 17, end_hour: 8 }];
+    const shifts = buildShifts(await loadCoverage(t.tx, 't1'), 'base', NOW);
+    expect(shifts.map((s) => [s.label, s.startTime.hour, s.endTime.hour])).toEqual([
+      ['Seg, Ter, Qua, Qui', 19, 7],
+      ['Sex', 17, 8],
+      ['Sáb, Dom', 8, 7],
+    ]);
   });
 
   it('cria uma vez e guarda o slug; se já existir pelo nome, só reaproveita', async () => {
@@ -192,8 +206,7 @@ describe('rotation', () => {
 
   it('avisa quando os horários mudaram depois da criação (sem endpoint de atualização)', async () => {
     const applied = {
-      weekday: { enabled: true, start: '19:00', end: '08:00' },
-      weekend: DEFAULT_ROTATION.weekend,
+      windows: [{ days: ['m', 't', 'w', 'th', 'f'], start: '19:00', end: '08:00' }],
       baseUsername: 'base',
     };
     const t = setup(

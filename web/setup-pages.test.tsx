@@ -23,10 +23,10 @@ const CONFIG: SplunkConfig = {
   splunkTeamSlug: 'team-a',
   rotationSlug: '',
   rotationOutdated: false,
-  rotation: {
-    weekday: { enabled: true, start: '18:00', end: '08:00' },
-    weekend: { enabled: true, start: '00:00', end: '23:59' },
-  },
+  rotation: [
+    { days: ['m', 't', 'w', 'th', 'f'], label: 'Seg, Ter, Qua, Qui, Sex', start: '18:00', end: '08:00' },
+    { days: ['sa', 'su'], label: 'Sáb, Dom', start: '08:00', end: '07:59' },
+  ],
   reminders: [],
   secrets: {
     apiId: { set: true, hint: '••••1' },
@@ -119,23 +119,16 @@ describe('MembersPage', () => {
 });
 
 describe('RotationPage', () => {
-  it('salva os horários e valida início igual ao fim', async () => {
-    const host = setupHost({ [`GET ${API}/config`]: { available: true, config: CONFIG } });
-    const user = userEvent.setup();
+  it('mostra os horários vindos da escala, somente leitura, com link para editá-los', async () => {
+    setupHost({ [`GET ${API}/config`]: { available: true, config: CONFIG } });
     renderPage('/ext/splunk-on-call/rotation', <RotationPage />);
-    const start = await screen.findByLabelText('Início (dias de semana)');
-    const end = screen.getByLabelText('Fim (dias de semana)');
-    await user.clear(end);
-    await user.type(end, '18:00');
-    await user.click(screen.getByRole('button', { name: 'Salvar' }));
-    expect(screen.getByRole('alert').textContent).toContain('não podem ser iguais');
-    expect(host.writes()).toEqual([]);
-    await user.clear(start);
-    await user.type(start, '19:00');
-    await user.click(screen.getByRole('button', { name: 'Salvar' }));
-    await waitFor(() => expect(host.writes()).toHaveLength(1));
-    expect(host.writes()[0]![1]).toBe(`${API}/rotation/settings`);
-    expect(host.writes()[0]![2]).toMatchObject({ weekday: { enabled: true, start: '19:00', end: '18:00' } });
+    const table = await screen.findByRole('table', { name: 'Horários de cobertura' });
+    expect(table.textContent).toContain('Seg, Ter, Qua, Qui, Sex');
+    expect(table.textContent).toContain('18:00');
+    expect(table.textContent).toContain('07:59');
+    expect(screen.queryByLabelText('Início (dias de semana)')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Salvar' })).toBeNull();
+    expect(screen.getByRole('link', { name: /Horário do plantão/ }).getAttribute('href')).toBe('/schedule-admin?tab=times');
   });
 
   it('cria a rotação no Splunk e mostra o slug', async () => {
@@ -174,10 +167,10 @@ describe('RotationPage', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('Teams > Rotations');
   });
 
-  it('feriado é explicado como override, não como turno da rotação', async () => {
+  it('feriado e exceções são explicados como override, não como turno da rotação', async () => {
     setupHost({ [`GET ${API}/config`]: { available: true, config: CONFIG } });
     renderPage('/ext/splunk-on-call/rotation', <RotationPage />);
-    expect(await screen.findByText(/Feriados não cabem na rotação/)).toBeTruthy();
+    expect(await screen.findByText(/Feriados e exceções por data não cabem na rotação/)).toBeTruthy();
   });
 });
 

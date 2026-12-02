@@ -1,14 +1,8 @@
 import type { PluginTx } from '@plantao365/plugin-sdk';
 import { maskSecret, type SecretCipher } from './crypto.js';
 import { MAX_OFFSET_MINUTES } from './refresh.js';
-import {
-  DEFAULT_ROTATION,
-  isRotationOutdated,
-  readReminders,
-  readRotationSettings,
-  type ReminderRule,
-  type RotationSettings,
-} from './settings.js';
+import { loadCoverage, type CoverageGroup } from './coverage.js';
+import { isRotationOutdated, readReminders, type ReminderRule } from './settings.js';
 
 /*
  * Configuração da integração por equipe. As queries usam nomes sem schema: rodam em
@@ -73,7 +67,8 @@ export interface ConfigDto {
   rotationSlug: string;
   /** Horários ou usuário base mudaram depois de a rotation ser criada no Splunk. */
   rotationOutdated: boolean;
-  rotation: RotationSettings;
+  /** Horários da rotation, derivados do cadastro de escala (somente leitura). */
+  rotation: CoverageGroup[];
   reminders: ReminderRule[];
   secrets: Record<SecretField, SecretState>;
   updatedAt: string | null;
@@ -96,7 +91,6 @@ interface Row {
   fallback_delay_minutes: number;
   splunk_team_slug?: string;
   rotation_slug?: string;
-  rotation_settings?: unknown;
   rotation_applied?: unknown;
   reminders?: unknown;
   updated_at: Date;
@@ -113,7 +107,7 @@ export const DEFAULT_CONFIG: ConfigDto = {
   splunkTeamSlug: '',
   rotationSlug: '',
   rotationOutdated: false,
-  rotation: DEFAULT_ROTATION,
+  rotation: [],
   reminders: [],
   secrets: {
     apiId: { set: false, hint: null },
@@ -228,7 +222,7 @@ export function parseConfigInput(body: unknown): { value?: ConfigInput; errors: 
   };
 }
 
-const toDto = (r: Row): ConfigDto => ({
+const toDto = (r: Row, coverage: CoverageGroup[] = []): ConfigDto => ({
   enabled: r.enabled,
   handoffOffsetMinutes: r.handoff_offset_minutes,
   apiUrl: r.api_url,
@@ -240,8 +234,8 @@ const toDto = (r: Row): ConfigDto => ({
   rotationSlug: r.rotation_slug ?? '',
   rotationOutdated:
     (r.rotation_slug ?? '') !== '' &&
-    isRotationOutdated(r.rotation_applied, readRotationSettings(r.rotation_settings), r.base_username),
-  rotation: readRotationSettings(r.rotation_settings),
+    isRotationOutdated(r.rotation_applied, coverage, r.base_username),
+  rotation: coverage,
   reminders: readReminders(r.reminders),
   secrets: {
     apiId: { set: r.api_id_enc !== null, hint: r.api_id_hint },
@@ -253,7 +247,7 @@ const toDto = (r: Row): ConfigDto => ({
 
 export async function getConfig(tx: PluginTx, teamId: string): Promise<ConfigDto> {
   const [row] = await tx<Row[]>`select * from team_config where team_id = ${teamId}`;
-  return row ? toDto(row) : DEFAULT_CONFIG;
+  return row ? toDto(row, await loadCoverage(tx, teamId)) : DEFAULT_CONFIG;
 }
 
 export type SaveResult =
