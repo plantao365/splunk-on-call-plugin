@@ -1,3 +1,8 @@
+# [v1.2.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.1.0...v1.2.0) (2026-12-02)
+
+## ✨ New Features
+- [`6dae991`](https://github.com/plantao365/splunk-on-call-plugin/commit/6dae991)  feat(policy): cria e mantém a policy dedicada no Splunk
+
 # [v1.1.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.0.0...v1.1.0) (2026-12-02)
 
 ## ✨ New Features
