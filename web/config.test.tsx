@@ -136,8 +136,8 @@ describe('formulário de configuração', () => {
     expect(screen.getAllByRole('alert').map((a) => a.textContent)).toEqual([
       'Informe a API ID para ativar.',
       'Informe a API key para ativar.',
-      'Informe o usuário base para ativar.',
-      'Informe a política para ativar.',
+      'Escolha o usuário base para ativar.',
+      'Crie a política no Splunk (ou informe uma existente) para ativar.',
     ]);
     expect(host.writes()).toEqual([]);
   });
@@ -248,6 +248,21 @@ describe('formulário de configuração', () => {
     renderAt('/ext/splunk-on-call/config');
     expect(await screen.findByText('falhou')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Voltar para a integração' })).toBeTruthy();
+  });
+});
+
+describe('testar conexão', () => {
+  it('envia o que está na tela e mostra o resultado', async () => {
+    const host = setupHost(ADMIN, { ...loadRoutes(EMPTY), [`POST ${API}/connection/test`]: { teams: 3 } });
+    const user = userEvent.setup();
+    renderAt('/ext/splunk-on-call/config');
+    await user.type(await screen.findByLabelText('API ID'), 'id-1');
+    await user.type(screen.getByLabelText('API key'), 'key-2');
+    await user.click(screen.getByRole('button', { name: 'Testar conexão' }));
+    expect((await screen.findByRole('status')).textContent).toContain('3 time(s)');
+    expect(host.writes()).toEqual([
+      ['POST', `${API}/connection/test`, { apiUrl: 'https://api.victorops.com', apiId: 'id-1', apiKey: 'key-2' }],
+    ]);
   });
 });
 

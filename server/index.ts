@@ -1,7 +1,7 @@
 import { definePlugin, type PluginEnv } from '@plantao365/plugin-sdk';
 import type { Context } from 'hono';
 import { nextRefreshAt } from './refresh.js';
-import { getConfig, listTeamMembers, parseConfigInput, readSecrets, saveConfig } from './config.js';
+import { getConfig, listTeamMembers, normalizeApiUrl, parseConfigInput, readSecrets, saveConfig } from './config.js';
 import { createSecretCipher, parseKeyring, SecretConfigError, type SecretCipher } from './crypto.js';
 import { registerSyncEvents } from './events.js';
 import { JOB_INTERVAL_MS, runDueTeams } from './job.js';
@@ -150,6 +150,35 @@ export default definePlugin({
         }),
       );
       return c.json(result);
+    });
+
+    // Testa endereço e credenciais (digitados agora; o que faltar vem do salvo) listando os times.
+    router.post('/connection/test', auth.requirePermission(PERMISSION.manageConfig), async (c) => {
+      const teamId = teamOf(c);
+      if (!teamId) return noTeam(c);
+      if (!cipher) return unavailable(c);
+      const activeCipher = cipher;
+      const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+      const typed = (key: string) => (typeof body?.[key] === 'string' ? (body[key] as string).trim() : '');
+      const loaded = await ctx.withSchema(async (tx) => ({
+        config: await getConfig(tx, teamId),
+        secrets: await readSecrets(tx, activeCipher, teamId).catch(() => null),
+      }));
+      const rawUrl = typed('apiUrl') || loaded.config.apiUrl;
+      const apiId = typed('apiId') || loaded.secrets?.apiId || '';
+      const apiKey = typed('apiKey') || loaded.secrets?.apiKey || '';
+      if (!rawUrl || !apiId || !apiKey) {
+        return c.json({ error: 'config_incomplete', message: 'Informe o endereço, o API ID e a API key para testar.' }, 422);
+      }
+      const url = normalizeApiUrl(rawUrl);
+      if (url.error) return c.json({ error: 'validation_error', message: url.error }, 422);
+      try {
+        const teams = await createVictorOpsProvider({ baseUrl: url.value!, apiId, apiKey }).listTeams();
+        return c.json({ teams: teams.length });
+      } catch (err) {
+        if (!(err instanceof ProviderError)) throw err;
+        return c.json({ error: `splunk_${err.code}`, message: err.message }, 502);
+      }
     });
 
     router.get('/policy/teams', auth.requirePermission(PERMISSION.manageConfig), async (c) => {

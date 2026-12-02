@@ -61,6 +61,8 @@ export function ConfigForm() {
   const [policyBusy, setPolicyBusy] = useState(false);
   const [teamUsers, setTeamUsers] = useState<TeamUser[] | null>(null);
   const [usersError, setUsersError] = useState<string | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<string | null>(null);
   const [openHelp, setOpenHelp] = useState<SecretField | null>(null);
   const [policyName, setPolicyName] = useState('');
   const [confirmingApply, setConfirmingApply] = useState(false);
@@ -211,6 +213,22 @@ export function ConfigForm() {
       </span>
     );
 
+  /** Testa com o que está na tela (credencial em branco usa a salva). */
+  const testConnection = async () => {
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const body: Record<string, string> = { apiUrl: values.apiUrl.trim() };
+      for (const f of FORM_SECRET_FIELDS) if (values[f].trim()) body[f] = values[f].trim();
+      const { teams } = await api.post<{ teams: number }>(apiPath('/connection/test'), body);
+      setTestResult(`Conexão ok: ${teams} time(s) encontrado(s) no Splunk.`);
+    } catch {
+      // erro exibido pelo toast do host
+    } finally {
+      setTesting(false);
+    }
+  };
+
   const toggleMember = (id: string) =>
     set({
       fallbackUserIds: values.fallbackUserIds.includes(id)
@@ -280,6 +298,14 @@ export function ConfigForm() {
             {fieldError('apiUrl')}
           </label>
           {FORM_SECRET_FIELDS.map(secretInput)}
+          <div className="ui-field ui-field--wide">
+            <span>
+              <button type="button" className="btn" disabled={testing || !available} onClick={() => void testConnection()}>
+                Testar conexão
+              </button>
+            </span>
+            {testResult && <span role="status">{testResult}</span>}
+          </div>
         </div>
       </FormSection>
       <FormSection
@@ -287,7 +313,11 @@ export function ConfigForm() {
         description="O plugin cria e mantém a política dedicada: a rotação (ou o usuário base) no primeiro passo e o fallback no seguinte, após o tempo de escalonamento."
       >
         {!(config.secrets.apiId.set && config.secrets.apiKey.set) ? (
-          <p className="muted">Salve a conexão (API ID e API key) para escolher o time e criar a política.</p>
+          <p className="muted">
+            A política é criada pelo plugin, você não precisa criá-la no Splunk. Salve a conexão (API ID e API
+            key), escolha o time e o usuário base e clique em "Criar política no Splunk": o plugin cria e guarda
+            o slug sozinho.
+          </p>
         ) : (
           <div className="ui-fields">
             <SplunkTeamPicker
@@ -370,9 +400,9 @@ export function ConfigForm() {
               aria-invalid={errors.escalationPolicy ? true : undefined}
               onChange={(e) => set({ escalationPolicy: e.target.value })}
             />
-            {fieldError('escalationPolicy')}
           </label>
         </details>
+        {fieldError('escalationPolicy')}
       </FormSection>
       <FormSection
         title="Troca da chamada"
