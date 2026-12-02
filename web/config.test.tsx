@@ -1,0 +1,211 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router';
+import { registerWebSdk, type PermissionRequirement } from '@plantao365/web-sdk';
+import { ConfigForm } from './ConfigForm';
+import { StatusPage } from './StatusPage';
+import { PERMISSION, type SplunkConfig } from './types';
+
+const API = '/api/extensions/splunk-on-call';
+const MEMBERS = [
+  { id: 'm1', name: 'Ana' },
+  { id: 'm2', name: 'Bruno' },
+];
+
+const EMPTY: SplunkConfig = {
+  enabled: false,
+  cadence: 'daily',
+  runHour: 6,
+  apiUrl: 'https://api.victorops.com',
+  escalationPolicy: '',
+  fallbackUserIds: [],
+  fallbackDelayMinutes: 5,
+  secrets: {
+    apiId: { set: false, hint: null },
+    apiKey: { set: false, hint: null },
+    routingKey: { set: false, hint: null },
+  },
+  updatedAt: null,
+};
+const CONFIGURED: SplunkConfig = {
+  ...EMPTY,
+  enabled: true,
+  fallbackUserIds: ['m1'],
+  secrets: {
+    apiId: { set: true, hint: '••••1111' },
+    apiKey: { set: true, hint: '••••2222' },
+    routingKey: { set: true, hint: '••••3333' },
+  },
+};
+
+/** Host falso: api e permissões registradas no web-sdk, como o app faz. */
+function setupHost(permissions: string[], routes: Record<string, unknown>) {
+  const calls: [string, string, unknown?][] = [];
+  const reply = <T,>(method: string, path: string, body?: unknown): Promise<T> => {
+    calls.push([method, path, body]);
+    const key = `${method} ${path}`;
+    const value = key in routes ? routes[key] : {};
+    return value instanceof Error ? Promise.reject(value) : Promise.resolve(value as T);
+  };
+  registerWebSdk({
+    api: {
+      get: (path) => reply('GET', path),
+      post: (path, body) => reply('POST', path, body),
+      put: (path, body) => reply('PUT', path, body),
+      patch: (path, body) => reply('PATCH', path, body),
+      delete: (path) => reply('DELETE', path),
+    },
+    toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() },
+    useActiveTeam: () => ({ id: 't1', name: 'Infra' }),
+    usePermissions: () => ({
+      permissions,
+      can: (requirement: PermissionRequirement) =>
+        [requirement].flat().some((key) => permissions.includes(key)),
+    }),
+  });
+  return { writes: () => calls.filter(([m]) => m !== 'GET') };
+}
+
+const ADMIN = [PERMISSION.manageConfig, PERMISSION.viewHistory];
+
+function renderAt(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/ext/splunk-on-call" element={<StatusPage />} />
+        <Route path="/ext/splunk-on-call/config" element={<ConfigForm />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+const loadRoutes = (config: SplunkConfig, available = true) => ({
+  [`GET ${API}/config`]: { available, config },
+  [`GET ${API}/members`]: { members: MEMBERS },
+});
+
+beforeEach(() => vi.clearAllMocks());
+afterEach(cleanup);
+
+describe('status', () => {
+  it('sem configuração mostra o EmptyState com o CTA Configurar', async () => {
+    setupHost(ADMIN, {
+      [`GET ${API}/status`]: { available: true, configured: false, enabled: false, lastRun: null },
+    });
+    renderAt('/ext/splunk-on-call');
+    expect(await screen.findByText(/Integração não configurada/)).toBeTruthy();
+    expect(screen.getAllByRole('link', { name: 'Configurar' }).length).toBeGreaterThan(0);
+  });
+
+  it('sem a chave de criptografia avisa que está indisponível', async () => {
+    setupHost(ADMIN, {
+      [`GET ${API}/status`]: { available: false, configured: false, enabled: false, lastRun: null },
+    });
+    renderAt('/ext/splunk-on-call');
+    expect(await screen.findByText(/chave de criptografia não está configurada/)).toBeTruthy();
+  });
+
+  it('quem só vê o histórico não tem o botão Configurar', async () => {
+    setupHost([PERMISSION.viewHistory], {
+      [`GET ${API}/status`]: { available: true, configured: true, enabled: true, lastRun: null },
+    });
+    renderAt('/ext/splunk-on-call');
+    expect(await screen.findByText(/Integração ativa/)).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Configurar' })).toBeNull();
+  });
+});
+
+describe('formulário de configuração', () => {
+  it('valida no cliente: ativar exige as três credenciais e não envia', async () => {
+    const host = setupHost(ADMIN, loadRoutes(EMPTY));
+    const user = userEvent.setup();
+    renderAt('/ext/splunk-on-call/config');
+    await user.click(await screen.findByLabelText(/Integração ativa/));
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    expect(screen.getAllByRole('alert').map((a) => a.textContent)).toEqual([
+      'Informe a API ID para ativar.',
+      'Informe a API key para ativar.',
+      'Informe a Routing key para ativar.',
+    ]);
+    expect(host.writes()).toEqual([]);
+  });
+
+  it('envia credenciais novas e os demais campos; campos em branco não vão no corpo', async () => {
+    const host = setupHost(ADMIN, loadRoutes(EMPTY));
+    const user = userEvent.setup();
+    renderAt('/ext/splunk-on-call/config');
+    await user.click(await screen.findByLabelText(/Integração ativa/));
+    await user.type(screen.getByLabelText('API ID'), 'id-1');
+    await user.type(screen.getByLabelText('API key'), 'key-2');
+    await user.type(screen.getByLabelText('Routing key'), 'route-3');
+    await user.click(screen.getByLabelText('Ana'));
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() =>
+      expect(host.writes()).toEqual([
+        [
+          'PUT',
+          `${API}/config`,
+          {
+            enabled: true,
+            cadence: 'daily',
+            runHour: 6,
+            apiUrl: 'https://api.victorops.com',
+            escalationPolicy: '',
+            fallbackUserIds: ['m1'],
+            fallbackDelayMinutes: 5,
+            apiId: 'id-1',
+            apiKey: 'key-2',
+            routingKey: 'route-3',
+          },
+        ],
+      ]),
+    );
+    expect(await screen.findByText(/Quem recebe a chamada/)).toBeTruthy();
+  });
+
+  it('credenciais já guardadas aparecem só como dica e em branco mantêm o valor', async () => {
+    const host = setupHost(ADMIN, loadRoutes(CONFIGURED));
+    const user = userEvent.setup();
+    renderAt('/ext/splunk-on-call/config');
+    const apiKey = (await screen.findByLabelText('API key')) as HTMLInputElement;
+    expect(apiKey.value).toBe('');
+    expect(apiKey.type).toBe('password');
+    expect(apiKey.placeholder).toContain('••••2222');
+
+    await user.clear(screen.getByLabelText(/Atraso do fallback/));
+    await user.type(screen.getByLabelText(/Atraso do fallback/), '10');
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(host.writes()).toHaveLength(1));
+    const body = host.writes()[0]![2] as Record<string, unknown>;
+    expect(body.fallbackDelayMinutes).toBe(10);
+    expect('apiKey' in body || 'apiId' in body || 'routingKey' in body).toBe(false);
+  });
+
+  it('endereço http é recusado no cliente', async () => {
+    const host = setupHost(ADMIN, loadRoutes(EMPTY));
+    const user = userEvent.setup();
+    renderAt('/ext/splunk-on-call/config');
+    const url = await screen.findByLabelText('Endereço da API');
+    await user.clear(url);
+    await user.type(url, 'http://api.victorops.com');
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    expect(screen.getByRole('alert').textContent).toContain('https');
+    expect(host.writes()).toEqual([]);
+  });
+
+  it('sem a chave de criptografia no servidor avisa e bloqueia o Salvar', async () => {
+    setupHost(ADMIN, loadRoutes(EMPTY, false));
+    renderAt('/ext/splunk-on-call/config');
+    expect(await screen.findByText(/SPLUNK_PLUGIN_KEK/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Salvar' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('erro ao carregar é inline, com volta para a integração', async () => {
+    setupHost(ADMIN, { [`GET ${API}/config`]: new Error('falhou'), [`GET ${API}/members`]: {} });
+    renderAt('/ext/splunk-on-call/config');
+    expect(await screen.findByText('falhou')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Voltar para a integração' })).toBeTruthy();
+  });
+});

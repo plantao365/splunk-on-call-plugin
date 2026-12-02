@@ -1,0 +1,309 @@
+import type { PluginTx } from '@plantao365/plugin-sdk';
+import { maskSecret, type SecretCipher } from './crypto.js';
+
+/*
+ * Configuração da integração por equipe. As queries usam nomes sem schema: rodam em
+ * `ctx.withSchema`, que põe `plugin_splunk_on_call` no search_path. As credenciais só entram e
+ * saem cifradas; a API devolve apenas se existem e uma dica com os últimos 4 caracteres.
+ */
+
+export const CADENCES = ['daily', 'weekly', 'monthly'] as const;
+export type Cadence = (typeof CADENCES)[number];
+
+export const SECRET_FIELDS = ['apiId', 'apiKey', 'routingKey'] as const;
+export type SecretField = (typeof SECRET_FIELDS)[number];
+
+/** Nome usado na AAD da criptografia: amarra o blob ao campo. */
+const AAD_FIELD: Record<SecretField, string> = {
+  apiId: 'api_id',
+  apiKey: 'api_key',
+  routingKey: 'routing_key',
+};
+
+export const SECRET_LABEL: Record<SecretField, string> = {
+  apiId: 'API ID',
+  apiKey: 'API key',
+  routingKey: 'Routing key',
+};
+
+export const DEFAULT_API_URL = 'https://api.victorops.com';
+const MAX_SECRET_LENGTH = 512;
+const MAX_FALLBACK_USERS = 20;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface ConfigInput {
+  enabled: boolean;
+  cadence: Cadence;
+  runHour: number;
+  apiUrl: string;
+  escalationPolicy: string;
+  fallbackUserIds: string[];
+  fallbackDelayMinutes: number;
+  /** Só os campos enviados; ausente = manter o valor guardado. */
+  secrets: Partial<Record<SecretField, string>>;
+}
+
+export interface SecretState {
+  set: boolean;
+  /** Últimos 4 caracteres, para a pessoa reconhecer a credencial; nunca o valor. */
+  hint: string | null;
+}
+
+export interface ConfigDto {
+  enabled: boolean;
+  cadence: Cadence;
+  runHour: number;
+  apiUrl: string;
+  escalationPolicy: string;
+  fallbackUserIds: string[];
+  fallbackDelayMinutes: number;
+  secrets: Record<SecretField, SecretState>;
+  updatedAt: string | null;
+}
+
+interface Row {
+  team_id: string;
+  enabled: boolean;
+  cadence: Cadence;
+  run_hour: number;
+  api_url: string;
+  api_id_enc: string | null;
+  api_key_enc: string | null;
+  routing_key_enc: string | null;
+  api_id_hint: string | null;
+  api_key_hint: string | null;
+  routing_key_hint: string | null;
+  escalation_policy: string;
+  fallback_user_ids: string[];
+  fallback_delay_minutes: number;
+  updated_at: Date;
+}
+
+export const DEFAULT_CONFIG: ConfigDto = {
+  enabled: false,
+  cadence: 'daily',
+  runHour: 6,
+  apiUrl: DEFAULT_API_URL,
+  escalationPolicy: '',
+  fallbackUserIds: [],
+  fallbackDelayMinutes: 5,
+  secrets: {
+    apiId: { set: false, hint: null },
+    apiKey: { set: false, hint: null },
+    routingKey: { set: false, hint: null },
+  },
+  updatedAt: null,
+};
+
+const isIp = (host: string) => /^[\d.]+$/.test(host) || host.includes(':');
+
+/**
+ * Valida o endereço do Splunk: só https, sem credenciais embutidas e sem destino interno
+ * (localhost, IP literal, .local/.internal), para a tela não virar proxy para a rede do servidor.
+ */
+export function normalizeApiUrl(raw: string): { value?: string; error?: string } {
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return { error: 'Endereço da API inválido.' };
+  }
+  const host = url.hostname.toLowerCase();
+  if (url.protocol !== 'https:') return { error: 'O endereço da API deve usar https.' };
+  if (url.username || url.password) return { error: 'O endereço da API não pode ter usuário ou senha.' };
+  if (url.pathname !== '/' || url.search || url.hash) {
+    return { error: 'Informe só o endereço base da API, sem caminho.' };
+  }
+  if (
+    host === 'localhost' ||
+    isIp(host) ||
+    !host.includes('.') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host.endsWith('.localhost')
+  ) {
+    return { error: 'O endereço da API deve ser um domínio público.' };
+  }
+  return { value: url.origin };
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Valida o corpo do PUT. Regras que dependem do estado guardado ficam em `saveConfig`. */
+export function parseConfigInput(body: unknown): { value?: ConfigInput; errors: string[] } {
+  const errors: string[] = [];
+  if (!isObject(body)) return { errors: ['Corpo inválido.'] };
+
+  const enabled = body.enabled === true;
+  if (typeof body.enabled !== 'boolean') errors.push('Informe se a integração está ativa.');
+
+  const cadence = body.cadence as Cadence;
+  if (!CADENCES.includes(cadence)) errors.push('Cadência inválida: use diária, semanal ou mensal.');
+
+  const runHour = body.runHour;
+  if (typeof runHour !== 'number' || !Number.isInteger(runHour) || runHour < 0 || runHour > 23) {
+    errors.push('O horário deve ser uma hora cheia entre 0 e 23.');
+  }
+
+  let apiUrl = '';
+  if (typeof body.apiUrl !== 'string') errors.push('Informe o endereço da API.');
+  else if (body.apiUrl.trim()) {
+    const parsed = normalizeApiUrl(body.apiUrl);
+    if (parsed.error) errors.push(parsed.error);
+    else apiUrl = parsed.value!;
+  }
+
+  const policy = typeof body.escalationPolicy === 'string' ? body.escalationPolicy.trim() : null;
+  if (policy === null || policy.length > 100) errors.push('Política de escalonamento inválida (até 100 caracteres).');
+
+  const ids = body.fallbackUserIds;
+  if (
+    !Array.isArray(ids) ||
+    ids.length > MAX_FALLBACK_USERS ||
+    !ids.every((id) => typeof id === 'string' && UUID.test(id))
+  ) {
+    errors.push(`Fallback inválido: até ${MAX_FALLBACK_USERS} membros da equipe.`);
+  }
+
+  const delay = body.fallbackDelayMinutes;
+  if (typeof delay !== 'number' || !Number.isInteger(delay) || delay < 0 || delay > 1440) {
+    errors.push('O atraso do fallback deve ficar entre 0 e 1440 minutos.');
+  }
+
+  const secrets: ConfigInput['secrets'] = {};
+  for (const field of SECRET_FIELDS) {
+    const raw = body[field];
+    if (raw === undefined || raw === null || raw === '') continue;
+    if (typeof raw !== 'string' || !raw.trim() || raw.length > MAX_SECRET_LENGTH) {
+      errors.push(`${SECRET_LABEL[field]} inválida.`);
+    } else secrets[field] = raw.trim();
+  }
+
+  if (errors.length > 0) return { errors };
+  return {
+    errors,
+    value: {
+      enabled,
+      cadence,
+      runHour: runHour as number,
+      apiUrl,
+      escalationPolicy: policy!,
+      fallbackUserIds: [...new Set(ids as string[])],
+      fallbackDelayMinutes: delay as number,
+      secrets,
+    },
+  };
+}
+
+const toDto = (r: Row): ConfigDto => ({
+  enabled: r.enabled,
+  cadence: r.cadence,
+  runHour: r.run_hour,
+  apiUrl: r.api_url,
+  escalationPolicy: r.escalation_policy,
+  fallbackUserIds: r.fallback_user_ids,
+  fallbackDelayMinutes: r.fallback_delay_minutes,
+  secrets: {
+    apiId: { set: r.api_id_enc !== null, hint: r.api_id_hint },
+    apiKey: { set: r.api_key_enc !== null, hint: r.api_key_hint },
+    routingKey: { set: r.routing_key_enc !== null, hint: r.routing_key_hint },
+  },
+  updatedAt: r.updated_at.toISOString(),
+});
+
+export async function getConfig(tx: PluginTx, teamId: string): Promise<ConfigDto> {
+  const [row] = await tx<Row[]>`select * from team_config where team_id = ${teamId}`;
+  return row ? toDto(row) : DEFAULT_CONFIG;
+}
+
+export type SaveResult =
+  | { ok: true; config: ConfigDto; secretsChanged: SecretField[] }
+  | { ok: false; errors: string[] };
+
+/**
+ * Grava a configuração da equipe. Credenciais enviadas são cifradas; as ausentes mantêm o valor
+ * guardado. Ativar exige endereço e as três credenciais. O fallback só aceita membros da equipe.
+ */
+export async function saveConfig(
+  tx: PluginTx,
+  cipher: SecretCipher,
+  teamId: string,
+  input: ConfigInput,
+  actorId: string,
+): Promise<SaveResult> {
+  const [existing] = await tx<Row[]>`select * from team_config where team_id = ${teamId} for update`;
+
+  const finalSet = (field: SecretField) =>
+    input.secrets[field] !== undefined || (existing ? toDto(existing).secrets[field].set : false);
+  const errors: string[] = [];
+  if (input.enabled) {
+    if (!input.apiUrl) errors.push('Informe o endereço da API para ativar.');
+    for (const field of SECRET_FIELDS) {
+      if (!finalSet(field)) errors.push(`Informe a ${SECRET_LABEL[field]} para ativar.`);
+    }
+  }
+
+  if (input.fallbackUserIds.length > 0) {
+    const members = await tx<{ id: string }[]>`
+      select user_id::text as id from team_members
+      where team_id = ${teamId} and user_id = any(${input.fallbackUserIds}::uuid[])`;
+    if (members.length !== input.fallbackUserIds.length) {
+      errors.push('O fallback só aceita membros da equipe.');
+    }
+  }
+  if (errors.length > 0) return { ok: false, errors };
+
+  const enc: Record<SecretField, string | null> = {
+    apiId: existing?.api_id_enc ?? null,
+    apiKey: existing?.api_key_enc ?? null,
+    routingKey: existing?.routing_key_enc ?? null,
+  };
+  const hint: Record<SecretField, string | null> = {
+    apiId: existing?.api_id_hint ?? null,
+    apiKey: existing?.api_key_hint ?? null,
+    routingKey: existing?.routing_key_hint ?? null,
+  };
+  const secretsChanged: SecretField[] = [];
+  for (const field of SECRET_FIELDS) {
+    const plain = input.secrets[field];
+    if (plain === undefined) continue;
+    enc[field] = cipher.encrypt(plain, { teamId, field: AAD_FIELD[field] });
+    hint[field] = maskSecret(plain);
+    secretsChanged.push(field);
+  }
+
+  const [row] = await tx<Row[]>`
+    insert into team_config (
+      team_id, enabled, cadence, run_hour, api_url,
+      api_id_enc, api_key_enc, routing_key_enc, api_id_hint, api_key_hint, routing_key_hint,
+      escalation_policy, fallback_user_ids, fallback_delay_minutes, updated_by, updated_at
+    ) values (
+      ${teamId}, ${input.enabled}, ${input.cadence}, ${input.runHour}, ${input.apiUrl},
+      ${enc.apiId}, ${enc.apiKey}, ${enc.routingKey}, ${hint.apiId}, ${hint.apiKey}, ${hint.routingKey},
+      ${input.escalationPolicy}, ${input.fallbackUserIds}::uuid[], ${input.fallbackDelayMinutes},
+      ${actorId}, now()
+    )
+    on conflict (team_id) do update set
+      enabled = excluded.enabled, cadence = excluded.cadence, run_hour = excluded.run_hour,
+      api_url = excluded.api_url,
+      api_id_enc = excluded.api_id_enc, api_key_enc = excluded.api_key_enc,
+      routing_key_enc = excluded.routing_key_enc,
+      api_id_hint = excluded.api_id_hint, api_key_hint = excluded.api_key_hint,
+      routing_key_hint = excluded.routing_key_hint,
+      escalation_policy = excluded.escalation_policy,
+      fallback_user_ids = excluded.fallback_user_ids,
+      fallback_delay_minutes = excluded.fallback_delay_minutes,
+      updated_by = excluded.updated_by, updated_at = now()
+    returning *`;
+  return { ok: true, config: toDto(row!), secretsChanged };
+}
+
+/** Membros da equipe para o seletor de fallback. */
+export async function listTeamMembers(tx: PluginTx, teamId: string) {
+  return tx<{ id: string; name: string }[]>`
+    select u.id::text as id, u.name from team_members tm
+    join users u on u.id = tm.user_id
+    where tm.team_id = ${teamId} and u.active
+    order by lower(u.name)`;
+}

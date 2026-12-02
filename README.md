@@ -2,7 +2,7 @@
 
 Troca quem recebe a chamada no Splunk On-Call conforme a escala de plantão publicada, numa cadência diária, semanal ou mensal, com fallback para notificar usuários extras.
 
-> **Status: esqueleto.** Hoje o plugin só sobe, expõe `GET /api/extensions/splunk-on-call/status` e traz a camada de criptografia de credenciais. Configuração, sincronização, histórico e fallback estão em desenvolvimento.
+> **Status: em desenvolvimento.** Já tem a tela de status e a configuração por equipe (conexão, credenciais cifradas, cadência e fallback). Sincronização com o Splunk, histórico e fallback efetivo ainda não existem.
 
 ## Requisitos
 
@@ -12,7 +12,7 @@ Troca quem recebe a chamada no Splunk On-Call conforme a escala de plantão publ
 
 ## Credenciais e criptografia
 
-API ID, API key e routing key são configuradas na tela do plugin e guardadas cifradas (AES-256-GCM, envelope DEK/KEK, AAD por equipe e campo). A API nunca devolve o valor; a tela mostra só os últimos 4 caracteres.
+A configuração fica em **Splunk > Configurar** (permissão `splunk-on-call.config:manage`, por equipe). API ID, API key e routing key são configuradas na tela do plugin e guardadas cifradas (AES-256-GCM, envelope DEK/KEK, AAD por equipe e campo). A API nunca devolve o valor; a tela mostra só os últimos 4 caracteres.
 
 Gere a chave mestra e guarde-a como secret do host (nunca no repositório):
 

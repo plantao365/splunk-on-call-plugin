@@ -1,0 +1,251 @@
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router';
+import { api, FormActions, FormPage, FormSection } from '@plantao365/web-sdk';
+import {
+  apiPath,
+  CADENCE_LABEL,
+  SECRET_FIELDS,
+  SECRET_LABEL,
+  SPLUNK_PATH,
+  valuesFrom,
+  validateConfig,
+  type Cadence,
+  type ConfigErrors,
+  type ConfigValues,
+  type SecretField,
+  type SplunkConfig,
+  type TeamMember,
+} from './types';
+
+interface ConfigResponse {
+  available: boolean;
+  config: SplunkConfig;
+}
+
+/** Configuração da integração da equipe ativa: conexão, cadência e fallback (rota própria). */
+export function ConfigForm() {
+  const navigate = useNavigate();
+  const [loaded, setLoaded] = useState<ConfigResponse | null>(null);
+  const [members, setMembers] = useState<TeamMember[]>([]);
+  const [values, setValues] = useState<ConfigValues | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<ConfigErrors>({});
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    Promise.all([
+      api.get<ConfigResponse>(apiPath('/config'), controller.signal),
+      api.get<{ members: TeamMember[] }>(apiPath('/members'), controller.signal),
+    ])
+      .then(([cfg, mem]) => {
+        setLoaded(cfg);
+        setMembers(mem.members);
+        setValues(valuesFrom(cfg.config));
+      })
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return;
+        setLoadError(err instanceof Error ? err.message : 'Não foi possível carregar a configuração.');
+      });
+    return () => controller.abort();
+  }, []);
+
+  const back = () => void navigate(SPLUNK_PATH);
+  const crumbs = [{ label: 'Splunk On-Call', to: SPLUNK_PATH }, { label: 'Configuração' }];
+
+  if (loadError) {
+    return (
+      <FormPage crumbs={crumbs} title="Configuração" onSubmit={back}>
+        <p className="alert" role="alert">
+          {loadError}
+        </p>
+        <div className="ui-actions">
+          <button type="button" className="btn" onClick={back}>
+            Voltar para a integração
+          </button>
+        </div>
+      </FormPage>
+    );
+  }
+  if (!values || !loaded) {
+    return (
+      <p className="status" role="status">
+        Carregando…
+      </p>
+    );
+  }
+
+  const { config, available } = loaded;
+  const set = (patch: Partial<ConfigValues>) => {
+    setErrors({});
+    setValues({ ...values, ...patch });
+  };
+
+  const save = async () => {
+    const found = validateConfig(values, config);
+    setErrors(found);
+    if (Object.keys(found).length > 0) return;
+    setBusy(true);
+    try {
+      await api.put(
+        apiPath('/config'),
+        {
+          enabled: values.enabled,
+          cadence: values.cadence,
+          runHour: Number(values.runHour),
+          apiUrl: values.apiUrl.trim(),
+          escalationPolicy: values.escalationPolicy.trim(),
+          fallbackUserIds: values.fallbackUserIds,
+          fallbackDelayMinutes: Number(values.fallbackDelayMinutes),
+          // Só segue credencial digitada agora; em branco mantém a guardada no servidor.
+          ...Object.fromEntries(
+            SECRET_FIELDS.filter((f) => values[f].trim()).map((f) => [f, values[f].trim()]),
+          ),
+        },
+        { successMessage: 'Configuração salva.' },
+      );
+      back();
+    } catch {
+      // erro exibido pelo toast do host
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const fieldError = (key: keyof ConfigValues) =>
+    errors[key] && (
+      <span className="ui-field-error" role="alert">
+        {errors[key]}
+      </span>
+    );
+
+  const toggleMember = (id: string) =>
+    set({
+      fallbackUserIds: values.fallbackUserIds.includes(id)
+        ? values.fallbackUserIds.filter((m) => m !== id)
+        : [...values.fallbackUserIds, id],
+    });
+
+  const secretInput = (field: SecretField) => {
+    const state = config.secrets[field];
+    return (
+      <label key={field} className="ui-field">
+        {SECRET_LABEL[field]}
+        <input
+          type="password"
+          autoComplete="off"
+          value={values[field]}
+          placeholder={state.set ? `${state.hint ?? '••••'} (em branco mantém a atual)` : 'Não definida'}
+          aria-invalid={errors[field] ? true : undefined}
+          onChange={(e) => set({ [field]: e.target.value })}
+        />
+        {fieldError(field)}
+      </label>
+    );
+  };
+
+  return (
+    <FormPage
+      crumbs={crumbs}
+      title="Configuração do Splunk On-Call"
+      description="Vale para a equipe ativa. As credenciais são guardadas cifradas e nunca voltam para a tela."
+      onSubmit={() => void save()}
+    >
+      {!available && (
+        <p className="alert" role="alert">
+          O servidor não tem a chave de criptografia (SPLUNK_PLUGIN_KEK): não é possível salvar credenciais.
+        </p>
+      )}
+      <FormSection title="Conexão" description="Endereço e credenciais da API do Splunk On-Call.">
+        <div className="ui-fields">
+          <label className="ui-field ui-field--wide">
+            Endereço da API
+            <input
+              type="url"
+              value={values.apiUrl}
+              aria-invalid={errors.apiUrl ? true : undefined}
+              onChange={(e) => set({ apiUrl: e.target.value })}
+            />
+            {fieldError('apiUrl')}
+          </label>
+          {SECRET_FIELDS.map(secretInput)}
+          <label className="ui-field">
+            Política de escalonamento
+            <input
+              type="text"
+              value={values.escalationPolicy}
+              onChange={(e) => set({ escalationPolicy: e.target.value })}
+            />
+          </label>
+        </div>
+      </FormSection>
+      <FormSection title="Cadência" description="Quando o plugin lê a escala e atualiza quem recebe a chamada.">
+        <div className="ui-fields">
+          <label className="ui-field">
+            Frequência
+            <select value={values.cadence} onChange={(e) => set({ cadence: e.target.value as Cadence })}>
+              {(Object.keys(CADENCE_LABEL) as Cadence[]).map((c) => (
+                <option key={c} value={c}>
+                  {CADENCE_LABEL[c]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="ui-field">
+            Hora da sincronização
+            <input
+              type="number"
+              min={0}
+              max={23}
+              value={values.runHour}
+              aria-invalid={errors.runHour ? true : undefined}
+              onChange={(e) => set({ runHour: e.target.value })}
+            />
+            {fieldError('runHour')}
+          </label>
+        </div>
+      </FormSection>
+      <FormSection title="Fallback" description="Quem também é avisado quando a troca falha ou o plantonista não atende.">
+        <div className="ui-fields">
+          <label className="ui-field">
+            Atraso do fallback (minutos)
+            <input
+              type="number"
+              min={0}
+              max={1440}
+              value={values.fallbackDelayMinutes}
+              aria-invalid={errors.fallbackDelayMinutes ? true : undefined}
+              onChange={(e) => set({ fallbackDelayMinutes: e.target.value })}
+            />
+            {fieldError('fallbackDelayMinutes')}
+          </label>
+          <fieldset className="ui-field ui-field--wide">
+            <legend>Membros avisados</legend>
+            {members.length === 0 && <p>Nenhum membro ativo na equipe.</p>}
+            {members.map((m) => (
+              <label key={m.id}>
+                <input
+                  type="checkbox"
+                  checked={values.fallbackUserIds.includes(m.id)}
+                  onChange={() => toggleMember(m.id)}
+                />{' '}
+                {m.name}
+              </label>
+            ))}
+          </fieldset>
+        </div>
+      </FormSection>
+      <FormSection title="Ativação">
+        <label>
+          <input
+            type="checkbox"
+            checked={values.enabled}
+            onChange={(e) => set({ enabled: e.target.checked })}
+          />{' '}
+          Integração ativa para esta equipe
+        </label>
+      </FormSection>
+      <FormActions busy={busy} saveDisabled={!available} onCancel={back} />
+    </FormPage>
+  );
+}
