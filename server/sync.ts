@@ -1,0 +1,392 @@
+import type { PluginEmail, PluginLogger, PluginSql, PluginTx } from '@plantao365/plugin-sdk';
+import { horizonEnd, localDateString } from './cadence.js';
+import { getConfig, readSecrets, type ConfigDto } from './config.js';
+import type { SecretCipher } from './crypto.js';
+import {
+  ProviderError,
+  type OnCallProvider,
+  type ProviderErrorCode,
+} from './provider/types.js';
+
+/*
+ * Sincronização da escala com a policy dedicada do Splunk.
+ *
+ * O Splunk não tem "definir quem está de plantão"; ele tem overrides agendados. Cada turno
+ * publicado vira um override do usuário base da policy, atribuído ao plantonista do turno.
+ * O plugin guarda o que criou (`managed_overrides`) para reconciliar: mantém o que já está
+ * certo, cria o que falta e remove o que deixou de valer. Só mexe nos seus próprios overrides.
+ */
+
+/** O Splunk não aceita override com menos de 30 minutos de antecedência (folga de 5). */
+export const MIN_LEAD_MS = 35 * 60_000;
+const LOCK_MINUTES = 15;
+
+export type SyncTrigger = 'scheduled' | 'manual' | 'schedule-impact';
+export type RunStatus = 'success' | 'partial' | 'failed' | 'skipped';
+export type AssignmentAction = 'created' | 'kept' | 'removed' | 'failed' | 'skipped';
+
+export interface Shift {
+  startsAt: Date;
+  endsAt: Date;
+  userId: string;
+  userName: string;
+  email: string;
+}
+
+export interface Managed {
+  publicId: string;
+  startsAt: Date;
+  endsAt: Date;
+  assignedUsername: string;
+}
+
+export interface Desired {
+  shift: Shift;
+  username: string;
+}
+
+export interface AssignmentResult {
+  start: string;
+  end: string;
+  userId: string | null;
+  userName: string | null;
+  splunkUsername: string | null;
+  action: AssignmentAction;
+  error?: string;
+}
+
+const keyOf = (start: Date, end: Date, username: string) =>
+  `${start.toISOString()}|${end.toISOString()}|${username}`;
+
+export interface Plan {
+  create: Desired[];
+  keep: { desired: Desired; managed: Managed }[];
+  remove: Managed[];
+  /** Turnos sem cobertura que já começaram ou começam em menos de 30 minutos. */
+  tooSoon: Desired[];
+}
+
+/** Compara o que a escala pede com o que o plugin já criou. Função pura. */
+export function reconcile(desired: Desired[], managed: Managed[], now: Date): Plan {
+  const byKey = new Map(managed.map((m) => [keyOf(m.startsAt, m.endsAt, m.assignedUsername), m]));
+  const used = new Set<string>();
+  const plan: Plan = { create: [], keep: [], remove: [], tooSoon: [] };
+  const earliest = now.getTime() + MIN_LEAD_MS;
+
+  for (const d of desired) {
+    const key = keyOf(d.shift.startsAt, d.shift.endsAt, d.username);
+    const existing = byKey.get(key);
+    if (existing && !used.has(key)) {
+      used.add(key);
+      plan.keep.push({ desired: d, managed: existing });
+    } else if (d.shift.endsAt <= now) {
+      continue; // turno que já acabou
+    } else if (d.shift.startsAt.getTime() < earliest) {
+      plan.tooSoon.push(d);
+    } else {
+      plan.create.push(d);
+    }
+  }
+  // Remove só o que ainda não começou (e dá para apagar com segurança).
+  for (const m of managed) {
+    if (!used.has(keyOf(m.startsAt, m.endsAt, m.assignedUsername)) && m.startsAt.getTime() >= earliest) {
+      plan.remove.push(m);
+    }
+  }
+  return plan;
+}
+
+const SYSTEMIC: ProviderErrorCode[] = ['auth', 'forbidden', 'rate_limited', 'unavailable'];
+
+export interface SyncDeps {
+  withSchema<T>(fn: (tx: PluginSql) => Promise<T>): Promise<T>;
+  enqueueEmail(tx: PluginTx, email: PluginEmail): Promise<void>;
+  logger: Pick<PluginLogger, 'info' | 'warn' | 'error'>;
+  cipher: SecretCipher;
+  createProvider(options: { baseUrl: string; apiId: string; apiKey: string }): OnCallProvider;
+  now(): Date;
+}
+
+export interface RunSummary {
+  id: string | null;
+  status: RunStatus;
+  trigger: SyncTrigger;
+  changed: boolean;
+  fallbackApplied: boolean;
+  message: string | null;
+  assignments: AssignmentResult[];
+}
+
+interface Loaded {
+  config: ConfigDto;
+  secrets: { apiId: string; apiKey: string };
+  shifts: Shift[];
+  managed: Managed[];
+}
+
+async function loadShifts(tx: PluginTx, teamId: string, to: Date): Promise<Shift[]> {
+  const rows = await tx<
+    { starts_at: Date; ends_at: Date; user_id: string; name: string; email: string }[]
+  >`
+    select s.starts_at, s.ends_at, s.user_id::text as user_id, u.name, u.email
+    from shifts s
+    join schedules sc on sc.id = s.schedule_id
+    join users u on u.id = s.user_id
+    where sc.team_id = ${teamId} and sc.status = 'published'
+      and s.ends_at > s.starts_at and s.ends_at > now() and s.starts_at < ${to}
+    order by s.starts_at`;
+  return rows.map((r) => ({
+    startsAt: r.starts_at,
+    endsAt: r.ends_at,
+    userId: r.user_id,
+    userName: r.name,
+    email: r.email,
+  }));
+}
+
+const loadManaged = async (tx: PluginTx, teamId: string, policy: string): Promise<Managed[]> =>
+  (
+    await tx<{ public_id: string; starts_at: Date; ends_at: Date; assigned_username: string }[]>`
+      select public_id, starts_at, ends_at, assigned_username from managed_overrides
+      where team_id = ${teamId} and policy_slug = ${policy} and ends_at > now()
+      order by starts_at`
+  ).map((r) => ({
+    publicId: r.public_id,
+    startsAt: r.starts_at,
+    endsAt: r.ends_at,
+    assignedUsername: r.assigned_username,
+  }));
+
+/** Sincroniza uma equipe. Nunca lança: o resultado (inclusive falha) vai para o histórico. */
+export async function syncTeam(
+  deps: SyncDeps,
+  teamId: string,
+  trigger: SyncTrigger,
+): Promise<RunSummary> {
+  const startedAt = deps.now();
+
+  // Fase A: trava a equipe e carrega o que a sincronização precisa (transação curta).
+  const loaded = await deps.withSchema(async (tx): Promise<Loaded | RunSummary> => {
+    const locked = await tx<{ team_id: string }[]>`
+      update team_config
+      set sync_lock_until = now() + ${`${LOCK_MINUTES} minutes`}::interval
+      where team_id = ${teamId} and (sync_lock_until is null or sync_lock_until < now())
+      returning team_id`;
+    const skipped = (message: string): RunSummary => ({
+      id: null,
+      status: 'skipped',
+      trigger,
+      changed: false,
+      fallbackApplied: false,
+      message,
+      assignments: [],
+    });
+    if (locked.length === 0) return skipped('Sincronização já em andamento ou integração não configurada.');
+
+    const config = await getConfig(tx, teamId);
+    const secrets = await readSecrets(tx, deps.cipher, teamId).catch(() => null);
+    if (!config.enabled || !secrets || !config.apiUrl || !config.escalationPolicy || !config.baseUsername) {
+      await tx`update team_config set sync_lock_until = null where team_id = ${teamId}`;
+      return skipped('Integração desativada ou incompleta.');
+    }
+    const to = horizonEnd(config.cadence, startedAt);
+    return {
+      config,
+      secrets,
+      shifts: await loadShifts(tx, teamId, to),
+      managed: await loadManaged(tx, teamId, config.escalationPolicy),
+    };
+  });
+  if ('status' in loaded) return loaded;
+
+  // Fase B: fala com o Splunk, sem transação aberta.
+  const { config } = loaded;
+  const results: AssignmentResult[] = [];
+  let errorCode: string | null = null;
+  let errorMessage: string | null = null;
+  let changed = false;
+  let status: RunStatus = 'success';
+
+  try {
+    const provider = deps.createProvider({
+      baseUrl: config.apiUrl,
+      apiId: loaded.secrets.apiId,
+      apiKey: loaded.secrets.apiKey,
+    });
+    await provider.healthCheck(config.escalationPolicy);
+
+    const usernames = new Map<string, string | null>();
+    const desired: Desired[] = [];
+    for (const shift of loaded.shifts) {
+      if (!usernames.has(shift.email)) usernames.set(shift.email, await provider.findUsernameByEmail(shift.email));
+      const username = usernames.get(shift.email);
+      if (username) desired.push({ shift, username });
+      else {
+        results.push({
+          ...describe(shift, null),
+          action: 'failed',
+          error: 'Usuário não encontrado no Splunk (pelo e-mail).',
+        });
+      }
+    }
+
+    const plan = reconcile(desired, loaded.managed, startedAt);
+    for (const { desired: d } of plan.keep) results.push({ ...describe(d.shift, d.username), action: 'kept' });
+    for (const d of plan.tooSoon) {
+      results.push({
+        ...describe(d.shift, d.username),
+        action: 'skipped',
+        error: 'Turno começa em menos de 30 minutos: o Splunk não aceita override.',
+      });
+    }
+
+    for (const d of plan.create) {
+      let publicId: string | null = null;
+      try {
+        publicId = await provider.createOverride({
+          username: config.baseUsername,
+          start: d.shift.startsAt.toISOString(),
+          end: d.shift.endsAt.toISOString(),
+        });
+        await provider.assignOverride(publicId, config.escalationPolicy, d.username);
+        await deps.withSchema(
+          (tx) => tx`
+            insert into managed_overrides
+              (public_id, team_id, policy_slug, base_username, assigned_username, starts_at, ends_at)
+            values (${publicId!}, ${teamId}, ${config.escalationPolicy}, ${config.baseUsername},
+                    ${d.username}, ${d.shift.startsAt}, ${d.shift.endsAt})`,
+        );
+        changed = true;
+        results.push({ ...describe(d.shift, d.username), action: 'created' });
+      } catch (err) {
+        // Override criado sem atribuição fica órfão no Splunk: desfaz.
+        if (publicId) await provider.deleteOverride(publicId).catch(() => undefined);
+        if (err instanceof ProviderError && SYSTEMIC.includes(err.code)) throw err;
+        results.push({ ...describe(d.shift, d.username), action: 'failed', error: messageOf(err) });
+      }
+    }
+
+    for (const m of plan.remove) {
+      try {
+        await provider.deleteOverride(m.publicId);
+        await deps.withSchema((tx) => tx`delete from managed_overrides where public_id = ${m.publicId}`);
+        changed = true;
+        results.push({
+          start: m.startsAt.toISOString(),
+          end: m.endsAt.toISOString(),
+          userId: null,
+          userName: null,
+          splunkUsername: m.assignedUsername,
+          action: 'removed',
+        });
+      } catch (err) {
+        if (err instanceof ProviderError && SYSTEMIC.includes(err.code)) throw err;
+        results.push({
+          start: m.startsAt.toISOString(),
+          end: m.endsAt.toISOString(),
+          userId: null,
+          userName: null,
+          splunkUsername: m.assignedUsername,
+          action: 'failed',
+          error: messageOf(err),
+        });
+      }
+    }
+
+    const failures = results.filter((r) => r.action === 'failed' || r.action === 'skipped').length;
+    if (results.length === 0) {
+      status = 'skipped';
+      errorMessage = 'Nenhum turno publicado no período.';
+    } else if (failures > 0) {
+      status = failures === results.length ? 'failed' : 'partial';
+      errorCode = 'items_failed';
+      errorMessage = `${failures} de ${results.length} itens não puderam ser aplicados.`;
+    }
+  } catch (err) {
+    status = 'failed';
+    if (err instanceof ProviderError) {
+      errorCode = err.code;
+      errorMessage = err.message;
+    } else {
+      errorCode = 'internal';
+      errorMessage = 'Erro inesperado na sincronização.';
+      deps.logger.error({ teamId, err: err instanceof Error ? err.message : 'unknown' }, 'Falha inesperada no sync do Splunk');
+    }
+  }
+
+  // Fase C: grava o histórico, solta a trava e, se deu problema, avisa o fallback.
+  const finishedAt = deps.now();
+  const period = [localDateString(startedAt), localDateString(horizonEnd(config.cadence, startedAt))] as const;
+  return deps.withSchema(async (tx): Promise<RunSummary> => {
+    let fallbackApplied = false;
+    if ((status === 'failed' || status === 'partial') && config.fallbackUserIds.length > 0) {
+      fallbackApplied = (await notifyFallback(deps, tx, teamId, config, status, errorMessage, results, startedAt)) > 0;
+    }
+    const [run] = await tx<{ id: string }[]>`
+      insert into sync_runs
+        (team_id, trigger, period_start, period_end, status, changed, fallback_applied,
+         assignments, error_code, error_message, started_at, finished_at)
+      values (${teamId}, ${trigger}, ${period[0]}, ${period[1]}, ${status}, ${changed}, ${fallbackApplied},
+              ${JSON.stringify(results)}::jsonb, ${errorCode}, ${errorMessage}, ${startedAt}, ${finishedAt})
+      returning id::text as id`;
+    await tx`update team_config set sync_lock_until = null where team_id = ${teamId}`;
+    deps.logger.info({ teamId, status, changed, trigger }, 'Sincronização com o Splunk concluída');
+    return {
+      id: run!.id,
+      status,
+      trigger,
+      changed,
+      fallbackApplied,
+      message: errorMessage,
+      assignments: results,
+    };
+  });
+}
+
+const describe = (shift: Shift, splunkUsername: string | null) => ({
+  start: shift.startsAt.toISOString(),
+  end: shift.endsAt.toISOString(),
+  userId: shift.userId,
+  userName: shift.userName,
+  splunkUsername,
+});
+
+const messageOf = (err: unknown) =>
+  err instanceof ProviderError ? err.message : 'Falha ao aplicar no Splunk.';
+
+/** Avisa por e-mail os usuários extras do fallback; devolve quantos foram enfileirados. */
+async function notifyFallback(
+  deps: SyncDeps,
+  tx: PluginTx,
+  teamId: string,
+  config: ConfigDto,
+  status: RunStatus,
+  message: string | null,
+  results: AssignmentResult[],
+  at: Date,
+): Promise<number> {
+  const recipients = await tx<{ id: string; email: string; name: string }[]>`
+    select id::text as id, email, name from users
+    where id = any(${config.fallbackUserIds}::uuid[]) and active`;
+  const [team] = await tx<{ name: string }[]>`select name from teams where id = ${teamId}`;
+  const problems = results
+    .filter((r) => r.action === 'failed' || r.action === 'skipped')
+    .slice(0, 10)
+    .map((r) => `${r.start.slice(0, 16).replace('T', ' ')}Z ${r.userName ?? r.splunkUsername ?? ''}: ${r.error ?? ''}`);
+  const day = localDateString(at);
+  for (const person of recipients) {
+    await deps.enqueueEmail(tx, {
+      to: person.email,
+      subject: `Splunk On-Call: troca de plantonista ${status === 'failed' ? 'falhou' : 'parcial'} (${team?.name ?? 'equipe'})`,
+      heading: 'Atenção: quem recebe a chamada pode estar errado',
+      paragraphs: [
+        `Olá, ${person.name}. Você está como fallback da equipe ${team?.name ?? ''} na integração com o Splunk On-Call.`,
+        message ?? 'A sincronização da escala com o Splunk teve problemas.',
+        'Confira quem está de plantão e, se necessário, ajuste no Splunk.',
+      ],
+      lines: problems,
+      dedupeKey: `sync-problem:${teamId}:${day}:${person.id}`,
+    });
+  }
+  return recipients.length;
+}

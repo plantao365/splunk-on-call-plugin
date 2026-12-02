@@ -2,13 +2,28 @@
 
 Troca quem recebe a chamada no Splunk On-Call conforme a escala de plantão publicada, numa cadência diária, semanal ou mensal, com fallback para notificar usuários extras.
 
-> **Status: em desenvolvimento.** Já tem a tela de status e a configuração por equipe (conexão, credenciais cifradas, cadência e fallback). Sincronização com o Splunk, histórico e fallback efetivo ainda não existem.
+> **Status: em desenvolvimento.** Configuração por equipe, sincronização por cadência, status e histórico. Ainda não reage a mudanças na escala fora da cadência (publicação, troca de plantão).
 
 ## Requisitos
 
 - Plantão365 com o kernel de plugins (contrato `^2.0.0`, ainda na branch `feat/microkernel-plugins`).
 - Node 22 ou mais novo.
 - `SPLUNK_PLUGIN_KEK` no ambiente do host (veja abaixo). Sem ela o plugin sobe, mas a integração fica indisponível.
+
+## Como funciona
+
+O Splunk On-Call não tem "definir quem está de plantão". O plugin usa **overrides agendados** numa **policy dedicada**:
+
+1. No Splunk, crie uma escalation policy só para o Plantão365, com um **usuário base** (ex.: `plantao365-base`) como único alvo do primeiro passo. Os alertas que devem seguir a escala roteiam para essa policy.
+2. Em **Splunk > Configurar**, informe o slug da policy (`pol-...`), o username do usuário base, API ID e API key (a chave precisa de escrita; só admins do Splunk criam) e a cadência.
+3. A cada ciclo (diário, semanal ou mensal, na hora configurada, fuso `America/Sao_Paulo`) o plugin lê os turnos publicados até o fim da **próxima** unidade (amanhã, semana ou mês seguinte) e, para cada turno, cria um override do usuário base atribuído ao plantonista na policy. O plantonista é achado no Splunk pelo **e-mail** (precisa existir e estar verificado).
+4. É idempotente: mantém o que já está certo, cria o que falta e remove só o que o próprio plugin criou e deixou de valer (`managed_overrides`).
+
+Limites do Splunk: 2 chamadas por segundo (o plugin espera 550 ms entre chamadas e refaz 429/5xx) e override só com mais de 30 minutos de antecedência (turno que já começou sem cobertura vira "ignorado" e a execução, "parcial").
+
+**Fallback:** quando a sincronização falha ou fica parcial, os membros escolhidos como fallback recebem e-mail (uma vez por dia por pessoa). Para o fallback de chamada no próprio Splunk, adicione os usuários extras como passos seguintes da policy (o atraso em minutos é do Splunk). O plugin não edita a policy.
+
+**Histórico:** cada execução (agendada, manual) fica registrada com resultado, período e o que foi feito em cada turno, em **Splunk > Histórico**.
 
 ## Credenciais e criptografia
 

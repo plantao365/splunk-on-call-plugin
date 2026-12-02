@@ -20,6 +20,7 @@ const EMPTY: SplunkConfig = {
   runHour: 6,
   apiUrl: 'https://api.victorops.com',
   escalationPolicy: '',
+  baseUsername: '',
   fallbackUserIds: [],
   fallbackDelayMinutes: 5,
   secrets: {
@@ -32,6 +33,8 @@ const EMPTY: SplunkConfig = {
 const CONFIGURED: SplunkConfig = {
   ...EMPTY,
   enabled: true,
+  escalationPolicy: 'pol-abc',
+  baseUsername: 'plantao365-base',
   fallbackUserIds: ['m1'],
   secrets: {
     apiId: { set: true, hint: '••••1111' },
@@ -92,7 +95,7 @@ afterEach(cleanup);
 describe('status', () => {
   it('sem configuração mostra o EmptyState com o CTA Configurar', async () => {
     setupHost(ADMIN, {
-      [`GET ${API}/status`]: { available: true, configured: false, enabled: false, lastRun: null },
+      [`GET ${API}/status`]: { available: true, configured: false, enabled: false, lastRun: null, nextCycleAt: null },
     });
     renderAt('/ext/splunk-on-call');
     expect(await screen.findByText(/Integração não configurada/)).toBeTruthy();
@@ -101,7 +104,7 @@ describe('status', () => {
 
   it('sem a chave de criptografia avisa que está indisponível', async () => {
     setupHost(ADMIN, {
-      [`GET ${API}/status`]: { available: false, configured: false, enabled: false, lastRun: null },
+      [`GET ${API}/status`]: { available: false, configured: false, enabled: false, lastRun: null, nextCycleAt: null },
     });
     renderAt('/ext/splunk-on-call');
     expect(await screen.findByText(/chave de criptografia não está configurada/)).toBeTruthy();
@@ -109,7 +112,7 @@ describe('status', () => {
 
   it('quem só vê o histórico não tem o botão Configurar', async () => {
     setupHost([PERMISSION.viewHistory], {
-      [`GET ${API}/status`]: { available: true, configured: true, enabled: true, lastRun: null },
+      [`GET ${API}/status`]: { available: true, configured: true, enabled: true, lastRun: null, nextCycleAt: null },
     });
     renderAt('/ext/splunk-on-call');
     expect(await screen.findByText(/Integração ativa/)).toBeTruthy();
@@ -128,6 +131,8 @@ describe('formulário de configuração', () => {
       'Informe a API ID para ativar.',
       'Informe a API key para ativar.',
       'Informe a Routing key para ativar.',
+      'Informe a política para ativar.',
+      'Informe o usuário base para ativar.',
     ]);
     expect(host.writes()).toEqual([]);
   });
@@ -140,6 +145,8 @@ describe('formulário de configuração', () => {
     await user.type(screen.getByLabelText('API ID'), 'id-1');
     await user.type(screen.getByLabelText('API key'), 'key-2');
     await user.type(screen.getByLabelText('Routing key'), 'route-3');
+    await user.type(screen.getByLabelText(/^Política de escalonamento/), 'pol-abc');
+    await user.type(screen.getByLabelText(/^Usuário base/), 'plantao365-base');
     await user.click(screen.getByLabelText('Ana'));
     await user.click(screen.getByRole('button', { name: 'Salvar' }));
     await waitFor(() =>
@@ -152,7 +159,8 @@ describe('formulário de configuração', () => {
             cadence: 'daily',
             runHour: 6,
             apiUrl: 'https://api.victorops.com',
-            escalationPolicy: '',
+            escalationPolicy: 'pol-abc',
+            baseUsername: 'plantao365-base',
             fallbackUserIds: ['m1'],
             fallbackDelayMinutes: 5,
             apiId: 'id-1',

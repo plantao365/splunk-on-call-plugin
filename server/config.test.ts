@@ -13,7 +13,8 @@ const valid = {
   cadence: 'weekly',
   runHour: 6,
   apiUrl: 'https://api.victorops.com',
-  escalationPolicy: 'noc',
+  escalationPolicy: 'pol-abc',
+  baseUsername: 'plantao365-base',
   fallbackUserIds: [MEMBER],
   fallbackDelayMinutes: 5,
   apiId: 'id-12345678',
@@ -105,8 +106,9 @@ function fakeTx(opts: { existing?: Record<string, unknown>; members?: string[] }
         api_key_hint: params[9],
         routing_key_hint: params[10],
         escalation_policy: params[11],
-        fallback_user_ids: params[12],
-        fallback_delay_minutes: params[13],
+        base_username: params[12],
+        fallback_user_ids: params[13],
+        fallback_delay_minutes: params[14],
         updated_at: new Date('2026-12-02T10:00:00Z'),
       },
     ]);
@@ -177,6 +179,21 @@ describe('saveConfig', () => {
       'Informe a Routing key para ativar.',
     ]);
     expect(calls.some((c) => c.sql.includes('insert into'))).toBe(false);
+  });
+
+  it('ativar também exige política e usuário base', async () => {
+    const { tx } = fakeTx({ members: [MEMBER] });
+    const result = await saveConfig(
+      tx,
+      cipher,
+      't1',
+      input({ escalationPolicy: '', baseUsername: '' }),
+      'u1',
+    );
+    expect(result).toEqual({
+      ok: false,
+      errors: ['Informe a política de escalonamento para ativar.', 'Informe o usuário base para ativar.'],
+    });
   });
 
   it('permite salvar desativado e sem credenciais', async () => {

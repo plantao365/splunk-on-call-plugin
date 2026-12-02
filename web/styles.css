@@ -1,1 +1,21 @@
 /* Escopo .plg-splunk-on-call (o host aplica no container); só tokens semânticos. */
+.plg-splunk-on-call .splunk-badge {
+  display: inline-block;
+  padding: 0 calc(var(--space) / 2);
+  border: 1px solid currentColor;
+  border-radius: var(--radius-sm);
+  font-size: 0.85em;
+}
+
+.plg-splunk-on-call .splunk-badge--success {
+  color: var(--success);
+}
+
+.plg-splunk-on-call .splunk-badge--partial,
+.plg-splunk-on-call .splunk-badge--skipped {
+  color: var(--warning);
+}
+
+.plg-splunk-on-call .splunk-badge--failed {
+  color: var(--danger);
+}

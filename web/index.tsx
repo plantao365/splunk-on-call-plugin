@@ -1,5 +1,7 @@
 import { definePluginWeb } from '@plantao365/web-sdk';
 import { ConfigForm } from './ConfigForm';
+import { HistoryPage } from './HistoryPage';
+import { RunDetailPage } from './RunDetailPage';
 import { StatusPage } from './StatusPage';
 import { PERMISSION } from './types';
 import './styles.css';
@@ -8,6 +10,8 @@ export default definePluginWeb({
   routes: [
     { path: '', component: StatusPage, permission: PERMISSION.viewHistory },
     { path: 'config', component: ConfigForm, permission: PERMISSION.manageConfig },
+    { path: 'history', component: HistoryPage, permission: PERMISSION.viewHistory },
+    { path: 'history/:id', component: RunDetailPage, permission: PERMISSION.viewHistory },
   ],
   nav: [
     {
