@@ -111,3 +111,15 @@
   display: grid;
   gap: var(--space);
 }
+
+.plg-splunk-on-call .splunk-team-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: calc(var(--space) / 2);
+  margin-bottom: var(--space);
+}
+
+.plg-splunk-on-call .splunk-team-picker .ui-field {
+  min-width: 220px;
+}

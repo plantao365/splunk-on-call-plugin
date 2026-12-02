@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { registerWebSdk, type PermissionRequirement } from '@plantao365/web-sdk';
@@ -89,13 +89,61 @@ describe('MembersPage', () => {
     const user = userEvent.setup();
     renderPage('/ext/splunk-on-call/members', <MembersPage />);
     expect(await screen.findByText('Vinculado: ana')).toBeTruthy();
-    expect(screen.getByText('Não encontrado')).toBeTruthy();
-    expect(screen.getByText('Convite pendente')).toBeTruthy();
+    const table = within(screen.getByRole('table'));
+    expect(table.getByText('Não encontrado')).toBeTruthy();
+    expect(table.getByText('Convite pendente')).toBeTruthy();
     // Só quem falta no Splunk tem botão de convite.
     expect(screen.queryByRole('button', { name: 'Convidar Ana' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Convidar Bruno' }));
     await waitFor(() => expect(host.writes()).toHaveLength(1));
     expect(host.writes()[0]![1]).toBe(`${API}/splunk/members/m2/invite`);
+  });
+
+  it('filtra por busca e situação, mostra a contagem e limpa os filtros', async () => {
+    setupHost({
+      [`GET ${API}/config`]: { available: true, config: CONFIG },
+      [`GET ${API}/splunk/members`]: { members },
+    });
+    const user = userEvent.setup();
+    renderPage('/ext/splunk-on-call/members', <MembersPage />);
+    expect(await screen.findByText('3 de 3 registros')).toBeTruthy();
+    await user.type(screen.getByRole('searchbox'), 'bruno');
+    expect(screen.getByText('1 de 3 registros')).toBeTruthy();
+    expect(screen.queryByText('Ana')).toBeNull();
+    await user.type(screen.getByRole('searchbox'), 'zzz');
+    expect(screen.getByText('Nenhum registro encontrado para os filtros aplicados.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+    expect(screen.getByText('3 de 3 registros')).toBeTruthy();
+    await user.selectOptions(screen.getByLabelText('Situação no Splunk'), 'pending');
+    expect(screen.getByText('1 de 3 registros')).toBeTruthy();
+    expect(screen.getByText('Carla')).toBeTruthy();
+  });
+
+  it('convidar todos fica no cabeçalho e só aparece com mais de um pendente', async () => {
+    setupHost({
+      [`GET ${API}/config`]: { available: true, config: CONFIG },
+      [`GET ${API}/splunk/members`]: { members },
+    });
+    const { unmount } = render(
+      <MemoryRouter>
+        <MembersPage />
+      </MemoryRouter>,
+    );
+    await screen.findByText('Bruno');
+    expect(screen.queryByRole('button', { name: 'Convidar todos os pendentes' })).toBeNull();
+    unmount();
+    setupHost({
+      [`GET ${API}/config`]: { available: true, config: CONFIG },
+      [`GET ${API}/splunk/members`]: {
+        members: [...members, { userId: 'm4', name: 'Davi', email: 'davi@x.com', status: 'missing', username: null }],
+      },
+    });
+    render(
+      <MemoryRouter>
+        <MembersPage />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('button', { name: 'Convidar todos os pendentes' })).toBeTruthy();
   });
 
   it('sem time do Splunk escolhido pede a escolha e não consulta os membros', async () => {

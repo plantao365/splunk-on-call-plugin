@@ -71,7 +71,7 @@ export function SplunkTeamPicker({ current, onSaved }: Props) {
     );
   }
   return (
-    <div className="ui-fields">
+    <div className="splunk-team-picker">
       <label className="ui-field">
         Time do Splunk
         <select value={slug} onChange={(e) => setSlug(e.target.value)}>
@@ -82,7 +82,7 @@ export function SplunkTeamPicker({ current, onSaved }: Props) {
           ))}
         </select>
       </label>
-      <button type="button" className="btn" disabled={busy || !slug} onClick={() => void save()}>
+      <button type="button" className="btn sm" disabled={busy || !slug} onClick={() => void save()}>
         Usar este time
       </button>
     </div>

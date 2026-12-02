@@ -1,7 +1,17 @@
-import { useCallback, useEffect, useState } from 'react';
-import { api, EmptyState, PluginPage } from '@plantao365/web-sdk';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  api,
+  EmptyState,
+  FilterBar,
+  normalizeSearch,
+  Pagination,
+  PluginPage,
+  usePagination,
+} from '@plantao365/web-sdk';
 import { SplunkTeamPicker } from './SplunkTeamPicker';
-import { apiPath, LINK_LABEL, SPLUNK_PATH, type MemberLink, type SplunkConfig } from './types';
+import { apiPath, LINK_LABEL, SPLUNK_PATH, type LinkStatus, type MemberLink, type SplunkConfig } from './types';
+
+const STATUSES = Object.keys(LINK_LABEL) as LinkStatus[];
 
 /** Vínculo dos membros da equipe com os usuários do Splunk (pelo e-mail), com convite. */
 export function MembersPage() {
@@ -9,6 +19,8 @@ export function MembersPage() {
   const [members, setMembers] = useState<MemberLink[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [status, setStatus] = useState<LinkStatus | ''>('');
 
   const loadMembers = useCallback(async (signal?: AbortSignal) => {
     setError(null);
@@ -59,11 +71,27 @@ export function MembersPage() {
 
   const pending = (members ?? []).filter((m) => m.status === 'missing' || m.status === 'not_in_team');
 
+  const visible = useMemo(() => {
+    const term = normalizeSearch(search);
+    return (members ?? []).filter(
+      (m) => (status === '' || m.status === status) && (!term || normalizeSearch(`${m.name} ${m.email}`).includes(term)),
+    );
+  }, [members, status, search]);
+  const pager = usePagination(visible, `${status}|${search}`);
+
+  const cta =
+    pending.length > 1 ? (
+      <button type="button" className="btn primary" disabled={busy !== null} onClick={() => void inviteAll()}>
+        Convidar todos os pendentes
+      </button>
+    ) : undefined;
+
   return (
     <PluginPage
       title="Membros no Splunk"
       description="Cada membro é vinculado pelo e-mail. Quem não está no time do Splunk pode ser convidado daqui."
       crumbs={[{ label: 'Splunk On-Call', to: SPLUNK_PATH }, { label: 'Membros' }]}
+      action={cta}
     >
       {error && (
         <p className="alert" role="alert">
@@ -87,58 +115,87 @@ export function MembersPage() {
       {members !== null && members.length === 0 && <EmptyState>Nenhum membro ativo na equipe.</EmptyState>}
       {members !== null && members.length > 0 && (
         <>
-          <div className="ui-table-wrap">
-            <table className="ui-table" aria-label="Membros e vínculo com o Splunk">
-              <thead>
-                <tr>
-                  <th>Membro</th>
-                  <th>E-mail</th>
-                  <th>No Splunk</th>
-                  <th scope="col">
-                    <span className="sr-only">Ações</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {members.map((m) => (
-                  <tr key={m.userId}>
-                    <td>{m.name}</td>
-                    <td>{m.email}</td>
-                    <td>
-                      <span className={`splunk-badge splunk-badge--link-${m.status}`}>
-                        {LINK_LABEL[m.status]}
-                        {m.username && m.status === 'linked' ? `: ${m.username}` : ''}
-                      </span>
-                    </td>
-                    <td className="ui-col-actions">
-                      {(m.status === 'missing' || m.status === 'not_in_team') && (
-                        <button
-                          type="button"
-                          className="btn sm"
-                          disabled={busy !== null}
-                          aria-label={`${m.status === 'missing' ? 'Convidar' : 'Adicionar ao time'} ${m.name}`}
-                          onClick={() => void invite(m)}
-                        >
-                          {m.status === 'missing' ? 'Convidar' : 'Adicionar ao time'}
-                        </button>
-                      )}
-                    </td>
+          <FilterBar
+            search={search}
+            onSearch={setSearch}
+            placeholder="Buscar por nome ou e-mail"
+            onClear={() => {
+              setSearch('');
+              setStatus('');
+            }}
+            clearable={Boolean(search || status)}
+          >
+            <select
+              aria-label="Situação no Splunk"
+              value={status}
+              onChange={(e) => setStatus(e.target.value as LinkStatus | '')}
+            >
+              <option value="">Todas as situações</option>
+              {STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {LINK_LABEL[s]}
+                </option>
+              ))}
+            </select>
+          </FilterBar>
+          {visible.length === 0 ? (
+            <p className="muted">Nenhum registro encontrado para os filtros aplicados.</p>
+          ) : (
+            <div className="ui-table-wrap">
+              <table className="ui-table" aria-label="Membros e vínculo com o Splunk">
+                <thead>
+                  <tr>
+                    <th>Membro</th>
+                    <th>E-mail</th>
+                    <th>No Splunk</th>
+                    <th scope="col">
+                      <span className="sr-only">Ações</span>
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {pager.slice.map((m) => (
+                    <tr key={m.userId}>
+                      <td>{m.name}</td>
+                      <td>{m.email}</td>
+                      <td>
+                        <span className={`splunk-badge splunk-badge--link-${m.status}`}>
+                          {LINK_LABEL[m.status]}
+                          {m.username && m.status === 'linked' ? `: ${m.username}` : ''}
+                        </span>
+                      </td>
+                      <td className="ui-col-actions">
+                        {(m.status === 'missing' || m.status === 'not_in_team') && (
+                          <button
+                            type="button"
+                            className="btn sm"
+                            disabled={busy !== null}
+                            aria-label={`${m.status === 'missing' ? 'Convidar' : 'Adicionar ao time'} ${m.name}`}
+                            onClick={() => void invite(m)}
+                          >
+                            {m.status === 'missing' ? 'Convidar' : 'Adicionar ao time'}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <Pagination
+            total={members.length}
+            filtered={visible.length}
+            page={pager.page}
+            pages={pager.pages}
+            pageSize={pager.pageSize}
+            onPage={pager.setPage}
+            onPageSize={pager.setPageSize}
+          />
           <p className="muted">
             O convite cria o usuário no Splunk (que envia o e-mail) e o adiciona ao time. Quem ainda não aceitou
             aparece como convite pendente.
           </p>
-          {pending.length > 1 && (
-            <div className="ui-actions">
-              <button type="button" className="btn" disabled={busy !== null} onClick={() => void inviteAll()}>
-                Convidar todos os pendentes
-              </button>
-            </div>
-          )}
         </>
       )}
     </PluginPage>
