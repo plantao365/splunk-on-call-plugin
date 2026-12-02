@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
-import { api, EmptyState, PluginPage } from '@plantao365/web-sdk';
-import { apiPath, type SplunkStatus } from './types';
+import { Link } from 'react-router';
+import { api, EmptyState, PluginPage, usePermissions } from '@plantao365/web-sdk';
+import { apiPath, CONFIG_PATH, PERMISSION, type SplunkStatus } from './types';
 
-/** Status da integração. Esqueleto: cartão de conexão, ciclo, histórico e configuração vêm depois. */
+/** Status da integração da equipe ativa. Ciclos e histórico entram nas próximas etapas. */
 export function StatusPage() {
+  const canConfigure = usePermissions().can(PERMISSION.manageConfig);
   const [status, setStatus] = useState<SplunkStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -19,14 +21,39 @@ export function StatusPage() {
     return () => controller.abort();
   }, []);
 
+  const configure = canConfigure ? (
+    <Link to={CONFIG_PATH} className="btn primary">
+      Configurar
+    </Link>
+  ) : undefined;
+
   return (
-    <PluginPage title="Splunk On-Call" description="Quem recebe a chamada conforme a escala de plantão.">
-      {error && <p role="alert">{error}</p>}
+    <PluginPage
+      title="Splunk On-Call"
+      description="Quem recebe a chamada conforme a escala de plantão."
+      action={configure}
+    >
+      {error && (
+        <p className="alert" role="alert">
+          {error}
+        </p>
+      )}
       {status && !status.available && (
-        <p role="alert">Integração indisponível: a chave de criptografia não está configurada no servidor.</p>
+        <p className="alert" role="alert">
+          Integração indisponível: a chave de criptografia não está configurada no servidor.
+        </p>
       )}
       {status?.available && !status.configured && (
-        <EmptyState>Integração não configurada. Configure as credenciais do Splunk On-Call.</EmptyState>
+        <EmptyState action={configure}>
+          Integração não configurada. Informe o endereço e as credenciais do Splunk On-Call.
+        </EmptyState>
+      )}
+      {status?.available && status.configured && (
+        <p role="status">
+          {status.enabled
+            ? 'Integração ativa. A sincronização e o histórico chegam na próxima etapa.'
+            : 'Credenciais configuradas, mas a integração está desativada.'}
+        </p>
       )}
     </PluginPage>
   );

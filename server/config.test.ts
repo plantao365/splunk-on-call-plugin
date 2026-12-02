@@ -1,0 +1,206 @@
+import { randomBytes } from 'node:crypto';
+import type { PluginTx } from '@plantao365/plugin-sdk';
+import { describe, expect, it } from 'vitest';
+import { normalizeApiUrl, parseConfigInput, saveConfig, type ConfigInput } from './config.js';
+import { createSecretCipher, parseKeyring } from './crypto.js';
+
+const cipher = createSecretCipher(parseKeyring(`1:${randomBytes(32).toString('base64')}`));
+const MEMBER = '11111111-1111-4111-8111-111111111111';
+const OUTSIDER = '22222222-2222-4222-8222-222222222222';
+
+const valid = {
+  enabled: true,
+  cadence: 'weekly',
+  runHour: 6,
+  apiUrl: 'https://api.victorops.com',
+  escalationPolicy: 'noc',
+  fallbackUserIds: [MEMBER],
+  fallbackDelayMinutes: 5,
+  apiId: 'id-12345678',
+  apiKey: 'key-abcdefgh',
+  routingKey: 'route-zzzz9999',
+};
+
+describe('normalizeApiUrl', () => {
+  it('aceita https com domínio público e normaliza para a origem', () => {
+    expect(normalizeApiUrl('https://api.victorops.com/').value).toBe('https://api.victorops.com');
+  });
+
+  it.each([
+    'http://api.victorops.com',
+    'https://user:pw@api.victorops.com',
+    'https://api.victorops.com/v1/api',
+    'https://localhost',
+    'https://127.0.0.1',
+    'https://[::1]',
+    'https://10.0.0.5',
+    'https://intranet',
+    'https://db.internal',
+    'https://printer.local',
+    'não é url',
+  ])('rejeita %s', (url) => {
+    expect(normalizeApiUrl(url).error).toBeTruthy();
+  });
+});
+
+describe('parseConfigInput', () => {
+  it('aceita um corpo válido e separa as credenciais', () => {
+    const { value, errors } = parseConfigInput(valid);
+    expect(errors).toEqual([]);
+    expect(value?.secrets).toEqual({
+      apiId: 'id-12345678',
+      apiKey: 'key-abcdefgh',
+      routingKey: 'route-zzzz9999',
+    });
+    expect(value?.fallbackUserIds).toEqual([MEMBER]);
+  });
+
+  it('credencial ausente ou vazia significa manter a guardada', () => {
+    const { value } = parseConfigInput({ ...valid, apiId: '', apiKey: undefined, routingKey: null });
+    expect(value?.secrets).toEqual({});
+  });
+
+  it.each([
+    ['cadência', { cadence: 'hourly' }],
+    ['horário', { runHour: 24 }],
+    ['endereço', { apiUrl: 'http://x.com' }],
+    ['fallback não uuid', { fallbackUserIds: ['abc'] }],
+    ['fallback demais', { fallbackUserIds: Array(21).fill(MEMBER) }],
+    ['atraso', { fallbackDelayMinutes: -1 }],
+    ['credencial longa', { apiKey: 'x'.repeat(513) }],
+    ['credencial não texto', { apiKey: 123 }],
+  ])('rejeita %s inválido', (_, patch) => {
+    expect(parseConfigInput({ ...valid, ...patch }).value).toBeUndefined();
+  });
+
+  it('rejeita corpo que não é objeto', () => {
+    expect(parseConfigInput(null).value).toBeUndefined();
+    expect(parseConfigInput([]).value).toBeUndefined();
+  });
+});
+
+type Call = { sql: string; params: unknown[] };
+
+/** tx falso: responde por trecho do SQL e guarda o que foi enviado ao banco. */
+function fakeTx(opts: { existing?: Record<string, unknown>; members?: string[] }) {
+  const calls: Call[] = [];
+  const tx = ((strings: TemplateStringsArray, ...params: unknown[]) => {
+    const sql = strings.join('?');
+    calls.push({ sql, params });
+    if (sql.includes('for update')) return Promise.resolve(opts.existing ? [opts.existing] : []);
+    if (sql.includes('from team_members')) {
+      return Promise.resolve((opts.members ?? []).map((id) => ({ id })));
+    }
+    return Promise.resolve([
+      {
+        team_id: 't1',
+        enabled: params[1],
+        cadence: params[2],
+        run_hour: params[3],
+        api_url: params[4],
+        api_id_enc: params[5],
+        api_key_enc: params[6],
+        routing_key_enc: params[7],
+        api_id_hint: params[8],
+        api_key_hint: params[9],
+        routing_key_hint: params[10],
+        escalation_policy: params[11],
+        fallback_user_ids: params[12],
+        fallback_delay_minutes: params[13],
+        updated_at: new Date('2026-12-02T10:00:00Z'),
+      },
+    ]);
+  }) as unknown as PluginTx;
+  return { tx, calls, insert: () => calls.find((c) => c.sql.includes('insert into'))! };
+}
+
+const input = (patch: Partial<ConfigInput> = {}): ConfigInput => ({
+  ...parseConfigInput(valid).value!,
+  ...patch,
+});
+
+describe('saveConfig', () => {
+  it('cifra as credenciais, não leva texto claro ao banco e devolve só dicas', async () => {
+    const { tx, insert } = fakeTx({ members: [MEMBER] });
+    const result = await saveConfig(tx, cipher, 't1', input(), 'u1');
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    const sent = JSON.stringify(insert().params);
+    for (const plain of ['id-12345678', 'key-abcdefgh', 'route-zzzz9999']) {
+      expect(sent).not.toContain(plain);
+    }
+    const [apiIdEnc, apiKeyEnc, routingEnc] = insert().params.slice(5, 8) as string[];
+    expect(cipher.decrypt(apiKeyEnc!, { teamId: 't1', field: 'api_key' })).toBe('key-abcdefgh');
+    expect(cipher.decrypt(apiIdEnc!, { teamId: 't1', field: 'api_id' })).toBe('id-12345678');
+    expect(cipher.decrypt(routingEnc!, { teamId: 't1', field: 'routing_key' })).toBe('route-zzzz9999');
+
+    expect(result.secretsChanged).toEqual(['apiId', 'apiKey', 'routingKey']);
+    expect(result.config.secrets.apiKey).toEqual({ set: true, hint: '••••efgh' });
+    // O DTO devolvido nunca carrega o valor nem o blob cifrado.
+    const dto = JSON.stringify(result.config);
+    expect(dto).not.toContain('key-abcdefgh');
+    expect(dto).not.toContain(apiKeyEnc!);
+  });
+
+  it('mantém as credenciais guardadas quando não são enviadas', async () => {
+    const stored = cipher.encrypt('guardada', { teamId: 't1', field: 'api_key' });
+    const existing = {
+      api_id_enc: 'enc-id',
+      api_key_enc: stored,
+      routing_key_enc: 'enc-route',
+      api_id_hint: '••••1111',
+      api_key_hint: '••••rada',
+      routing_key_hint: '••••2222',
+      updated_at: new Date(),
+    };
+    const { tx, insert } = fakeTx({ existing, members: [MEMBER] });
+    const result = await saveConfig(tx, cipher, 't1', input({ secrets: {} }), 'u1');
+    expect(result.ok && result.secretsChanged).toEqual([]);
+    expect(insert().params.slice(5, 11)).toEqual([
+      'enc-id',
+      stored,
+      'enc-route',
+      '••••1111',
+      '••••rada',
+      '••••2222',
+    ]);
+  });
+
+  it('só permite ativar com endereço e as três credenciais', async () => {
+    const { tx, calls } = fakeTx({ members: [MEMBER] });
+    const result = await saveConfig(tx, cipher, 't1', input({ secrets: { apiKey: 'k' } }), 'u1');
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.errors).toEqual([
+      'Informe a API ID para ativar.',
+      'Informe a Routing key para ativar.',
+    ]);
+    expect(calls.some((c) => c.sql.includes('insert into'))).toBe(false);
+  });
+
+  it('permite salvar desativado e sem credenciais', async () => {
+    const { tx } = fakeTx({});
+    const result = await saveConfig(
+      tx,
+      cipher,
+      't1',
+      input({ enabled: false, secrets: {}, fallbackUserIds: [] }),
+      'u1',
+    );
+    expect(result.ok).toBe(true);
+  });
+
+  it('recusa fallback fora da equipe', async () => {
+    const { tx, calls } = fakeTx({ members: [MEMBER] });
+    const result = await saveConfig(
+      tx,
+      cipher,
+      't1',
+      input({ fallbackUserIds: [MEMBER, OUTSIDER] }),
+      'u1',
+    );
+    expect(result).toEqual({ ok: false, errors: ['O fallback só aceita membros da equipe.'] });
+    expect(calls.some((c) => c.sql.includes('insert into'))).toBe(false);
+  });
+});

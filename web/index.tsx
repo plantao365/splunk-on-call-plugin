@@ -1,10 +1,14 @@
 import { definePluginWeb } from '@plantao365/web-sdk';
+import { ConfigForm } from './ConfigForm';
 import { StatusPage } from './StatusPage';
 import { PERMISSION } from './types';
 import './styles.css';
 
 export default definePluginWeb({
-  routes: [{ path: '', component: StatusPage, permission: PERMISSION.viewHistory }],
+  routes: [
+    { path: '', component: StatusPage, permission: PERMISSION.viewHistory },
+    { path: 'config', component: ConfigForm, permission: PERMISSION.manageConfig },
+  ],
   nav: [
     {
       label: 'Splunk',
