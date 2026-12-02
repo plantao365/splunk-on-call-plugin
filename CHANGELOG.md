@@ -1,3 +1,8 @@
+# [v1.4.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.3.1...v1.4.0) (2026-12-02)
+
+## ✨ New Features
+- [`fe80804`](https://github.com/plantao365/splunk-on-call-plugin/commit/fe80804)  feat(sync): troca da chamada antes ou depois do início do plantão
+
 # [v1.3.1](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.3.0...v1.3.1) (2026-12-02)
 
 ## 🐛 Bug Fixes
