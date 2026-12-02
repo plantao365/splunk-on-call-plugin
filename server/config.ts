@@ -1,6 +1,13 @@
 import type { PluginTx } from '@plantao365/plugin-sdk';
 import { maskSecret, type SecretCipher } from './crypto.js';
 import { MAX_OFFSET_MINUTES } from './refresh.js';
+import {
+  DEFAULT_ROTATION,
+  readReminders,
+  readRotationSettings,
+  type ReminderRule,
+  type RotationSettings,
+} from './settings.js';
 
 /*
  * Configuração da integração por equipe. As queries usam nomes sem schema: rodam em
@@ -57,6 +64,12 @@ export interface ConfigDto {
   baseUsername: string;
   fallbackUserIds: string[];
   fallbackDelayMinutes: number;
+  /** Time do Splunk onde moram a policy, a rotation e os membros. */
+  splunkTeamSlug: string;
+  /** Rotation criada pelo plugin (slug `rtg-...`); vazia = ainda não criada. */
+  rotationSlug: string;
+  rotation: RotationSettings;
+  reminders: ReminderRule[];
   secrets: Record<SecretField, SecretState>;
   updatedAt: string | null;
 }
@@ -76,6 +89,10 @@ interface Row {
   base_username: string;
   fallback_user_ids: string[];
   fallback_delay_minutes: number;
+  splunk_team_slug?: string;
+  rotation_slug?: string;
+  rotation_settings?: unknown;
+  reminders?: unknown;
   updated_at: Date;
 }
 
@@ -87,6 +104,10 @@ export const DEFAULT_CONFIG: ConfigDto = {
   baseUsername: '',
   fallbackUserIds: [],
   fallbackDelayMinutes: 5,
+  splunkTeamSlug: '',
+  rotationSlug: '',
+  rotation: DEFAULT_ROTATION,
+  reminders: [],
   secrets: {
     apiId: { set: false, hint: null },
     apiKey: { set: false, hint: null },
@@ -208,6 +229,10 @@ const toDto = (r: Row): ConfigDto => ({
   baseUsername: r.base_username,
   fallbackUserIds: r.fallback_user_ids,
   fallbackDelayMinutes: r.fallback_delay_minutes,
+  splunkTeamSlug: r.splunk_team_slug ?? '',
+  rotationSlug: r.rotation_slug ?? '',
+  rotation: readRotationSettings(r.rotation_settings),
+  reminders: readReminders(r.reminders),
   secrets: {
     apiId: { set: r.api_id_enc !== null, hint: r.api_id_hint },
     apiKey: { set: r.api_key_enc !== null, hint: r.api_key_hint },

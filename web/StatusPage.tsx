@@ -5,6 +5,9 @@ import {
   apiPath,
   handoffText,
   CONFIG_PATH,
+  MEMBERS_PATH,
+  REMINDERS_PATH,
+  ROTATION_PATH,
   formatDateTime,
   HISTORY_PATH,
   PERMISSION,
@@ -71,9 +74,20 @@ export function StatusPage() {
   };
 
   const configure = canConfigure ? (
-    <Link to={CONFIG_PATH} className="btn primary">
-      Configurar
-    </Link>
+    <>
+      <Link to={MEMBERS_PATH} className="btn">
+        Membros
+      </Link>
+      <Link to={ROTATION_PATH} className="btn">
+        Rotação
+      </Link>
+      <Link to={REMINDERS_PATH} className="btn">
+        Avisos
+      </Link>
+      <Link to={CONFIG_PATH} className="btn primary">
+        Configurar
+      </Link>
+    </>
   ) : undefined;
 
   const last = status?.lastRun ?? null;
@@ -89,9 +103,9 @@ export function StatusPage() {
         </button>
         {configure}
       </div>
-    ) : (
-      configure
-    );
+    ) : configure ? (
+      <div className="splunk-actions">{configure}</div>
+    ) : undefined;
 
   return (
     <PluginPage

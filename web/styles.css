@@ -30,3 +30,16 @@
 .plg-splunk-on-call .splunk-link-row {
   margin: var(--space) 0 0;
 }
+
+.plg-splunk-on-call .splunk-badge--link-linked {
+  color: var(--success);
+}
+
+.plg-splunk-on-call .splunk-badge--link-pending,
+.plg-splunk-on-call .splunk-badge--link-not_in_team {
+  color: var(--warning);
+}
+
+.plg-splunk-on-call .splunk-badge--link-missing {
+  color: var(--danger);
+}

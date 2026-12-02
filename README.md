@@ -29,6 +29,27 @@ Limites do Splunk: 2 chamadas por segundo (o plugin espera 550 ms entre chamadas
 
 **Histórico:** cada execução (agendada, manual) fica registrada com resultado, período e o que foi feito em cada turno, em **Splunk > Histórico**.
 
+## Fluxo completo de configuração
+
+Pela tela **Splunk**, em ordem (nada precisa ser cadastrado à mão no Splunk On-Call):
+
+1. **Configurar:** endereço da API, API ID, API key e routing key; **Carregar times do Splunk** e escolha o time (ele é guardado e usado nos passos seguintes).
+2. **Membros:** mostra cada membro da equipe como *Vinculado*, *Fora do time*, *Convite pendente* ou *Não encontrado* (sempre pelo e-mail). **Convidar** cria o usuário no Splunk (`POST /api-public/v1/user`, o Splunk envia o convite; o username vem do e-mail) e o adiciona ao time (`POST /api-public/v1/team/{team}/members`); quem já tem conta só é adicionado ao time.
+3. **Escalonamento** (em Configurar): *Escalar para o fallback após (minutos)* é o tempo que a chamada toca para o plantonista antes de ir para o fallback (passo 2 da policy).
+4. **Rotação:** define as janelas de **dias de semana** e **fins de semana** (HH:MM, fuso de São Paulo; fim menor que o início atravessa a meia-noite) e cria a rotation `Plantão365 - <equipe>` no Splunk (`POST /api-public/v1/teams/{team}/rotations`) com o usuário base como único membro. Reaplique a política em Configurar: o passo 1 passa a acionar a rotation. **Ligar routing key à política** faz `POST /api-public/v1/org/routing-keys`. **Feriados** não cabem na máscara da rotation (só dia da semana e horário): quem cobre o feriado é o override gerado do plantão publicado, que já segue a escala do Plantão365.
+5. **Overrides:** inalterado (seção acima); idempotente via `managed_overrides`.
+
+A rotation só define a janela de cobertura; quem atende em cada plantão continua sendo decidido pelos overrides sobre o usuário base.
+
+## Avisos por e-mail do plantão
+
+Em **Splunk > Avisos**, regras (até 10) por equipe: *antes de o plantão começar* (de 1 minuto a 7 dias), *quando começa* e *quando termina*, cada uma para o **plantonista** e/ou o **fallback** (o mesmo definido em Configurar). A tela oferece uma sugestão (24 h e 1 h antes e no início). Sem regras, nada é enviado.
+
+- Rodam no job de 1 minuto e dependem só da escala publicada, não do Splunk nem de credenciais.
+- Cada aviso sai uma vez por turno, regra e pessoa (`reminder_log`, mais `dedupeKey` na outbox do kernel). Editar o turno ou o job rodar de novo não repete e-mail já enviado.
+- Só envia o que venceu nas últimas 2 horas: ativar uma regra não dispara e-mail de plantão antigo; "antes" não sai depois de o turno começar.
+- **Avisos enviados** lista os 100 mais recentes na própria tela.
+
 ## Credenciais e criptografia
 
 A configuração fica em **Splunk > Configurar** (permissão `splunk-on-call.config:manage`, por equipe). API ID, API key e routing key são configuradas na tela do plugin e guardadas cifradas (AES-256-GCM, envelope DEK/KEK, AAD por equipe e campo). A API nunca devolve o valor; a tela mostra só os últimos 4 caracteres.

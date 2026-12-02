@@ -1,6 +1,9 @@
 import { definePluginWeb, type PluginNavItem } from '@plantao365/web-sdk';
 import { ConfigForm } from './ConfigForm';
 import { HistoryPage } from './HistoryPage';
+import { MembersPage } from './MembersPage';
+import { RemindersPage } from './RemindersPage';
+import { RotationPage } from './RotationPage';
 import { RunDetailPage } from './RunDetailPage';
 import { StatusPage } from './StatusPage';
 import { PERMISSION } from './types';
@@ -10,6 +13,9 @@ export default definePluginWeb({
   routes: [
     { path: '', component: StatusPage, permission: PERMISSION.viewHistory },
     { path: 'config', component: ConfigForm, permission: PERMISSION.manageConfig },
+    { path: 'members', component: MembersPage, permission: PERMISSION.manageConfig },
+    { path: 'rotation', component: RotationPage, permission: PERMISSION.manageConfig },
+    { path: 'reminders', component: RemindersPage, permission: PERMISSION.manageConfig },
     { path: 'history', component: HistoryPage, permission: PERMISSION.viewHistory },
     { path: 'history/:id', component: RunDetailPage, permission: PERMISSION.viewHistory },
   ],

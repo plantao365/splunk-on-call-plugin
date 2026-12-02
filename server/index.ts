@@ -7,6 +7,17 @@ import { registerSyncEvents } from './events.js';
 import { JOB_INTERVAL_MS, runDueTeams } from './job.js';
 import { createVictorOpsProvider } from './provider/victorops.js';
 import { applyPolicy } from './policy.js';
+import { inviteMember, listMemberLinks } from './members.js';
+import { listReminderLog, runReminders, type ReminderDeps } from './reminders.js';
+import { applyRotation, linkRoutingKey } from './rotation.js';
+import {
+  isSlug,
+  parseRemindersInput,
+  parseRotationInput,
+  saveReminders,
+  saveRotationSettings,
+  saveSplunkTeam,
+} from './settings.js';
 import { ProviderError } from './provider/types.js';
 import { getRun, isRunId, lastRun, lastSuccessAt, listRuns } from './runs.js';
 import { syncTeam, type SyncDeps } from './sync.js';
@@ -199,6 +210,110 @@ export default definePlugin({
       });
     });
 
+    const audit = (c: Context<PluginEnv>, teamId: string, action: string, after: Record<string, unknown>) =>
+      ctx.withSchema((tx) =>
+        ctx.audit(tx, {
+          actorId: c.get('user')!.id,
+          action,
+          entityType: 'splunk_team_config',
+          entityId: teamId,
+          after,
+        }),
+      );
+
+    router.put('/splunk-team', auth.requirePermission(PERMISSION.manageConfig), async (c) => {
+      const teamId = teamOf(c);
+      if (!teamId) return noTeam(c);
+      const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+      if (!isSlug(body?.teamSlug)) {
+        return c.json({ error: 'validation_error', message: 'Escolha um time do Splunk.' }, 422);
+      }
+      const slug = body!.teamSlug as string;
+      await ctx.withSchema((tx) => saveSplunkTeam(tx, teamId, slug, c.get('user')!.id));
+      await audit(c, teamId, 'splunk-team.update', { slug });
+      return c.json({ teamSlug: slug, message: 'Time do Splunk salvo.' });
+    });
+
+    router.get('/splunk/members', auth.requirePermission(PERMISSION.manageConfig), async (c) => {
+      const teamId = teamOf(c);
+      if (!teamId) return noTeam(c);
+      if (!cipher) return unavailable(c);
+      const result = await listMemberLinks(syncDeps(cipher), teamId);
+      return result.ok
+        ? c.json({ members: result.members })
+        : c.json({ error: result.error, message: result.message }, result.status);
+    });
+
+    router.post('/splunk/members/:userId/invite', auth.requirePermission(PERMISSION.manageConfig), async (c) => {
+      const teamId = teamOf(c);
+      const userId = c.req.param('userId');
+      if (!teamId) return noTeam(c);
+      if (!cipher) return unavailable(c);
+      if (!isRunId(userId)) return c.json({ error: 'not_found', message: 'Membro não encontrado.' }, 404);
+      const result = await inviteMember(syncDeps(cipher), teamId, userId);
+      if (!result.ok) return c.json({ error: result.error, message: result.message }, result.status);
+      await audit(c, teamId, 'member.invite', {
+        userId,
+        username: result.username,
+        invited: result.invited,
+        addedToTeam: result.addedToTeam,
+      });
+      return c.json({
+        username: result.username,
+        message: result.invited ? 'Convite enviado e membro adicionado ao time.' : 'Membro adicionado ao time do Splunk.',
+      });
+    });
+
+    router.put('/rotation/settings', auth.requirePermission(PERMISSION.manageConfig), async (c) => {
+      const teamId = teamOf(c);
+      if (!teamId) return noTeam(c);
+      const { value, errors } = parseRotationInput(await c.req.json().catch(() => null));
+      if (!value) return c.json({ error: 'validation_error', message: errors.join(' '), details: errors }, 422);
+      await ctx.withSchema((tx) => saveRotationSettings(tx, teamId, value, c.get('user')!.id));
+      await audit(c, teamId, 'rotation.settings', { ...value });
+      return c.json({ rotation: value, message: 'Horários da rotação salvos.' });
+    });
+
+    router.post('/rotation', auth.requirePermission(PERMISSION.manageConfig), async (c) => {
+      const teamId = teamOf(c);
+      if (!teamId) return noTeam(c);
+      if (!cipher) return unavailable(c);
+      const result = await applyRotation(syncDeps(cipher), teamId);
+      if (!result.ok) return c.json({ error: result.error, message: result.message }, result.status);
+      await audit(c, teamId, 'rotation.create', { slug: result.slug, created: result.created });
+      return c.json({
+        slug: result.slug,
+        created: result.created,
+        message: result.created ? 'Rotação criada no Splunk.' : 'A rotação já existe no Splunk.',
+      });
+    });
+
+    router.post('/routing-key', auth.requirePermission(PERMISSION.manageConfig), async (c) => {
+      const teamId = teamOf(c);
+      if (!teamId) return noTeam(c);
+      if (!cipher) return unavailable(c);
+      const result = await linkRoutingKey(syncDeps(cipher), teamId);
+      if (!result.ok) return c.json({ error: result.error, message: result.message }, result.status);
+      await audit(c, teamId, 'routing-key.link', {});
+      return c.json({ message: 'Routing key ligada à política.' });
+    });
+
+    router.put('/reminders', auth.requirePermission(PERMISSION.manageConfig), async (c) => {
+      const teamId = teamOf(c);
+      if (!teamId) return noTeam(c);
+      const { value, errors } = parseRemindersInput(await c.req.json().catch(() => null));
+      if (!value) return c.json({ error: 'validation_error', message: errors.join(' '), details: errors }, 422);
+      await ctx.withSchema((tx) => saveReminders(tx, teamId, value, c.get('user')!.id));
+      await audit(c, teamId, 'reminders.update', { rules: value.length });
+      return c.json({ rules: value, message: 'Avisos salvos.' });
+    });
+
+    router.get('/reminders/log', auth.requirePermission(PERMISSION.viewHistory), async (c) => {
+      const teamId = teamOf(c);
+      if (!teamId) return noTeam(c);
+      return c.json({ entries: await ctx.withSchema((tx) => listReminderLog(tx, teamId)) });
+    });
+
     router.post('/sync', auth.requirePermission(PERMISSION.runSync), async (c) => {
       const teamId = teamOf(c);
       if (!teamId) return noTeam(c);
@@ -271,6 +386,19 @@ export default definePlugin({
         );
       }
       return c.json({ config: result.config, message: 'Configuração salva.' });
+    });
+
+    // Avisos por e-mail só dependem da escala publicada, não das credenciais do Splunk.
+    const reminderDeps: ReminderDeps = {
+      withSchema: ctx.withSchema,
+      enqueueEmail: ctx.enqueueEmail,
+      logger: ctx.logger,
+      now: () => new Date(),
+    };
+    ctx.jobs.register({
+      name: 'reminders',
+      intervalMs: JOB_INTERVAL_MS,
+      run: async () => void (await runReminders(reminderDeps)),
     });
 
     // Sem a chave de criptografia não há credenciais para usar: job e eventos nem são registrados.

@@ -243,7 +243,7 @@ export function ConfigForm() {
       </FormSection>
       <FormSection
         title="Política no Splunk"
-        description="O plugin cria e mantém a política dedicada: usuário base no primeiro passo e o fallback no seguinte."
+        description="O plugin cria e mantém a política dedicada: a rotação (ou o usuário base) no primeiro passo e o fallback no seguinte, após o tempo de escalonamento."
       >
         {!canManagePolicy ? (
           <p className="muted">
@@ -344,10 +344,10 @@ export function ConfigForm() {
           </p>
         </div>
       </FormSection>
-      <FormSection title="Fallback" description="Quem também é avisado quando a troca falha ou o plantonista não atende.">
+      <FormSection title="Escalonamento" description="A chamada toca primeiro para o plantonista; se ele não atender no tempo abaixo, escala para o fallback. Quem também é avisado quando a troca falha.">
         <div className="ui-fields">
           <label className="ui-field">
-            Atraso do fallback (minutos)
+            Escalar para o fallback após (minutos)
             <input
               type="number"
               min={0}
@@ -360,11 +360,11 @@ export function ConfigForm() {
           </label>
         </div>
         <fieldset className="ui-choice-group">
-          <legend>Membros avisados</legend>
+          <legend>Membros do fallback</legend>
           {members.length === 0 ? (
             <p className="muted">Nenhum membro ativo na equipe.</p>
           ) : (
-            <ul className="ui-choice-list" aria-label="Membros avisados">
+            <ul className="ui-choice-list" aria-label="Membros do fallback">
               {members.map((m) => (
                 <li key={m.id}>
                   <label className="ui-choice">

@@ -1,3 +1,4 @@
+import { extraProviderFakes } from './provider/testing.js';
 import { randomBytes } from 'node:crypto';
 import type { PluginEmail, PluginSql } from '@plantao365/plugin-sdk';
 import { describe, expect, it, vi } from 'vitest';
@@ -154,6 +155,7 @@ function setup(world: World, providerOver: Partial<OnCallProvider> = {}) {
     getPolicy: vi.fn(async () => ({ slug: 'pol-abc', steps: [] })),
     createPolicy: vi.fn(async () => 'pol-new'),
     updatePolicySteps: vi.fn(async () => undefined),
+    ...extraProviderFakes(),
     ...providerOver,
   };
   const emails: PluginEmail[] = [];

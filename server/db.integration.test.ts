@@ -1,3 +1,4 @@
+import { extraProviderFakes } from './provider/testing.js';
 import { randomBytes } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import type { PluginEmail, PluginSql } from '@plantao365/plugin-sdk';
@@ -127,6 +128,7 @@ describe.skipIf(!url)('SQL no Postgres real', () => {
       getPolicy: vi.fn(async () => ({ slug: 'pol-abc', steps: [] })),
       createPolicy: vi.fn(async () => 'pol-novo'),
       updatePolicySteps: vi.fn(async () => undefined),
+      ...extraProviderFakes(),
       ...over,
     };
     return provider;

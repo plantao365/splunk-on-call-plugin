@@ -22,6 +22,13 @@ const EMPTY: SplunkConfig = {
   baseUsername: '',
   fallbackUserIds: [],
   fallbackDelayMinutes: 5,
+  splunkTeamSlug: '',
+  rotationSlug: '',
+  rotation: {
+    weekday: { enabled: true, start: '18:00', end: '08:00' },
+    weekend: { enabled: true, start: '00:00', end: '23:59' },
+  },
+  reminders: [],
   secrets: {
     apiId: { set: false, hint: null },
     apiKey: { set: false, hint: null },
@@ -180,8 +187,8 @@ describe('formulário de configuração', () => {
     expect(apiKey.type).toBe('password');
     expect(apiKey.placeholder).toContain('••••2222');
 
-    await user.clear(screen.getByLabelText(/Atraso do fallback/));
-    await user.type(screen.getByLabelText(/Atraso do fallback/), '10');
+    await user.clear(screen.getByLabelText(/Escalar para o fallback/));
+    await user.type(screen.getByLabelText(/Escalar para o fallback/), '10');
     await user.click(screen.getByRole('button', { name: 'Salvar' }));
     await waitFor(() => expect(host.writes()).toHaveLength(1));
     const body = host.writes()[0]![2] as Record<string, unknown>;

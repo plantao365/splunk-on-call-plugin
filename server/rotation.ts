@@ -1,0 +1,111 @@
+import { connect, failure, fromProviderError, type Failure, type IntegrationDeps } from './members.js';
+import { ProviderError, type RotationShiftInput, type WeekDay } from './provider/types.js';
+import { TIME_ZONE } from './refresh.js';
+import { saveRotationSlug, type CoverageWindow } from './settings.js';
+
+/*
+ * Rotation do plugin no Splunk. Ela só define a JANELA de cobertura (dias úteis e fins de semana,
+ * com horário), tendo o usuário base como único membro: quem recebe a chamada em cada plantão é
+ * decidido pelos overrides da sincronização, que trocam o usuário base. Feriados não cabem na
+ * máscara da rotation (ela só conhece dia da semana e horário); eles são cobertos pelos overrides,
+ * que seguem os plantões publicados.
+ */
+
+const WEEKDAYS: WeekDay[] = ['m', 't', 'w', 'th', 'f'];
+const WEEKEND: WeekDay[] = ['sa', 'su'];
+/** Duração de cada turno em dias; com um só membro a rotação se repete sem troca. */
+const SHIFT_DAYS = 7;
+
+const parseTime = (hhmm: string) => ({ hour: Number(hhmm.slice(0, 2)), minute: Number(hhmm.slice(3, 5)) });
+
+/** Meia-noite de hoje em São Paulo (UTC-3, sem horário de verão). */
+const startOfToday = (now: Date): number => {
+  const local = new Date(now.getTime() - 3 * 3600_000);
+  return Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()) + 3 * 3600_000;
+};
+
+export function buildShifts(
+  weekday: CoverageWindow,
+  weekend: CoverageWindow,
+  baseUsername: string,
+  now: Date,
+): RotationShiftInput[] {
+  const shift = (label: string, days: WeekDay[], w: CoverageWindow): RotationShiftInput => ({
+    label,
+    timezone: TIME_ZONE,
+    start: startOfToday(now),
+    duration: SHIFT_DAYS,
+    days,
+    startTime: parseTime(w.start),
+    endTime: parseTime(w.end),
+    usernames: [baseUsername],
+  });
+  const shifts: RotationShiftInput[] = [];
+  if (weekday.enabled) shifts.push(shift('Dias de semana', WEEKDAYS, weekday));
+  if (weekend.enabled) shifts.push(shift('Fins de semana', WEEKEND, weekend));
+  return shifts;
+}
+
+export type RotationResult = { ok: true; slug: string; created: boolean } | Failure;
+
+/** Cria a rotation no time do Splunk (uma vez) e guarda o slug. Idempotente pelo nome. */
+export async function applyRotation(
+  deps: IntegrationDeps,
+  teamId: string,
+  now: Date = new Date(),
+): Promise<RotationResult> {
+  const connected = await connect(deps, teamId, { needTeam: true });
+  if (!connected.ok) return connected;
+  const { provider, config } = connected.conn;
+  if (!config.baseUsername) {
+    return failure(422, 'config_incomplete', 'Salve o usuário base antes de criar a rotação.');
+  }
+  const teamName = await deps.withSchema(
+    async (tx) => (await tx<{ name: string }[]>`select name from teams where id = ${teamId}`)[0]?.name ?? 'equipe',
+  );
+  const label = `Plantão365 - ${teamName}`.slice(0, 100);
+  const shifts = buildShifts(config.rotation.weekday, config.rotation.weekend, config.baseUsername, now);
+  if (shifts.length === 0) return failure(422, 'validation_error', 'Ative ao menos um período de cobertura.');
+
+  try {
+    const existing = (await provider.listRotations(config.splunkTeamSlug)).find((r) => r.label === label);
+    if (existing) {
+      await deps.withSchema((tx) => saveRotationSlug(tx, teamId, existing.slug));
+      return { ok: true, slug: existing.slug, created: false };
+    }
+    const slug = await provider.createRotation({ teamSlug: config.splunkTeamSlug, label, shifts });
+    try {
+      await deps.withSchema((tx) => saveRotationSlug(tx, teamId, slug));
+    } catch {
+      deps.logger.error({ teamId, slug }, 'Rotação criada no Splunk, mas o slug não foi salvo');
+      return failure(502, 'slug_not_saved', `Rotação criada no Splunk (${slug}), mas não foi possível salvar o slug.`);
+    }
+    deps.logger.info({ teamId, slug }, 'Rotação do Splunk criada');
+    return { ok: true, slug, created: true };
+  } catch (err) {
+    if (err instanceof ProviderError) return fromProviderError(err);
+    throw err;
+  }
+}
+
+/** Liga a routing key salva à policy do plugin. */
+export async function linkRoutingKey(
+  deps: IntegrationDeps,
+  teamId: string,
+): Promise<{ ok: true } | Failure> {
+  const connected = await connect(deps, teamId, { needTeam: false });
+  if (!connected.ok) return connected;
+  const { provider, config, routingKey } = connected.conn;
+  if (!config.escalationPolicy) return failure(422, 'config_incomplete', 'Crie a política antes de ligar a routing key.');
+  try {
+    await provider.createRoutingKey(routingKey, config.escalationPolicy);
+    return { ok: true };
+  } catch (err) {
+    if (err instanceof ProviderError) {
+      return err.code === 'invalid'
+        ? failure(422, 'routing_key_rejected', 'O Splunk recusou a routing key (talvez já exista). Aponte-a para a política no Splunk.')
+        : fromProviderError(err);
+    }
+    throw err;
+  }
+}

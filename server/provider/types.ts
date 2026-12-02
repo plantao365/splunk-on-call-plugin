@@ -25,21 +25,65 @@ export interface OverrideWindow {
   end: string;
 }
 
-/** Passo de uma escalation policy: espera `timeoutMinutes` e avisa os usuários. */
+/** Passo de uma escalation policy: espera `timeoutMinutes` e avisa os usuários (ou a rotation). */
 export interface PolicyStep {
   timeoutMinutes: number;
   usernames: string[];
+  /** Quando presente, o passo aciona a rotation (slug `rtg-...`) no lugar dos usuários. */
+  rotationSlug?: string;
 }
 
 /** Policy como o Splunk devolve: entradas que não são usuário (rotação, webhook, e-mail...) são "custom". */
 export interface PolicyInfo {
   slug: string;
-  steps: { timeoutMinutes: number; entries: { type: string; username: string | null }[] }[];
+  steps: {
+    timeoutMinutes: number;
+    entries: { type: string; username: string | null; rotationSlug?: string | null }[];
+  }[];
 }
 
 export interface SplunkTeam {
   slug: string;
   name: string;
+}
+
+/** Usuário do Splunk achado pelo e-mail; `verified` false = convite ainda não aceito. */
+export interface SplunkUser {
+  username: string;
+  verified: boolean;
+}
+
+export interface SplunkTeamMember {
+  username: string;
+  verified: boolean;
+}
+
+export interface InviteUserInput {
+  firstName: string;
+  lastName: string;
+  username: string;
+  email: string;
+}
+
+export type WeekDay = 'su' | 'm' | 't' | 'w' | 'th' | 'f' | 'sa';
+
+/** Turno de rotation: dias da semana + faixa horária local do `timezone`. */
+export interface RotationShiftInput {
+  label: string;
+  timezone: string;
+  /** Epoch em ms do início do primeiro período. */
+  start: number;
+  /** Dias do turno (1 a 90). */
+  duration: number;
+  days: WeekDay[];
+  startTime: { hour: number; minute: number };
+  endTime: { hour: number; minute: number };
+  usernames: string[];
+}
+
+export interface RotationInfo {
+  slug: string;
+  label: string;
 }
 
 /** Contrato com o on-call externo; o Splunk On-Call é a única implementação por ora. */
@@ -54,6 +98,17 @@ export interface OnCallProvider {
   assignOverride(publicId: string, policySlug: string, username: string): Promise<void>;
   /** Remove o override; 404 conta como já removido. */
   deleteOverride(publicId: string): Promise<void>;
+  /** Usuário pelo e-mail, inclusive convite pendente (não verificado), ou null. */
+  findUserByEmail(email: string): Promise<SplunkUser | null>;
+  /** Convida o usuário para a organização (o Splunk envia o e-mail de convite). */
+  inviteUser(input: InviteUserInput): Promise<void>;
+  listTeamMembers(teamSlug: string): Promise<SplunkTeamMember[]>;
+  addTeamMember(teamSlug: string, username: string): Promise<void>;
+  listRotations(teamSlug: string): Promise<RotationInfo[]>;
+  /** Cria a rotation com os turnos e devolve o slug (`rtg-...`). */
+  createRotation(input: { teamSlug: string; label: string; shifts: RotationShiftInput[] }): Promise<string>;
+  /** Cria a routing key apontando para a policy. */
+  createRoutingKey(routingKey: string, policySlug: string): Promise<void>;
   /** Times do Splunk (a policy nasce dentro de um). */
   listTeams(): Promise<SplunkTeam[]>;
   getPolicy(policySlug: string): Promise<PolicyInfo>;
