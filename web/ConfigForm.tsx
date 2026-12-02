@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { api, ConfirmDialog, FormActions, FormPage, FormSection } from '@plantao365/web-sdk';
 import { InfoHint } from './InfoHint';
 import { SplunkTeamPicker } from './SplunkTeamPicker';
@@ -22,6 +22,23 @@ import {
   type TeamMember,
   type TeamUser,
 } from './types';
+
+type TabId = 'connection' | 'handoff' | 'escalation';
+const TABS: { id: TabId; label: string }[] = [
+  { id: 'connection', label: 'Conexão' },
+  { id: 'handoff', label: 'Troca da chamada' },
+  { id: 'escalation', label: 'Escalonamento' },
+];
+/** Aba de cada campo, na ordem em que aparecem (a primeira com erro é aberta ao salvar). */
+const TAB_OF_FIELD: Partial<Record<keyof ConfigValues, TabId>> = {
+  apiUrl: 'connection',
+  apiId: 'connection',
+  apiKey: 'connection',
+  baseUsername: 'connection',
+  escalationPolicy: 'connection',
+  handoffMinutes: 'handoff',
+  fallbackDelayMinutes: 'escalation',
+};
 
 const SECRET_HELP: Record<'apiId' | 'apiKey', { title: string; steps: string[] }> = {
   apiId: {
@@ -52,6 +69,10 @@ interface ConfigResponse {
 /** Configuração da integração da equipe ativa: conexão, troca da chamada e fallback (rota própria). */
 export function ConfigForm() {
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const requested = params.get('tab');
+  const tab: TabId = TABS.some((t) => t.id === requested) ? (requested as TabId) : 'connection';
+  const setTab = (id: TabId) => setParams({ tab: id }, { replace: true });
   const [loaded, setLoaded] = useState<ConfigResponse | null>(null);
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [values, setValues] = useState<ConfigValues | null>(null);
@@ -137,7 +158,12 @@ export function ConfigForm() {
   const save = async () => {
     const found = validateConfig(values, config);
     setErrors(found);
-    if (Object.keys(found).length > 0) return;
+    const failing = Object.keys(found) as (keyof ConfigValues)[];
+    if (failing.length > 0) {
+      const first = TABS.find((t) => failing.some((f) => TAB_OF_FIELD[f] === t.id));
+      if (first) setTab(first.id);
+      return;
+    }
     setBusy(true);
     try {
       await api.put(
@@ -285,6 +311,25 @@ export function ConfigForm() {
           O servidor não tem a chave de criptografia (SPLUNK_PLUGIN_KEK): não é possível salvar credenciais.
         </p>
       )}
+      <div className="splunk-tabs" role="tablist" aria-label="Seções da configuração">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            id={`splunk-tab-${t.id}`}
+            className="splunk-tab"
+            aria-selected={tab === t.id}
+            aria-controls="splunk-tab-panel"
+            onClick={() => setTab(t.id)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+      <div id="splunk-tab-panel" role="tabpanel" aria-labelledby={`splunk-tab-${tab}`} className="splunk-tab-panel">
+      {tab === 'connection' && (
+        <>
       <FormSection title="Conexão" description="Endereço e credenciais da API do Splunk On-Call.">
         <div className="ui-fields">
           <label className="ui-field ui-field--wide">
@@ -404,6 +449,19 @@ export function ConfigForm() {
         </details>
         {fieldError('escalationPolicy')}
       </FormSection>
+      <FormSection title="Ativação">
+        <label className="ui-choice">
+          <input
+            type="checkbox"
+            checked={values.enabled}
+            onChange={(e) => set({ enabled: e.target.checked })}
+          />
+          Integração ativa para esta equipe
+        </label>
+      </FormSection>
+        </>
+      )}
+      {tab === 'handoff' && (
       <FormSection
         title="Troca da chamada"
         description="O plugin lê a escala publicada e troca quem recebe a chamada em cada plantão. Defina se a troca acontece antes ou depois do início do turno."
@@ -440,6 +498,8 @@ export function ConfigForm() {
           </p>
         </div>
       </FormSection>
+      )}
+      {tab === 'escalation' && (
       <FormSection title="Escalonamento" description="A chamada toca primeiro para o plantonista; se ele não atender no tempo abaixo, escala para o fallback. Quem também é avisado quando a troca falha.">
         <div className="ui-fields">
           <label className="ui-field">
@@ -477,16 +537,8 @@ export function ConfigForm() {
           )}
         </fieldset>
       </FormSection>
-      <FormSection title="Ativação">
-        <label className="ui-choice">
-          <input
-            type="checkbox"
-            checked={values.enabled}
-            onChange={(e) => set({ enabled: e.target.checked })}
-          />
-          Integração ativa para esta equipe
-        </label>
-      </FormSection>
+      )}
+      </div>
       <FormActions busy={busy} saveDisabled={!available} onCancel={back} />
     </FormPage>
       {confirmingApply && (

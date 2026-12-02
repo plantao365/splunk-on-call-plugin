@@ -78,3 +78,36 @@
   display: grid;
   gap: 6px;
 }
+
+.plg-splunk-on-call .splunk-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: var(--space);
+  border-bottom: 1px solid var(--border);
+}
+
+.plg-splunk-on-call .splunk-tab {
+  margin-bottom: -1px;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.plg-splunk-on-call .splunk-tab:hover,
+.plg-splunk-on-call .splunk-tab[aria-selected='true'] {
+  color: var(--text);
+}
+
+.plg-splunk-on-call .splunk-tab[aria-selected='true'] {
+  border-bottom-color: var(--text);
+}
+
+.plg-splunk-on-call .splunk-tab-panel {
+  display: grid;
+  gap: var(--space);
+}
