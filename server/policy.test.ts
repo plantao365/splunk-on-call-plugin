@@ -1,3 +1,4 @@
+import { extraProviderFakes } from './provider/testing.js';
 import { randomBytes } from 'node:crypto';
 import type { PluginSql } from '@plantao365/plugin-sdk';
 import { describe, expect, it, vi } from 'vitest';
@@ -56,6 +57,7 @@ function setup(
     })),
     createPolicy: vi.fn(async () => 'pol-novo'),
     updatePolicySteps: vi.fn(async () => undefined),
+    ...extraProviderFakes(),
     ...providerOver,
   };
   const createProvider = vi.fn(() => provider);
@@ -207,5 +209,24 @@ describe('applyPolicy: validações e erros', () => {
     expect(t.provider.createPolicy).toHaveBeenCalledWith(
       expect.objectContaining({ steps: [{ timeoutMinutes: 0, usernames: ['plantao365-base'] }] }),
     );
+  });
+});
+
+describe('policy com a rotation do plugin', () => {
+  it('o passo 1 aciona a rotation e o fallback entra no passo 2 após o atraso', () => {
+    expect(buildSteps('base', ['ana'], 7, 'rtg-1')).toEqual([
+      { timeoutMinutes: 0, usernames: ['base'], rotationSlug: 'rtg-1' },
+      { timeoutMinutes: 7, usernames: ['ana'] },
+    ]);
+  });
+
+  it('a rotation própria não conta como passo customizado; outra rotation conta', () => {
+    const policy = {
+      slug: 'p',
+      steps: [{ timeoutMinutes: 0, entries: [{ type: 'rotation_group', username: null, rotationSlug: 'rtg-1' }] }],
+    };
+    expect(hasCustomEntries(policy, 'rtg-1')).toBe(false);
+    expect(hasCustomEntries(policy, 'rtg-2')).toBe(true);
+    expect(hasCustomEntries(policy)).toBe(true);
   });
 });

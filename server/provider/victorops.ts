@@ -4,6 +4,7 @@ import {
   type OverrideWindow,
   type PolicyInfo,
   type PolicyStep,
+  type RotationShiftInput,
 } from './types.js';
 
 /*
@@ -19,6 +20,11 @@ import {
  *  - GET  /api-public/v1/team                                      (times)
  *  - POST /api-public/v1/policies {name,teamSlug,steps}            (cria policy; devolve slug)
  *  - PUT  /api-public/v1/policies/{policy} {steps}                 (substitui todos os passos)
+ *  - GET  /api-public/v2/user?email=&requireVerified=false         (usuário, inclusive convite pendente)
+ *  - POST /api-public/v1/user {firstName,lastName,username,email}  (convida)
+ *  - GET|POST /api-public/v1/team/{team}/members                   (membros; adiciona {username})
+ *  - GET|POST /api-public/v1/teams/{team}/rotations                (rotations; cria com turnos)
+ *  - POST /api-public/v1/org/routing-keys {routingKey,targets}     (routing key -> policy)
  */
 
 const MIN_INTERVAL_MS = 550;
@@ -39,8 +45,25 @@ const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(r
 const toApiSteps = (steps: PolicyStep[]) =>
   steps.map((s) => ({
     timeout: s.timeoutMinutes,
-    entries: s.usernames.map((username) => ({ executionType: 'user', user: { username } })),
+    entries: s.rotationSlug
+      ? [{ executionType: 'rotation_group', rotationGroup: { slug: s.rotationSlug } }]
+      : s.usernames.map((username) => ({ executionType: 'user', user: { username } })),
   }));
+
+const WEEK_DAYS = ['su', 'm', 't', 'w', 'th', 'f', 'sa'] as const;
+
+const toApiMask = (shift: RotationShiftInput) => ({
+  day: Object.fromEntries(WEEK_DAYS.map((d) => [d, shift.days.includes(d)])),
+  time: [{ start: shift.startTime, end: shift.endTime }],
+});
+
+interface ApiUser {
+  username?: string;
+  email?: string;
+  verified?: boolean;
+  firstName?: string;
+  lastName?: string;
+}
 
 export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvider {
   const fetchImpl = options.fetchImpl ?? fetch;
@@ -175,6 +198,89 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
       if (!res.ok) await fail(res, 'o override');
     },
 
+    async findUserByEmail(email) {
+      const res = await request(
+        'GET',
+        `/api-public/v2/user?email=${encodeURIComponent(email)}&requireVerified=false`,
+      );
+      if (res.status === 404) return null;
+      if (!res.ok) await fail(res, 'o usuário');
+      const data = await json<{ users?: (ApiUser | ApiUser[])[] }>(res);
+      const match = (data.users ?? []).flat().find((u) => u.email?.toLowerCase() === email.toLowerCase());
+      return match?.username ? { username: match.username, verified: match.verified !== false } : null;
+    },
+
+    async inviteUser(input) {
+      const res = await request('POST', '/api-public/v1/user', {
+        firstName: input.firstName,
+        lastName: input.lastName,
+        username: input.username,
+        email: input.email,
+      });
+      if (res.status === 409) {
+        throw new ProviderError('invalid', 'Splunk: já existe um usuário com esse username.', 409);
+      }
+      if (res.status === 422) {
+        throw new ProviderError('invalid', 'Splunk: limite de usuários da organização atingido.', 422);
+      }
+      if (!res.ok) await fail(res, 'o convite');
+    },
+
+    async listTeamMembers(teamSlug) {
+      const res = await request('GET', `/api-public/v1/team/${encodeURIComponent(teamSlug)}/members`);
+      if (!res.ok) await fail(res, 'o time');
+      const data = await json<{ members?: ApiUser[] }>(res);
+      return (data.members ?? [])
+        .filter((m): m is ApiUser & { username: string } => Boolean(m.username))
+        .map((m) => ({
+          username: m.username,
+          verified: m.verified !== false,
+          name: [m.firstName, m.lastName].filter(Boolean).join(' '),
+        }));
+    },
+
+    async addTeamMember(teamSlug, username) {
+      const res = await request('POST', `/api-public/v1/team/${encodeURIComponent(teamSlug)}/members`, {
+        username,
+      });
+      if (!res.ok) await fail(res, 'o time');
+    },
+
+    async listRotations(teamSlug) {
+      const res = await request('GET', `/api-public/v1/teams/${encodeURIComponent(teamSlug)}/rotations`);
+      if (!res.ok) await fail(res, 'as rotações');
+      const data = await json<{ rotationGroups?: { slug?: string; label?: string }[] }>(res);
+      return (data.rotationGroups ?? [])
+        .filter((g): g is { slug: string; label?: string } => Boolean(g.slug))
+        .map((g) => ({ slug: g.slug, label: g.label ?? '' }));
+    },
+
+    async createRotation(input) {
+      const res = await request('POST', `/api-public/v1/teams/${encodeURIComponent(input.teamSlug)}/rotations`, {
+        label: input.label,
+        shifts: input.shifts.map((s) => ({
+          label: s.label,
+          timezone: s.timezone,
+          start: s.start,
+          duration: s.duration,
+          shifttype: 'std',
+          mask: toApiMask(s),
+          usernames: s.usernames,
+        })),
+      });
+      if (!res.ok) await fail(res, 'a rotação');
+      // A resposta traz só o id numérico do grupo; o slug (rtg-...) vem da listagem do time.
+      const groups = await this.listRotations(input.teamSlug);
+      const slug = groups.find((g) => g.label === input.label)?.slug;
+      if (!slug) throw new ProviderError('unavailable', 'Splunk não devolveu o slug da rotação.', res.status);
+      return slug;
+    },
+
+    async createRoutingKey(routingKey, policySlug) {
+      const res = await request('POST', '/api-public/v1/org/routing-keys', { routingKey, targets: [policySlug] });
+      if (!res.ok) await fail(res, 'a routing key');
+    },
+
     async listTeams() {
       const res = await request('GET', '/api-public/v1/team');
       if (!res.ok) await fail(res, 'os times');
@@ -191,7 +297,11 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
         slug?: string;
         steps?: {
           timeout?: number;
-          entries?: { executionType?: string; user?: { username?: string } }[];
+          entries?: {
+            executionType?: string;
+            user?: { username?: string };
+            rotationGroup?: { slug?: string };
+          }[];
         }[];
       }>(res);
       return {
@@ -201,6 +311,7 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
           entries: (s.entries ?? []).map((e) => ({
             type: e.executionType ?? 'unknown',
             username: e.user?.username ?? null,
+            rotationSlug: e.rotationGroup?.slug ?? null,
           })),
         })),
       };

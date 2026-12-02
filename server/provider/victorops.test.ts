@@ -121,8 +121,8 @@ describe('times e policies', () => {
     expect(await provider.getPolicy('pol-abc')).toEqual({
       slug: 'pol-abc',
       steps: [
-        { timeoutMinutes: 0, entries: [{ type: 'user', username: 'base' }] },
-        { timeoutMinutes: 10, entries: [{ type: 'rotation_group', username: null }] },
+        { timeoutMinutes: 0, entries: [{ type: 'user', username: 'base', rotationSlug: null }] },
+        { timeoutMinutes: 10, entries: [{ type: 'rotation_group', username: null, rotationSlug: 'rtg-1' }] },
       ],
     });
   });

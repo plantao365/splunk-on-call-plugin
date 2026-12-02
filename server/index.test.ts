@@ -83,6 +83,7 @@ describe('job de sincronização', () => {
     vi.stubEnv('SPLUNK_PLUGIN_KEK', KEK);
     const withKey = await activate();
     expect(withKey.register).toHaveBeenCalledWith(expect.objectContaining({ name: 'sync', intervalMs: 60000 }));
+    expect(withKey.register).toHaveBeenCalledWith(expect.objectContaining({ name: 'reminders', intervalMs: 60000 }));
 
     expect(withKey.subscribe.mock.calls.map(([type]) => type)).toEqual([
       'schedule.published',
@@ -94,7 +95,9 @@ describe('job de sincronização', () => {
 
     vi.stubEnv('SPLUNK_PLUGIN_KEK', '');
     const without = await activate();
-    expect(without.register).not.toHaveBeenCalled();
+    // Os avisos por e-mail não dependem das credenciais: o job deles sobe mesmo sem a chave.
+    expect(without.register).toHaveBeenCalledTimes(1);
+    expect(without.register).toHaveBeenCalledWith(expect.objectContaining({ name: 'reminders' }));
     expect(without.subscribe).not.toHaveBeenCalled();
   });
 });
@@ -107,6 +110,9 @@ describe('POST /sync e /test', () => {
     expect((await call(routes.get('POST /test')!)).status).toBe(503);
     expect((await call(routes.get('POST /policy')!)).status).toBe(503);
     expect((await call(routes.get('GET /policy/teams')!)).status).toBe(503);
+    expect((await call(routes.get('GET /splunk/members')!)).status).toBe(503);
+    expect((await call(routes.get('POST /rotation')!)).status).toBe(503);
+    expect((await call(routes.get('POST /routing-key')!)).status).toBe(503);
     expect(audit).not.toHaveBeenCalled();
   });
 

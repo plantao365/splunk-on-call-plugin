@@ -1,6 +1,14 @@
 import type { PluginTx } from '@plantao365/plugin-sdk';
 import { maskSecret, type SecretCipher } from './crypto.js';
 import { MAX_OFFSET_MINUTES } from './refresh.js';
+import {
+  DEFAULT_ROTATION,
+  isRotationOutdated,
+  readReminders,
+  readRotationSettings,
+  type ReminderRule,
+  type RotationSettings,
+} from './settings.js';
 
 /*
  * Configuração da integração por equipe. As queries usam nomes sem schema: rodam em
@@ -10,6 +18,8 @@ import { MAX_OFFSET_MINUTES } from './refresh.js';
 
 export const SECRET_FIELDS = ['apiId', 'apiKey', 'routingKey'] as const;
 export type SecretField = (typeof SECRET_FIELDS)[number];
+/** A routing key é opcional: só o botão "Ligar routing key à política" a usa. */
+export const REQUIRED_SECRET_FIELDS = ['apiId', 'apiKey'] as const satisfies readonly SecretField[];
 
 /** Nome usado na AAD da criptografia: amarra o blob ao campo. */
 const AAD_FIELD: Record<SecretField, string> = {
@@ -57,6 +67,14 @@ export interface ConfigDto {
   baseUsername: string;
   fallbackUserIds: string[];
   fallbackDelayMinutes: number;
+  /** Time do Splunk onde moram a policy, a rotation e os membros. */
+  splunkTeamSlug: string;
+  /** Rotation criada pelo plugin (slug `rtg-...`); vazia = ainda não criada. */
+  rotationSlug: string;
+  /** Horários ou usuário base mudaram depois de a rotation ser criada no Splunk. */
+  rotationOutdated: boolean;
+  rotation: RotationSettings;
+  reminders: ReminderRule[];
   secrets: Record<SecretField, SecretState>;
   updatedAt: string | null;
 }
@@ -76,6 +94,11 @@ interface Row {
   base_username: string;
   fallback_user_ids: string[];
   fallback_delay_minutes: number;
+  splunk_team_slug?: string;
+  rotation_slug?: string;
+  rotation_settings?: unknown;
+  rotation_applied?: unknown;
+  reminders?: unknown;
   updated_at: Date;
 }
 
@@ -87,6 +110,11 @@ export const DEFAULT_CONFIG: ConfigDto = {
   baseUsername: '',
   fallbackUserIds: [],
   fallbackDelayMinutes: 5,
+  splunkTeamSlug: '',
+  rotationSlug: '',
+  rotationOutdated: false,
+  rotation: DEFAULT_ROTATION,
+  reminders: [],
   secrets: {
     apiId: { set: false, hint: null },
     apiKey: { set: false, hint: null },
@@ -208,6 +236,13 @@ const toDto = (r: Row): ConfigDto => ({
   baseUsername: r.base_username,
   fallbackUserIds: r.fallback_user_ids,
   fallbackDelayMinutes: r.fallback_delay_minutes,
+  splunkTeamSlug: r.splunk_team_slug ?? '',
+  rotationSlug: r.rotation_slug ?? '',
+  rotationOutdated:
+    (r.rotation_slug ?? '') !== '' &&
+    isRotationOutdated(r.rotation_applied, readRotationSettings(r.rotation_settings), r.base_username),
+  rotation: readRotationSettings(r.rotation_settings),
+  reminders: readReminders(r.reminders),
   secrets: {
     apiId: { set: r.api_id_enc !== null, hint: r.api_id_hint },
     apiKey: { set: r.api_key_enc !== null, hint: r.api_key_hint },
@@ -245,7 +280,7 @@ export async function saveConfig(
     if (!input.apiUrl) errors.push('Informe o endereço da API para ativar.');
     if (!input.escalationPolicy) errors.push('Informe a política de escalonamento para ativar.');
     if (!input.baseUsername) errors.push('Informe o usuário base para ativar.');
-    for (const field of SECRET_FIELDS) {
+    for (const field of REQUIRED_SECRET_FIELDS) {
       if (!finalSet(field)) errors.push(`Informe a ${SECRET_LABEL[field]} para ativar.`);
     }
   }
@@ -306,6 +341,23 @@ export async function saveConfig(
   return { ok: true, config: toDto(row!), secretsChanged };
 }
 
+/** Troca só a routing key (cifrada), sem mexer no resto da configuração. */
+export async function saveRoutingKey(
+  tx: PluginTx,
+  cipher: SecretCipher,
+  teamId: string,
+  plain: string,
+  actorId: string,
+): Promise<void> {
+  const enc = cipher.encrypt(plain, { teamId, field: AAD_FIELD.routingKey });
+  await tx`
+    insert into team_config (team_id, routing_key_enc, routing_key_hint, updated_by, updated_at)
+    values (${teamId}, ${enc}, ${maskSecret(plain)}, ${actorId}, now())
+    on conflict (team_id) do update set
+      routing_key_enc = excluded.routing_key_enc, routing_key_hint = excluded.routing_key_hint,
+      updated_by = excluded.updated_by, updated_at = now()`;
+}
+
 /** Membros da equipe para o seletor de fallback. */
 export async function listTeamMembers(tx: PluginTx, teamId: string) {
   return tx<{ id: string; name: string }[]>`
@@ -318,7 +370,8 @@ export async function listTeamMembers(tx: PluginTx, teamId: string) {
 export interface Secrets {
   apiId: string;
   apiKey: string;
-  routingKey: string;
+  /** Opcional: null quando não foi salva. */
+  routingKey: string | null;
 }
 
 /** Decifra as credenciais da equipe para uso interno (provider); nunca sai por rota. */
@@ -328,12 +381,12 @@ export async function readSecrets(
   teamId: string,
 ): Promise<Secrets | null> {
   const [row] = await tx<Row[]>`select * from team_config where team_id = ${teamId}`;
-  if (!row?.api_id_enc || !row.api_key_enc || !row.routing_key_enc) return null;
+  if (!row?.api_id_enc || !row.api_key_enc) return null;
   const open = (blob: string, field: SecretField) =>
     cipher.decrypt(blob, { teamId, field: AAD_FIELD[field] });
   return {
     apiId: open(row.api_id_enc, 'apiId'),
     apiKey: open(row.api_key_enc, 'apiKey'),
-    routingKey: open(row.routing_key_enc, 'routingKey'),
+    routingKey: row.routing_key_enc ? open(row.routing_key_enc, 'routingKey') : null,
   };
 }

@@ -1,15 +1,27 @@
 import { definePluginWeb, type PluginNavItem } from '@plantao365/web-sdk';
 import { ConfigForm } from './ConfigForm';
 import { HistoryPage } from './HistoryPage';
+import { MembersPage } from './MembersPage';
+import { ReminderForm } from './ReminderForm';
+import { RotationPage } from './RotationPage';
 import { RunDetailPage } from './RunDetailPage';
 import { StatusPage } from './StatusPage';
-import { PERMISSION } from './types';
+import { Navigate } from 'react-router';
+import { PERMISSION, REMINDERS_TAB_PATH } from './types';
 import './styles.css';
+
+/** Rota antiga dos avisos: agora é a aba Avisos da configuração. */
+const RemindersRedirect = () => <Navigate to={REMINDERS_TAB_PATH} replace />;
 
 export default definePluginWeb({
   routes: [
     { path: '', component: StatusPage, permission: PERMISSION.viewHistory },
     { path: 'config', component: ConfigForm, permission: PERMISSION.manageConfig },
+    { path: 'members', component: MembersPage, permission: PERMISSION.manageConfig },
+    { path: 'rotation', component: RotationPage, permission: PERMISSION.manageConfig },
+    { path: 'reminders', component: RemindersRedirect, permission: PERMISSION.manageConfig },
+    { path: 'reminders/new', component: ReminderForm, permission: PERMISSION.manageConfig },
+    { path: 'reminders/:key', component: ReminderForm, permission: PERMISSION.manageConfig },
     { path: 'history', component: HistoryPage, permission: PERMISSION.viewHistory },
     { path: 'history/:id', component: RunDetailPage, permission: PERMISSION.viewHistory },
   ],

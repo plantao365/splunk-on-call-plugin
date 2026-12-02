@@ -16,8 +16,8 @@ Troca quem recebe a chamada no Splunk On-Call conforme a escala de plantão publ
 
 O Splunk On-Call não tem "definir quem está de plantão". O plugin usa **overrides agendados** numa **policy dedicada**:
 
-1. Em **Splunk > Configurar**, informe o endereço da API, API ID e API key (a chave precisa de escrita; só admins do Splunk criam), o **usuário base** (ex.: `plantao365-base`, um usuário já existente no Splunk) e salve.
-2. Ainda na tela, em **Política no Splunk**, o plugin **cria a escalation policy dedicada** num time do Splunk à sua escolha: passo 1 (imediato) com o usuário base e, se houver fallback, passo 2 com os usuários de fallback depois do atraso configurado. Depois pode **aplicar de novo** quando o fallback mudar. Se preferir, crie a policy à mão e informe o slug (`pol-...`); os alertas que devem seguir a escala roteiam para essa policy.
+1. Em **Splunk > Configurar**, informe o endereço da API, API ID e API key (botão ⓘ explica como gerar em Integrations > API; só admins do Splunk criam) e salve.
+2. Ainda na tela, em **Time e política no Splunk**, escolha o time e o **usuário base** (lista dos usuários do time; salvo na hora). O plugin **cria a escalation policy dedicada** num time do Splunk à sua escolha: passo 1 (imediato) com o usuário base e, se houver fallback, passo 2 com os usuários de fallback depois do atraso configurado. Depois pode **aplicar de novo** quando o fallback mudar. Se preferir, crie a policy à mão e informe o slug (`pol-...`); os alertas que devem seguir a escala roteiam para essa policy.
 3. A cada ciclo (diário, semanal ou mensal, na hora configurada, fuso `America/Sao_Paulo`) o plugin lê os turnos publicados até o fim da **próxima** unidade (amanhã, semana ou mês seguinte) e, para cada turno, cria um override do usuário base atribuído ao plantonista na policy. O plantonista é achado no Splunk pelo **e-mail** (precisa existir e estar verificado).
 4. É idempotente: mantém o que já está certo, cria o que falta e remove só o que o próprio plugin criou e deixou de valer (`managed_overrides`).
 
@@ -29,9 +29,32 @@ Limites do Splunk: 2 chamadas por segundo (o plugin espera 550 ms entre chamadas
 
 **Histórico:** cada execução (agendada, manual) fica registrada com resultado, período e o que foi feito em cada turno, em **Splunk > Histórico**.
 
+## Fluxo completo de configuração
+
+Pela tela **Splunk**, em ordem (nada precisa ser cadastrado à mão no Splunk On-Call):
+
+1. **Configurar:** endereço da API, API ID e API key (obrigatórios; vêm de Integrations > API no Splunk) e escolha o time do Splunk e o usuário base (lista do time). A routing key é informada na tela Rotação.
+2. **Membros:** mostra cada membro da equipe como *Vinculado*, *Fora do time*, *Convite pendente* ou *Não encontrado* (sempre pelo e-mail). **Convidar** cria o usuário no Splunk (`POST /api-public/v1/user`, o Splunk envia o convite; o username vem do e-mail) e o adiciona ao time (`POST /api-public/v1/team/{team}/members`); quem já tem conta só é adicionado ao time.
+3. **Escalonamento** (em Configurar): *Escalar para o fallback após (minutos)* é o tempo que a chamada toca para o plantonista antes de ir para o fallback (passo 2 da policy).
+4. **Rotação:** define as janelas de **dias de semana** e **fins de semana** (HH:MM, fuso de São Paulo; fim menor que o início atravessa a meia-noite) e cria a rotation `Plantão365 - <equipe>` no Splunk (`POST /api-public/v1/teams/{team}/rotations`) com o usuário base como único membro. Reaplique a política em Configurar: o passo 1 passa a acionar a rotation. **Ligar routing key à política** (campo de routing key na própria tela) faz `POST /api-public/v1/org/routing-keys`. **Feriados** não cabem na máscara da rotation (só dia da semana e horário): quem cobre o feriado é o override gerado do plantão publicado, que já segue a escala do Plantão365.
+5. **Overrides:** inalterado (seção acima); idempotente via `managed_overrides`.
+
+A rotation só define a janela de cobertura; quem atende em cada plantão continua sendo decidido pelos overrides sobre o usuário base.
+
+**Limites conhecidos:** a rotation é criada uma vez; não usamos endpoint de atualização (não o encontramos na API pública do Splunk On-Call). Se os horários ou o usuário base mudarem depois, a tela Rotação avisa que o Splunk ficou com os antigos: ajuste os turnos em Teams > Rotations no Splunk, ou exclua a rotation lá e crie de novo. Também não há rotation de feriado (a máscara só tem dia da semana e horário); feriados ficam por conta dos overrides gerados do plantão publicado. A lista de Membros faz uma consulta por membro (limite de 2 por segundo); usuários verificados ficam em cache por 5 minutos.
+
+## Avisos por e-mail do plantão
+
+Em **Splunk > Configurar > aba Avisos**, listagem de regras (até 10) por equipe, com cadastro em tela própria (**Novo aviso**): *antes de o plantão começar* (de 1 minuto a 7 dias), *no início* e *depois que termina* (0 = no fim, até 7 dias), cada uma para o **plantonista** e/ou o **fallback** (o mesmo definido na aba Escalonamento). Há uma sugestão (24 h e 1 h antes e no início). Sem regras, nada é enviado.
+
+- Rodam no job de 1 minuto e dependem só da escala publicada, não do Splunk nem de credenciais.
+- Cada aviso sai uma vez por turno, regra e pessoa (`reminder_log`, mais `dedupeKey` na outbox do kernel). Editar o turno ou o job rodar de novo não repete e-mail já enviado.
+- Só envia o que venceu nas últimas 2 horas: ativar uma regra não dispara e-mail de plantão antigo; "antes" não sai depois de o turno começar.
+- **Avisos enviados** lista os 100 mais recentes na própria tela.
+
 ## Credenciais e criptografia
 
-A configuração fica em **Splunk > Configurar** (permissão `splunk-on-call.config:manage`, por equipe). API ID, API key e routing key são configuradas na tela do plugin e guardadas cifradas (AES-256-GCM, envelope DEK/KEK, AAD por equipe e campo). A API nunca devolve o valor; a tela mostra só os últimos 4 caracteres.
+A configuração fica em **Splunk > Configurar** (permissão `splunk-on-call.config:manage`, por equipe). API ID e API key (e a routing key, opcional) são configuradas na tela do plugin e guardadas cifradas (AES-256-GCM, envelope DEK/KEK, AAD por equipe e campo). A API nunca devolve o valor; a tela mostra só os últimos 4 caracteres.
 
 Gere a chave mestra e guarde-a como secret do host (nunca no repositório):
 

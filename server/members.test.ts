@@ -1,0 +1,223 @@
+import { randomBytes } from 'node:crypto';
+import type { PluginSql } from '@plantao365/plugin-sdk';
+import { describe, expect, it, vi } from 'vitest';
+import { createSecretCipher, parseKeyring } from './crypto.js';
+import { inviteMember, listMemberLinks, splitName, usernameFromEmail, type IntegrationDeps } from './members.js';
+import { extraProviderFakes } from './provider/testing.js';
+import { ProviderError, type OnCallProvider } from './provider/types.js';
+import { applyRotation, buildShifts, linkRoutingKey } from './rotation.js';
+import { DEFAULT_ROTATION } from './settings.js';
+
+const cipher = createSecretCipher(parseKeyring(`1:${randomBytes(32).toString('base64')}`));
+
+function setup(configOver: Record<string, unknown> = {}, providerOver: Partial<OnCallProvider> = {}) {
+  const writes: string[] = [];
+  const row = {
+    team_id: 't1',
+    enabled: true,
+    handoff_offset_minutes: 0,
+    api_url: 'https://api.victorops.com',
+    api_id_enc: cipher.encrypt('id', { teamId: 't1', field: 'api_id' }),
+    api_key_enc: cipher.encrypt('key', { teamId: 't1', field: 'api_key' }),
+    routing_key_enc: cipher.encrypt('rk', { teamId: 't1', field: 'routing_key' }),
+    escalation_policy: 'pol-abc',
+    base_username: 'base',
+    fallback_user_ids: [],
+    fallback_delay_minutes: 5,
+    splunk_team_slug: 'team-a',
+    updated_at: new Date(),
+    ...configOver,
+  };
+  const tx = ((strings: TemplateStringsArray) => {
+    const sql = strings.join('?');
+    if (sql.includes('from team_config')) return Promise.resolve([row]);
+    if (sql.includes('from team_members')) {
+      return Promise.resolve([
+        { id: 'u1', name: 'Ana Lima', email: 'ana@x.com' },
+        { id: 'u2', name: 'Bruno', email: 'bruno@x.com' },
+        { id: 'u3', name: 'Carla Dias', email: 'carla@x.com' },
+      ]);
+    }
+    if (sql.includes('from teams')) return Promise.resolve([{ name: 'Infra' }]);
+    writes.push(sql);
+    return Promise.resolve([]);
+  }) as unknown as PluginSql;
+  const provider: OnCallProvider = {
+    ...({} as OnCallProvider),
+    ...extraProviderFakes(),
+    ...providerOver,
+  };
+  const deps: IntegrationDeps = {
+    withSchema: (fn) => Promise.resolve(fn(tx)),
+    logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    cipher,
+    createProvider: () => provider,
+  };
+  return { deps, provider, writes };
+}
+
+describe('helpers', () => {
+  it('username a partir do e-mail e nome em primeiro/último', () => {
+    expect(usernameFromEmail('Ana.Lima+x@empresa.com')).toBe('ana.limax');
+    expect(usernameFromEmail('a@x.com')).toBe('ap365');
+    expect(splitName('Ana Maria Lima')).toEqual({ firstName: 'Ana', lastName: 'Maria Lima' });
+    expect(splitName('Bruno')).toEqual({ firstName: 'Bruno', lastName: 'Bruno' });
+  });
+});
+
+describe('listMemberLinks', () => {
+  it('classifica vinculado, fora do time, pendente e não encontrado', async () => {
+    const { deps } = setup(
+      {},
+      {
+        listTeamMembers: vi.fn(async () => [{ username: 'ana', verified: true }]),
+        findUserByEmail: vi.fn(async (email: string) =>
+          email.startsWith('ana') ? { username: 'ana', verified: true }
+          : email.startsWith('bruno') ? { username: 'bruno', verified: true }
+          : null,
+        ),
+      },
+    );
+    const result = await listMemberLinks(deps, 't1');
+    expect(result.ok && result.members.map((m) => m.status)).toEqual(['linked', 'not_in_team', 'missing']);
+  });
+
+  it('convite não aceito aparece como pendente', async () => {
+    const { deps } = setup({}, { findUserByEmail: vi.fn(async () => ({ username: 'x', verified: false })) });
+    const result = await listMemberLinks(deps, 't1');
+    expect(result.ok && result.members.every((m) => m.status === 'pending')).toBe(true);
+  });
+
+  it('sem time do Splunk escolhido, pede a escolha', async () => {
+    const { deps } = setup({ splunk_team_slug: '' });
+    expect(await listMemberLinks(deps, 't1')).toMatchObject({ ok: false, error: 'team_required' });
+  });
+});
+
+describe('cache de usuários', () => {
+  it('usuário verificado achado por e-mail não é consultado de novo', async () => {
+    const t = setup();
+    t.deps.userCache = new Map();
+    await listMemberLinks(t.deps, 't1');
+    expect(t.provider.findUserByEmail).toHaveBeenCalledTimes(3);
+    await listMemberLinks(t.deps, 't1');
+    expect(t.provider.findUserByEmail).toHaveBeenCalledTimes(3);
+  });
+
+  it('não guarda convite pendente nem usuário inexistente', async () => {
+    const t = setup({}, { findUserByEmail: vi.fn(async () => null) });
+    t.deps.userCache = new Map();
+    await listMemberLinks(t.deps, 't1');
+    await listMemberLinks(t.deps, 't1');
+    expect(t.provider.findUserByEmail).toHaveBeenCalledTimes(6);
+  });
+});
+
+describe('inviteMember', () => {
+  it('sem conta: convida e adiciona ao time', async () => {
+    const t = setup({}, { findUserByEmail: vi.fn(async () => null) });
+    const result = await inviteMember(t.deps, 't1', 'u3');
+    expect(result).toEqual({ ok: true, username: 'carla', invited: true, addedToTeam: true });
+    expect(t.provider.inviteUser).toHaveBeenCalledWith({
+      firstName: 'Carla',
+      lastName: 'Dias',
+      username: 'carla',
+      email: 'carla@x.com',
+    });
+    expect(t.provider.addTeamMember).toHaveBeenCalledWith('team-a', 'carla');
+  });
+
+  it('com conta fora do time: só adiciona, sem novo convite', async () => {
+    const t = setup();
+    const result = await inviteMember(t.deps, 't1', 'u2');
+    expect(result).toMatchObject({ ok: true, invited: false, addedToTeam: true });
+    expect(t.provider.inviteUser).not.toHaveBeenCalled();
+  });
+
+  it('já no time: não chama o Splunk para escrever', async () => {
+    const t = setup({}, { listTeamMembers: vi.fn(async () => [{ username: 'bruno', verified: true }]) });
+    expect(await inviteMember(t.deps, 't1', 'u2')).toMatchObject({ ok: true, addedToTeam: false });
+    expect(t.provider.addTeamMember).not.toHaveBeenCalled();
+  });
+
+  it('username já usado por outra pessoa: tenta com sufixo numérico', async () => {
+    const inviteUser = vi
+      .fn()
+      .mockRejectedValueOnce(new ProviderError('invalid', 'existe', 409))
+      .mockResolvedValueOnce(undefined);
+    const t = setup({}, { findUserByEmail: vi.fn(async () => null), inviteUser });
+    expect(await inviteMember(t.deps, 't1', 'u3')).toMatchObject({ ok: true, username: 'carla2', invited: true });
+    expect(inviteUser).toHaveBeenLastCalledWith(expect.objectContaining({ username: 'carla2' }));
+  });
+
+  it('todos os usernames ocupados: mensagem clara, sem 502', async () => {
+    const inviteUser = vi.fn(async () => {
+      throw new ProviderError('invalid', 'existe', 409);
+    });
+    const t = setup({}, { findUserByEmail: vi.fn(async () => null), inviteUser });
+    const result = await inviteMember(t.deps, 't1', 'u3');
+    expect(result).toMatchObject({ ok: false, status: 422, error: 'username_taken' });
+    expect(inviteUser).toHaveBeenCalledTimes(4);
+  });
+
+  it('membro desconhecido e erro do Splunk viram falha tratada', async () => {
+    const t = setup({}, { findUserByEmail: vi.fn(async () => null), inviteUser: vi.fn(async () => { throw new ProviderError('invalid', 'limite', 422); }) });
+    expect(await inviteMember(t.deps, 't1', 'nao-existe')).toMatchObject({ ok: false, error: 'member_not_found' });
+    expect(await inviteMember(t.deps, 't1', 'u3')).toMatchObject({ ok: false, status: 422, error: 'splunk_invalid' });
+  });
+});
+
+describe('rotation', () => {
+  const NOW = new Date('2026-12-02T15:00:00Z');
+
+  it('monta turnos de semana e fim de semana com o usuário base', () => {
+    const shifts = buildShifts(DEFAULT_ROTATION.weekday, DEFAULT_ROTATION.weekend, 'base', NOW);
+    expect(shifts.map((s) => s.label)).toEqual(['Dias de semana', 'Fins de semana']);
+    expect(shifts[0]).toMatchObject({ days: ['m', 't', 'w', 'th', 'f'], startTime: { hour: 18, minute: 0 }, endTime: { hour: 8, minute: 0 }, usernames: ['base'] });
+    expect(shifts[1]!.days).toEqual(['sa', 'su']);
+    expect(shifts[0]!.start).toBe(Date.UTC(2026, 11, 2, 3, 0, 0));
+    expect(buildShifts({ ...DEFAULT_ROTATION.weekday, enabled: false }, DEFAULT_ROTATION.weekend, 'b', NOW)).toHaveLength(1);
+  });
+
+  it('cria uma vez e guarda o slug; se já existir pelo nome, só reaproveita', async () => {
+    const t = setup();
+    expect(await applyRotation(t.deps, 't1', NOW)).toEqual({ ok: true, slug: 'rtg-novo', created: true, outdated: false });
+    expect(t.provider.createRotation).toHaveBeenCalledWith(expect.objectContaining({ teamSlug: 'team-a', label: 'Plantão365 - Infra' }));
+    expect(t.writes.some((w) => w.includes('set rotation_slug'))).toBe(true);
+
+    const again = setup({}, { listRotations: vi.fn(async () => [{ slug: 'rtg-1', label: 'Plantão365 - Infra' }]) });
+    expect(await applyRotation(again.deps, 't1', NOW)).toEqual({ ok: true, slug: 'rtg-1', created: false, outdated: false });
+    expect(again.provider.createRotation).not.toHaveBeenCalled();
+  });
+
+  it('avisa quando os horários mudaram depois da criação (sem endpoint de atualização)', async () => {
+    const applied = {
+      weekday: { enabled: true, start: '19:00', end: '08:00' },
+      weekend: DEFAULT_ROTATION.weekend,
+      baseUsername: 'base',
+    };
+    const t = setup(
+      { rotation_slug: 'rtg-1', rotation_applied: applied },
+      { listRotations: vi.fn(async () => [{ slug: 'rtg-1', label: 'Plantão365 - Infra' }]) },
+    );
+    expect(await applyRotation(t.deps, 't1', NOW)).toEqual({ ok: true, slug: 'rtg-1', created: false, outdated: true });
+    expect(t.provider.createRotation).not.toHaveBeenCalled();
+  });
+
+  it('exige usuário base', async () => {
+    expect(await applyRotation(setup({ base_username: '' }).deps, 't1', NOW)).toMatchObject({ ok: false, error: 'config_incomplete' });
+  });
+});
+
+describe('linkRoutingKey', () => {
+  it('liga a chave salva à policy e traduz recusa do Splunk', async () => {
+    const t = setup();
+    expect(await linkRoutingKey(t.deps, 't1')).toEqual({ ok: true });
+    expect(t.provider.createRoutingKey).toHaveBeenCalledWith('rk', 'pol-abc');
+
+    const refused = setup({}, { createRoutingKey: vi.fn(async () => { throw new ProviderError('invalid', 'x', 400); }) });
+    expect(await linkRoutingKey(refused.deps, 't1')).toMatchObject({ ok: false, error: 'routing_key_rejected' });
+    expect(await linkRoutingKey(setup({ routing_key_enc: null }).deps, 't1')).toMatchObject({ ok: false, error: 'routing_key_missing' });
+    expect(await linkRoutingKey(setup({ escalation_policy: '' }).deps, 't1')).toMatchObject({ ok: false, error: 'config_incomplete' });
+  });
+});

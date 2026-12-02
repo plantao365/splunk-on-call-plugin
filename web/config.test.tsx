@@ -22,6 +22,14 @@ const EMPTY: SplunkConfig = {
   baseUsername: '',
   fallbackUserIds: [],
   fallbackDelayMinutes: 5,
+  splunkTeamSlug: '',
+  rotationSlug: '',
+  rotationOutdated: false,
+  rotation: {
+    weekday: { enabled: true, start: '18:00', end: '08:00' },
+    weekend: { enabled: true, start: '00:00', end: '23:59' },
+  },
+  reminders: [],
   secrets: {
     apiId: { set: false, hint: null },
     apiKey: { set: false, hint: null },
@@ -120,7 +128,7 @@ describe('status', () => {
 });
 
 describe('formulário de configuração', () => {
-  it('valida no cliente: ativar exige as três credenciais e não envia', async () => {
+  it('valida no cliente: ativar exige API ID e API key (routing key é opcional) e não envia', async () => {
     const host = setupHost(ADMIN, loadRoutes(EMPTY));
     const user = userEvent.setup();
     renderAt('/ext/splunk-on-call/config');
@@ -129,23 +137,21 @@ describe('formulário de configuração', () => {
     expect(screen.getAllByRole('alert').map((a) => a.textContent)).toEqual([
       'Informe a API ID para ativar.',
       'Informe a API key para ativar.',
-      'Informe a Routing key para ativar.',
-      'Informe a política para ativar.',
-      'Informe o usuário base para ativar.',
+      'Escolha o usuário base para ativar; a política é criada em seguida pelo plugin.',
+      'Clique em "Criar política no Splunk" (ou informe uma existente em Avançado) para ativar.',
     ]);
     expect(host.writes()).toEqual([]);
   });
 
   it('envia credenciais novas e os demais campos; campos em branco não vão no corpo', async () => {
-    const host = setupHost(ADMIN, loadRoutes(EMPTY));
+    const host = setupHost(ADMIN, loadRoutes({ ...EMPTY, baseUsername: 'plantao365-base' }));
     const user = userEvent.setup();
     renderAt('/ext/splunk-on-call/config');
     await user.click(await screen.findByLabelText(/Integração ativa/));
     await user.type(screen.getByLabelText('API ID'), 'id-1');
     await user.type(screen.getByLabelText('API key'), 'key-2');
-    await user.type(screen.getByLabelText('Routing key'), 'route-3');
     await user.type(screen.getByLabelText(/^Política de escalonamento/), 'pol-abc');
-    await user.type(screen.getByLabelText(/^Usuário base/), 'plantao365-base');
+    await user.click(screen.getByRole('tab', { name: 'Escalonamento' }));
     await user.click(screen.getByLabelText('Ana'));
     await user.click(screen.getByRole('button', { name: 'Salvar' }));
     await waitFor(() =>
@@ -163,7 +169,6 @@ describe('formulário de configuração', () => {
             fallbackDelayMinutes: 5,
             apiId: 'id-1',
             apiKey: 'key-2',
-            routingKey: 'route-3',
           },
         ],
       ]),
@@ -180,8 +185,9 @@ describe('formulário de configuração', () => {
     expect(apiKey.type).toBe('password');
     expect(apiKey.placeholder).toContain('••••2222');
 
-    await user.clear(screen.getByLabelText(/Atraso do fallback/));
-    await user.type(screen.getByLabelText(/Atraso do fallback/), '10');
+    await user.click(screen.getByRole('tab', { name: 'Escalonamento' }));
+    await user.clear(screen.getByLabelText(/Escalar para o fallback/));
+    await user.type(screen.getByLabelText(/Escalar para o fallback/), '10');
     await user.click(screen.getByRole('button', { name: 'Salvar' }));
     await waitFor(() => expect(host.writes()).toHaveLength(1));
     const body = host.writes()[0]![2] as Record<string, unknown>;
@@ -193,6 +199,7 @@ describe('formulário de configuração', () => {
     const host = setupHost(ADMIN, loadRoutes(CONFIGURED));
     const user = userEvent.setup();
     renderAt('/ext/splunk-on-call/config');
+    await user.click(await screen.findByRole('tab', { name: 'Escalonamento' }));
     await user.selectOptions(await screen.findByLabelText('Momento da troca'), 'before');
     const minutes = screen.getByLabelText('Minutos de diferença');
     await user.clear(minutes);
@@ -207,6 +214,7 @@ describe('formulário de configuração', () => {
     const host = setupHost(ADMIN, loadRoutes(CONFIGURED));
     const user = userEvent.setup();
     renderAt('/ext/splunk-on-call/config');
+    await user.click(await screen.findByRole('tab', { name: 'Escalonamento' }));
     await user.selectOptions(await screen.findByLabelText('Momento da troca'), 'after');
     const minutes = screen.getByLabelText('Minutos de diferença');
     await user.clear(minutes);
@@ -248,30 +256,116 @@ describe('formulário de configuração', () => {
   });
 });
 
-describe('política no Splunk', () => {
-  it('sem credenciais ou usuário base salvos mostra só o aviso', async () => {
+describe('abas da configuração', () => {
+  it('erro de validação em outra aba abre essa aba ao salvar', async () => {
+    const host = setupHost(ADMIN, loadRoutes(CONFIGURED));
+    const user = userEvent.setup();
+    renderAt('/ext/splunk-on-call/config');
+    await user.click(await screen.findByRole('tab', { name: 'Escalonamento' }));
+    const minutes = screen.getByLabelText('Minutos de diferença');
+    await user.clear(minutes);
+    await user.type(minutes, '999');
+    await user.click(screen.getByRole('tab', { name: 'Conexão' }));
+    expect(screen.queryByLabelText('Minutos de diferença')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    expect(screen.getByText('Informe entre 0 e 720 minutos.')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Escalonamento', selected: true })).toBeTruthy();
+    expect(host.writes()).toEqual([]);
+  });
+
+  it('aba Avisos lista os avisos e esconde Salvar/Cancelar', async () => {
+    setupHost(ADMIN, {
+      ...loadRoutes({ ...CONFIGURED, reminders: [{ kind: 'before', minutes: 15, assignee: true, fallback: false }] }),
+      [`GET ${API}/reminders/log`]: { entries: [] },
+    });
+    const user = userEvent.setup();
+    renderAt('/ext/splunk-on-call/config');
+    await user.click(await screen.findByRole('tab', { name: 'Avisos' }));
+    expect(screen.getByText('15 min antes do início')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Novo aviso' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Salvar' })).toBeNull();
+  });
+
+  it('Ativação fica na aba Conexão', async () => {
+    setupHost(ADMIN, loadRoutes(CONFIGURED));
+    renderAt('/ext/splunk-on-call/config');
+    expect(await screen.findByLabelText(/Integração ativa/)).toBeTruthy();
+  });
+});
+
+describe('testar conexão', () => {
+  it('envia o que está na tela e mostra o resultado', async () => {
+    const host = setupHost(ADMIN, { ...loadRoutes(EMPTY), [`POST ${API}/connection/test`]: { teams: 3 } });
+    const user = userEvent.setup();
+    renderAt('/ext/splunk-on-call/config');
+    await user.type(await screen.findByLabelText('API ID'), 'id-1');
+    await user.type(screen.getByLabelText('API key'), 'key-2');
+    await user.click(screen.getByRole('button', { name: 'Testar conexão' }));
+    expect((await screen.findByRole('status')).textContent).toContain('3 time(s)');
+    expect(host.writes()).toEqual([
+      ['POST', `${API}/connection/test`, { apiUrl: 'https://api.victorops.com', apiId: 'id-1', apiKey: 'key-2' }],
+    ]);
+  });
+});
+
+describe('ajuda das credenciais', () => {
+  it('ícone de info abre um modal explicando como gerar o API ID e a API key', async () => {
+    setupHost(ADMIN, loadRoutes(EMPTY));
+    const user = userEvent.setup();
+    renderAt('/ext/splunk-on-call/config');
+    await user.click(await screen.findByRole('button', { name: 'Como obter API ID' }));
+    const dialog = screen.getByRole('dialog', { name: 'Como obter o API ID' });
+    expect(dialog.textContent).toContain('Integrations > API');
+    await user.click(within(dialog).getByRole('button', { name: 'Fechar' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Como obter API key' }));
+    expect(screen.getByRole('dialog').textContent).toContain('Generate Key');
+  });
+});
+
+describe('time e política no Splunk', () => {
+  const WITH_TEAM = { ...CONFIGURED, escalationPolicy: '', baseUsername: '', splunkTeamSlug: 'team-a' };
+  const USERS = {
+    users: [
+      { username: 'ana', name: 'Ana Souza', verified: true },
+      { username: 'bruno', name: '', verified: true },
+    ],
+  };
+  const teamRoutes = {
+    [`GET ${API}/policy/teams`]: { teams: [{ slug: 'team-a', name: 'Infra' }] },
+    [`GET ${API}/splunk/team-users`]: USERS,
+  };
+
+  it('sem credenciais salvas mostra só o aviso', async () => {
     setupHost(ADMIN, loadRoutes(EMPTY));
     renderAt('/ext/splunk-on-call/config');
     expect(await screen.findByText(/Salve a conexão/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Carregar times do Splunk' })).toBeNull();
+    expect(screen.queryByLabelText('Usuário base da política')).toBeNull();
   });
 
-  it('sem política: carrega os times, cria e passa a oferecer a atualização', async () => {
-    const noPolicy = { ...CONFIGURED, escalationPolicy: '' };
+  it('usuário base vem da lista do time e é salvo na hora', async () => {
+    const host = setupHost(ADMIN, { ...loadRoutes(WITH_TEAM), ...teamRoutes, [`PUT ${API}/base-user`]: { username: 'ana' } });
+    const user = userEvent.setup();
+    renderAt('/ext/splunk-on-call/config');
+    const select = await screen.findByLabelText('Usuário base da política');
+    await screen.findByRole('option', { name: 'Ana Souza (ana)' });
+    await user.selectOptions(select, 'ana');
+    await waitFor(() => expect(host.writes()).toEqual([['PUT', `${API}/base-user`, { username: 'ana' }]]));
+  });
+
+  it('com time e usuário base: cria a política e passa a oferecer a atualização', async () => {
     const host = setupHost(ADMIN, {
-      ...loadRoutes(noPolicy),
-      [`GET ${API}/policy/teams`]: { teams: [{ slug: 'team-a', name: 'Infra' }, { slug: 'team-b', name: 'Dados' }] },
+      ...loadRoutes({ ...WITH_TEAM, baseUsername: 'ana' }),
+      ...teamRoutes,
       [`POST ${API}/policy`]: { slug: 'pol-novo', created: true },
     });
     const user = userEvent.setup();
     renderAt('/ext/splunk-on-call/config');
-    await user.click(await screen.findByRole('button', { name: 'Carregar times do Splunk' }));
-    await user.selectOptions(await screen.findByLabelText('Time do Splunk'), 'team-b');
-    await user.type(screen.getByLabelText('Nome da política'), 'Minha policy');
+    await user.type(await screen.findByLabelText('Nome da política'), 'Minha policy');
     await user.click(screen.getByRole('button', { name: 'Criar política no Splunk' }));
     await waitFor(() =>
       expect(host.writes()).toEqual([
-        ['POST', `${API}/policy`, { teamSlug: 'team-b', name: 'Minha policy', confirmReplace: false }],
+        ['POST', `${API}/policy`, { teamSlug: 'team-a', name: 'Minha policy', confirmReplace: false }],
       ]),
     );
     expect(await screen.findByRole('button', { name: 'Aplicar usuário base e fallback' })).toBeTruthy();
@@ -280,7 +374,8 @@ describe('política no Splunk', () => {
 
   it('com política: só aplica depois da confirmação; cancelar não envia', async () => {
     const host = setupHost(ADMIN, {
-      ...loadRoutes(CONFIGURED),
+      ...loadRoutes({ ...CONFIGURED, splunkTeamSlug: 'team-a' }),
+      ...teamRoutes,
       [`POST ${API}/policy`]: { slug: 'pol-abc', created: false },
     });
     const user = userEvent.setup();
@@ -294,7 +389,7 @@ describe('política no Splunk', () => {
     await user.click(screen.getByRole('button', { name: 'Aplicar usuário base e fallback' }));
     await user.click(screen.getByRole('button', { name: 'Substituir' }));
     await waitFor(() =>
-      expect(host.writes()).toEqual([['POST', `${API}/policy`, { teamSlug: '', confirmReplace: true }]]),
+      expect(host.writes()).toEqual([['POST', `${API}/policy`, { teamSlug: 'team-a', confirmReplace: true }]]),
     );
   });
 });

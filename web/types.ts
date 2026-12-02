@@ -7,6 +7,12 @@ export const apiPath = pluginApi(PLUGIN_ID);
 export const SPLUNK_PATH = `/ext/${PLUGIN_ID}`;
 export const CONFIG_PATH = `${SPLUNK_PATH}/config`;
 export const HISTORY_PATH = `${SPLUNK_PATH}/history`;
+export const MEMBERS_PATH = `${SPLUNK_PATH}/members`;
+export const ROTATION_PATH = `${SPLUNK_PATH}/rotation`;
+export const REMINDERS_PATH = `${SPLUNK_PATH}/reminders`;
+export const REMINDERS_TAB_PATH = `${CONFIG_PATH}?tab=reminders`;
+export const REMINDER_NEW_PATH = `${REMINDERS_PATH}/new`;
+export const reminderPath = (key: string) => `${REMINDERS_PATH}/${key}`;
 export const runPath = (id: string) => `${HISTORY_PATH}/${id}`;
 
 /** Permissões declaradas em plantao365.plugin.json (o kernel prefixa com o id do plugin). */
@@ -118,6 +124,10 @@ export const handoffText = (offsetMinutes: number): string => {
 
 export const SECRET_FIELDS = ['apiId', 'apiKey', 'routingKey'] as const;
 export type SecretField = (typeof SECRET_FIELDS)[number];
+/** Campos de credencial do formulário de configuração; a routing key fica na tela Rotação. */
+export const FORM_SECRET_FIELDS = ['apiId', 'apiKey'] as const;
+/** A routing key é opcional (só o botão da tela Rotação a usa). */
+export const REQUIRED_SECRET_FIELDS = ['apiId', 'apiKey'] as const;
 export const SECRET_LABEL: Record<SecretField, string> = {
   apiId: 'API ID',
   apiKey: 'API key',
@@ -138,13 +148,97 @@ export interface SplunkConfig {
   baseUsername: string;
   fallbackUserIds: string[];
   fallbackDelayMinutes: number;
+  splunkTeamSlug: string;
+  rotationSlug: string;
+  /** Horários mudaram depois de a rotation ser criada no Splunk. */
+  rotationOutdated: boolean;
+  rotation: RotationSettings;
+  reminders: ReminderRule[];
   secrets: Record<SecretField, SecretState>;
   updatedAt: string | null;
 }
 
+export interface CoverageWindow {
+  enabled: boolean;
+  start: string;
+  end: string;
+}
+
+export interface RotationSettings {
+  weekday: CoverageWindow;
+  weekend: CoverageWindow;
+}
+
+export type ReminderKind = 'before' | 'start' | 'end';
+
+export interface ReminderRule {
+  kind: ReminderKind;
+  minutes: number;
+  assignee: boolean;
+  fallback: boolean;
+}
+
+export const REMINDER_KIND_LABEL: Record<ReminderKind, string> = {
+  before: 'Antes de o plantão começar',
+  start: 'Quando o plantão começa',
+  end: 'Depois que o plantão termina',
+};
+
+/** Sugestão: 24 h e 1 h antes e no início, para plantonista e fallback. */
+export const SUGGESTED_REMINDERS: ReminderRule[] = [
+  { kind: 'before', minutes: 1440, assignee: true, fallback: true },
+  { kind: 'before', minutes: 60, assignee: true, fallback: true },
+  { kind: 'start', minutes: 0, assignee: true, fallback: true },
+];
+
+export const MAX_REMINDERS = 10;
+export const MAX_BEFORE_MINUTES = 7 * 24 * 60;
+
+export type LinkStatus = 'linked' | 'not_in_team' | 'pending' | 'missing';
+
+export const LINK_LABEL: Record<LinkStatus, string> = {
+  linked: 'Vinculado',
+  not_in_team: 'Fora do time',
+  pending: 'Convite pendente',
+  missing: 'Não encontrado',
+};
+
+export interface MemberLink {
+  userId: string;
+  name: string;
+  email: string;
+  status: LinkStatus;
+  username: string | null;
+}
+
+export interface ReminderLogEntry {
+  id: string;
+  kind: ReminderKind;
+  minutes: number;
+  role: 'assignee' | 'fallback';
+  recipientName: string;
+  shiftStartsAt: string;
+  shiftEndsAt: string;
+  sentAt: string;
+}
+
+/** "1 dia", "2 h", "1 h 30 min": antecedência em linguagem corrente. */
+export const humanMinutes = (minutes: number): string => {
+  if (minutes > 0 && minutes % 1440 === 0) return minutes === 1440 ? '1 dia' : `${minutes / 1440} dias`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return [hours > 0 ? `${hours} h` : '', rest > 0 ? `${rest} min` : ''].filter(Boolean).join(' ') || '0 min';
+};
+
 export interface SplunkTeam {
   slug: string;
   name: string;
+}
+
+export interface TeamUser {
+  username: string;
+  name: string;
+  verified: boolean;
 }
 
 export interface TeamMember {
@@ -164,7 +258,6 @@ export interface ConfigValues {
   fallbackDelayMinutes: string;
   apiId: string;
   apiKey: string;
-  routingKey: string;
 }
 
 export type ConfigErrors = Partial<Record<keyof ConfigValues, string>>;
@@ -188,7 +281,6 @@ export const valuesFrom = (config: SplunkConfig): ConfigValues => ({
   fallbackDelayMinutes: String(config.fallbackDelayMinutes),
   apiId: '',
   apiKey: '',
-  routingKey: '',
 });
 
 /** Validação do cliente (a API valida de novo): ativar exige endereço e as três credenciais. */
@@ -212,9 +304,9 @@ export function validateConfig(values: ConfigValues, config: SplunkConfig): Conf
     }
   } else if (values.enabled) errors.apiUrl = 'Informe o endereço da API para ativar.';
   if (values.enabled) {
-    if (!values.escalationPolicy.trim()) errors.escalationPolicy = 'Informe a política para ativar.';
-    if (!values.baseUsername.trim()) errors.baseUsername = 'Informe o usuário base para ativar.';
-    for (const field of SECRET_FIELDS) {
+    if (!values.escalationPolicy.trim()) errors.escalationPolicy = 'Clique em "Criar política no Splunk" (ou informe uma existente em Avançado) para ativar.';
+    if (!values.baseUsername.trim()) errors.baseUsername = 'Escolha o usuário base para ativar; a política é criada em seguida pelo plugin.';
+    for (const field of REQUIRED_SECRET_FIELDS) {
       if (!values[field].trim() && !config.secrets[field].set) {
         errors[field] = `Informe a ${SECRET_LABEL[field]} para ativar.`;
       }
