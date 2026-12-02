@@ -252,14 +252,17 @@ describe('formulário de configuração', () => {
 });
 
 describe('ajuda das credenciais', () => {
-  it('botão de info explica como gerar o API ID e a API key', async () => {
+  it('ícone de info abre um modal explicando como gerar o API ID e a API key', async () => {
     setupHost(ADMIN, loadRoutes(EMPTY));
     const user = userEvent.setup();
     renderAt('/ext/splunk-on-call/config');
     await user.click(await screen.findByRole('button', { name: 'Como obter API ID' }));
-    expect(screen.getByRole('note').textContent).toContain('Integrations > API');
+    const dialog = screen.getByRole('dialog', { name: 'Como obter o API ID' });
+    expect(dialog.textContent).toContain('Integrations > API');
+    await user.click(within(dialog).getByRole('button', { name: 'Fechar' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Como obter API key' }));
-    expect(screen.getByRole('note').textContent).toContain('Generate Key');
+    expect(screen.getByRole('dialog').textContent).toContain('Generate Key');
   });
 });
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api, ConfirmDialog, FormActions, FormPage, FormSection } from '@plantao365/web-sdk';
+import { InfoHint } from './InfoHint';
 import { SplunkTeamPicker } from './SplunkTeamPicker';
 import {
   apiPath,
@@ -22,11 +23,24 @@ import {
   type TeamUser,
 } from './types';
 
-const SECRET_HELP: Record<'apiId' | 'apiKey', string> = {
-  apiId:
-    'No Splunk On-Call, abra Integrations > API (precisa ser administrador). Se ainda não houver, clique em "Enable API"; o API ID aparece na lista de chaves.',
-  apiKey:
-    'Na mesma tela (Integrations > API), clique em "Generate Key" e copie a chave na hora. Ela fica ligada ao seu usuário; o plugin a guarda cifrada e nunca a exibe de novo.',
+const SECRET_HELP: Record<'apiId' | 'apiKey', { title: string; steps: string[] }> = {
+  apiId: {
+    title: 'Como obter o API ID',
+    steps: [
+      'Entre no Splunk On-Call como administrador.',
+      'Abra Integrations > API.',
+      'Se a API ainda não estiver ativa, clique em "Enable API".',
+      'Copie o API ID exibido na página.',
+    ],
+  },
+  apiKey: {
+    title: 'Como obter a API key',
+    steps: [
+      'Na mesma tela (Integrations > API), clique em "Generate Key".',
+      'Copie a chave na hora: ela é ligada ao seu usuário e a tela pode não mostrá-la de novo.',
+      'O plugin guarda a chave cifrada e nunca a exibe depois de salva.',
+    ],
+  },
 };
 
 
@@ -206,11 +220,28 @@ export function ConfigForm() {
 
   const secretInput = (field: (typeof FORM_SECRET_FIELDS)[number]) => {
     const state = config.secrets[field];
+    const id = `splunk-secret-${field}`;
+    const help = SECRET_HELP[field];
     return (
       <div key={field} className="ui-field">
-        <label>
-        {SECRET_LABEL[field]}
+        <span className="splunk-label-row">
+          <label htmlFor={id}>{SECRET_LABEL[field]}</label>
+          <InfoHint
+            label={`Como obter ${SECRET_LABEL[field]}`}
+            title={help.title}
+            open={openHelp === field}
+            onOpen={() => setOpenHelp(field)}
+            onClose={() => setOpenHelp(null)}
+          >
+            <ol>
+              {help.steps.map((step) => (
+                <li key={step}>{step}</li>
+              ))}
+            </ol>
+          </InfoHint>
+        </span>
         <input
+          id={id}
           type="password"
           autoComplete="off"
           value={values[field]}
@@ -218,25 +249,6 @@ export function ConfigForm() {
           aria-invalid={errors[field] ? true : undefined}
           onChange={(e) => set({ [field]: e.target.value })}
         />
-        </label>
-        {(
-          <>
-            <button
-              type="button"
-              className="btn sm"
-              aria-label={`Como obter ${SECRET_LABEL[field]}`}
-              aria-expanded={openHelp === field}
-              onClick={() => setOpenHelp(openHelp === field ? null : field)}
-            >
-              ⓘ Como obter
-            </button>
-            {openHelp === field && (
-              <span className="muted" role="note">
-                {SECRET_HELP[field]}
-              </span>
-            )}
-          </>
-        )}
         {fieldError(field)}
       </div>
     );
