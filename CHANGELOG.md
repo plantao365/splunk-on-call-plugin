@@ -1,3 +1,8 @@
+# [v1.3.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.2.0...v1.3.0) (2026-12-02)
+
+## ✨ New Features
+- [`963e831`](https://github.com/plantao365/splunk-on-call-plugin/commit/963e831)  feat(web): declara a seção Integrações no manifesto (Issues: [`plantao365/app#130`](https://github.com/plantao365/app/issues/130))
+
 # [v1.2.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.1.0...v1.2.0) (2026-12-02)
 
 ## ✨ New Features
