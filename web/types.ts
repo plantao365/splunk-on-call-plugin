@@ -121,6 +121,8 @@ export const handoffText = (offsetMinutes: number): string => {
 
 export const SECRET_FIELDS = ['apiId', 'apiKey', 'routingKey'] as const;
 export type SecretField = (typeof SECRET_FIELDS)[number];
+/** Campos de credencial do formulário de configuração; a routing key fica na tela Rotação. */
+export const FORM_SECRET_FIELDS = ['apiId', 'apiKey'] as const;
 /** A routing key é opcional (só o botão da tela Rotação a usa). */
 export const REQUIRED_SECRET_FIELDS = ['apiId', 'apiKey'] as const;
 export const SECRET_LABEL: Record<SecretField, string> = {
@@ -228,6 +230,12 @@ export interface SplunkTeam {
   name: string;
 }
 
+export interface TeamUser {
+  username: string;
+  name: string;
+  verified: boolean;
+}
+
 export interface TeamMember {
   id: string;
   name: string;
@@ -245,7 +253,6 @@ export interface ConfigValues {
   fallbackDelayMinutes: string;
   apiId: string;
   apiKey: string;
-  routingKey: string;
 }
 
 export type ConfigErrors = Partial<Record<keyof ConfigValues, string>>;
@@ -269,7 +276,6 @@ export const valuesFrom = (config: SplunkConfig): ConfigValues => ({
   fallbackDelayMinutes: String(config.fallbackDelayMinutes),
   apiId: '',
   apiKey: '',
-  routingKey: '',
 });
 
 /** Validação do cliente (a API valida de novo): ativar exige endereço e as três credenciais. */

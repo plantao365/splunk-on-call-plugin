@@ -56,6 +56,8 @@ export interface SplunkUser {
 export interface SplunkTeamMember {
   username: string;
   verified: boolean;
+  /** Nome de exibição no Splunk (pode vir vazio). */
+  name?: string;
 }
 
 export interface InviteUserInput {

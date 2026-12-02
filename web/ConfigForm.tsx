@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api, ConfirmDialog, FormActions, FormPage, FormSection } from '@plantao365/web-sdk';
+import { SplunkTeamPicker } from './SplunkTeamPicker';
 import {
   apiPath,
   HANDOFF_DIRECTION_LABEL,
   handoffOffsetOf,
   handoffText,
   MAX_OFFSET_MINUTES,
-  SECRET_FIELDS,
+  FORM_SECRET_FIELDS,
   SECRET_LABEL,
   SPLUNK_PATH,
   valuesFrom,
@@ -17,9 +18,17 @@ import {
   type HandoffDirection,
   type SecretField,
   type SplunkConfig,
-  type SplunkTeam,
   type TeamMember,
+  type TeamUser,
 } from './types';
+
+const SECRET_HELP: Record<'apiId' | 'apiKey', string> = {
+  apiId:
+    'No Splunk On-Call, abra Integrations > API (precisa ser administrador). Se ainda não houver, clique em "Enable API"; o API ID aparece na lista de chaves.',
+  apiKey:
+    'Na mesma tela (Integrations > API), clique em "Generate Key" e copie a chave na hora. Ela fica ligada ao seu usuário; o plugin a guarda cifrada e nunca a exibe de novo.',
+};
+
 
 interface ConfigResponse {
   available: boolean;
@@ -36,8 +45,9 @@ export function ConfigForm() {
   const [errors, setErrors] = useState<ConfigErrors>({});
   const [busy, setBusy] = useState(false);
   const [policyBusy, setPolicyBusy] = useState(false);
-  const [splunkTeams, setSplunkTeams] = useState<SplunkTeam[] | null>(null);
-  const [teamSlug, setTeamSlug] = useState('');
+  const [teamUsers, setTeamUsers] = useState<TeamUser[] | null>(null);
+  const [usersError, setUsersError] = useState<string | null>(null);
+  const [openHelp, setOpenHelp] = useState<SecretField | null>(null);
   const [policyName, setPolicyName] = useState('');
   const [confirmingApply, setConfirmingApply] = useState(false);
 
@@ -58,6 +68,24 @@ export function ConfigForm() {
       });
     return () => controller.abort();
   }, []);
+
+  const teamSlugSaved = loaded?.config.splunkTeamSlug ?? '';
+  const canListUsers =
+    !!loaded?.available && loaded.config.secrets.apiId.set && loaded.config.secrets.apiKey.set && teamSlugSaved !== '';
+  useEffect(() => {
+    setTeamUsers(null);
+    setUsersError(null);
+    if (!canListUsers) return;
+    const controller = new AbortController();
+    api
+      .get<{ users: TeamUser[] }>(apiPath('/splunk/team-users'), controller.signal)
+      .then((r) => setTeamUsers(r.users))
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return;
+        setUsersError(err instanceof Error ? err.message : 'Não foi possível listar os usuários do time.');
+      });
+    return () => controller.abort();
+  }, [canListUsers, teamSlugSaved]);
 
   const back = () => void navigate(SPLUNK_PATH);
   const crumbs = [{ label: 'Splunk On-Call', to: SPLUNK_PATH }, { label: 'Configuração' }];
@@ -108,7 +136,7 @@ export function ConfigForm() {
           fallbackDelayMinutes: Number(values.fallbackDelayMinutes),
           // Só segue credencial digitada agora; em branco mantém a guardada no servidor.
           ...Object.fromEntries(
-            SECRET_FIELDS.filter((f) => values[f].trim()).map((f) => [f, values[f].trim()]),
+            FORM_SECRET_FIELDS.filter((f) => values[f].trim()).map((f) => [f, values[f].trim()]),
           ),
         },
         { successMessage: 'Configuração salva.' },
@@ -121,31 +149,17 @@ export function ConfigForm() {
     }
   };
 
-  const loadSplunkTeams = async () => {
-    setPolicyBusy(true);
-    try {
-      const { teams } = await api.get<{ teams: SplunkTeam[] }>(apiPath('/policy/teams'));
-      setSplunkTeams(teams);
-      setTeamSlug(teams[0]?.slug ?? '');
-    } catch {
-      // erro exibido pelo toast do host
-    } finally {
-      setPolicyBusy(false);
-    }
-  };
-
   /** Cria ou atualiza a política no Splunk com a configuração SALVA; depois relê o slug. */
   const applyPolicy = async (confirmReplace: boolean) => {
     setPolicyBusy(true);
     try {
       const { slug } = await api.post<{ slug: string }>(
         apiPath('/policy'),
-        { teamSlug, name: policyName.trim() || undefined, confirmReplace },
+        { teamSlug: config.splunkTeamSlug, name: policyName.trim() || undefined, confirmReplace },
         { successMessage: config.escalationPolicy ? 'Política do Splunk atualizada.' : 'Política criada no Splunk.' },
       );
       setLoaded({ ...loaded, config: { ...config, escalationPolicy: slug } });
       setValues({ ...values, escalationPolicy: slug });
-      setSplunkTeams(null);
     } catch {
       // erro exibido pelo toast do host
     } finally {
@@ -154,8 +168,24 @@ export function ConfigForm() {
     }
   };
 
+  /** Salva o usuário base na hora (a policy só é montada com valores salvos). */
+  const chooseBaseUser = async (username: string) => {
+    if (!username) return;
+    setPolicyBusy(true);
+    try {
+      await api.put(apiPath('/base-user'), { username }, { successMessage: 'Usuário base salvo.' });
+      setLoaded({ ...loaded, config: { ...config, baseUsername: username } });
+      set({ baseUsername: username });
+    } catch {
+      // erro exibido pelo toast do host
+    } finally {
+      setPolicyBusy(false);
+    }
+  };
+
   const canManagePolicy =
     available &&
+    config.splunkTeamSlug !== '' &&
     config.baseUsername !== '' &&
     config.secrets.apiId.set &&
     config.secrets.apiKey.set;
@@ -174,27 +204,41 @@ export function ConfigForm() {
         : [...values.fallbackUserIds, id],
     });
 
-  const secretInput = (field: SecretField) => {
+  const secretInput = (field: (typeof FORM_SECRET_FIELDS)[number]) => {
     const state = config.secrets[field];
     return (
-      <label key={field} className="ui-field">
+      <div key={field} className="ui-field">
+        <label>
         {SECRET_LABEL[field]}
         <input
           type="password"
           autoComplete="off"
           value={values[field]}
-          placeholder={
-            state.set
-              ? `${state.hint ?? '••••'} (em branco mantém a atual)`
-              : field === 'routingKey'
-                ? 'Opcional: só para ligar a política'
-                : 'Não definida'
-          }
+          placeholder={state.set ? `${state.hint ?? '••••'} (em branco mantém a atual)` : 'Não definida'}
           aria-invalid={errors[field] ? true : undefined}
           onChange={(e) => set({ [field]: e.target.value })}
         />
+        </label>
+        {(
+          <>
+            <button
+              type="button"
+              className="btn sm"
+              aria-label={`Como obter ${SECRET_LABEL[field]}`}
+              aria-expanded={openHelp === field}
+              onClick={() => setOpenHelp(openHelp === field ? null : field)}
+            >
+              ⓘ Como obter
+            </button>
+            {openHelp === field && (
+              <span className="muted" role="note">
+                {SECRET_HELP[field]}
+              </span>
+            )}
+          </>
+        )}
         {fieldError(field)}
-      </label>
+      </div>
     );
   };
 
@@ -223,7 +267,88 @@ export function ConfigForm() {
             />
             {fieldError('apiUrl')}
           </label>
-          {SECRET_FIELDS.map(secretInput)}
+          {FORM_SECRET_FIELDS.map(secretInput)}
+        </div>
+      </FormSection>
+      <FormSection
+        title="Time e política no Splunk"
+        description="O plugin cria e mantém a política dedicada: a rotação (ou o usuário base) no primeiro passo e o fallback no seguinte, após o tempo de escalonamento."
+      >
+        {!(config.secrets.apiId.set && config.secrets.apiKey.set) ? (
+          <p className="muted">Salve a conexão (API ID e API key) para escolher o time e criar a política.</p>
+        ) : (
+          <div className="ui-fields">
+            <SplunkTeamPicker
+              current={config.splunkTeamSlug}
+              onSaved={(slug) => setLoaded({ ...loaded, config: { ...config, splunkTeamSlug: slug } })}
+            />
+            {config.splunkTeamSlug !== '' && (
+              <label className="ui-field">
+                Usuário base da política
+                <select
+                  value={values.baseUsername}
+                  disabled={policyBusy || teamUsers === null}
+                  aria-invalid={errors.baseUsername ? true : undefined}
+                  onChange={(e) => void chooseBaseUser(e.target.value)}
+                >
+                  <option value="">Escolha um usuário do time</option>
+                  {values.baseUsername !== '' && !teamUsers?.some((u) => u.username === values.baseUsername) && (
+                    <option value={values.baseUsername}>{values.baseUsername}</option>
+                  )}
+                  {(teamUsers ?? []).map((u) => (
+                    <option key={u.username} value={u.username}>
+                      {u.name ? `${u.name} (${u.username})` : u.username}
+                    </option>
+                  ))}
+                </select>
+                {usersError && (
+                  <span className="ui-field-error" role="alert">
+                    {usersError}
+                  </span>
+                )}
+                {fieldError('baseUsername')}
+              </label>
+            )}
+          </div>
+        )}
+        {config.splunkTeamSlug === '' && fieldError('baseUsername')}
+        {canManagePolicy && config.escalationPolicy && (
+          <div className="ui-fields">
+            <p className="ui-field ui-field--wide">
+              Política: <strong>{config.escalationPolicy}</strong>. Aplicar substitui os passos pelo usuário base e
+              pelo fallback.
+            </p>
+            <button
+              type="button"
+              className="btn"
+              disabled={policyBusy}
+              onClick={() => setConfirmingApply(true)}
+            >
+              Aplicar usuário base e fallback
+            </button>
+          </div>
+        )}
+        {canManagePolicy && !config.escalationPolicy && (
+          <div className="ui-fields">
+            <label className="ui-field">
+              Nome da política
+              <input
+                type="text"
+                placeholder="Plantão365 - nome da equipe"
+                value={policyName}
+                onChange={(e) => setPolicyName(e.target.value)}
+              />
+            </label>
+            <button type="button" className="btn" disabled={policyBusy} onClick={() => void applyPolicy(false)}>
+              Criar política no Splunk
+            </button>
+          </div>
+        )}
+        {config.secrets.apiId.set && config.secrets.apiKey.set && !canManagePolicy && (
+          <p className="muted">Escolha o time e o usuário base para criar a política.</p>
+        )}
+        <details>
+          <summary>Avançado: usar uma política que já existe</summary>
           <label className="ui-field">
             Política de escalonamento (slug)
             <input
@@ -235,85 +360,7 @@ export function ConfigForm() {
             />
             {fieldError('escalationPolicy')}
           </label>
-          <label className="ui-field">
-            Usuário base da política
-            <input
-              type="text"
-              placeholder="username no Splunk"
-              value={values.baseUsername}
-              aria-invalid={errors.baseUsername ? true : undefined}
-              onChange={(e) => set({ baseUsername: e.target.value })}
-            />
-            {fieldError('baseUsername')}
-          </label>
-        </div>
-      </FormSection>
-      <FormSection
-        title="Política no Splunk"
-        description="O plugin cria e mantém a política dedicada: a rotação (ou o usuário base) no primeiro passo e o fallback no seguinte, após o tempo de escalonamento."
-      >
-        {!canManagePolicy ? (
-          <p className="muted">
-            Salve a conexão (credenciais) e o usuário base para criar ou atualizar a política.
-          </p>
-        ) : config.escalationPolicy ? (
-          <div className="ui-fields">
-            <p className="ui-field ui-field--wide">
-              Usa a configuração salva ({config.escalationPolicy}). Substitui os passos da política pelo
-              usuário base e pelo fallback.
-            </p>
-            <button
-              type="button"
-              className="btn"
-              disabled={policyBusy}
-              onClick={() => setConfirmingApply(true)}
-            >
-              Aplicar usuário base e fallback
-            </button>
-          </div>
-        ) : splunkTeams === null ? (
-          <div className="ui-fields">
-            <p className="ui-field ui-field--wide">Ainda não há política. Escolha o time do Splunk para criá-la.</p>
-            <button
-              type="button"
-              className="btn"
-              disabled={policyBusy}
-              onClick={() => void loadSplunkTeams()}
-            >
-              Carregar times do Splunk
-            </button>
-          </div>
-        ) : (
-          <div className="ui-fields">
-            <label className="ui-field">
-              Time do Splunk
-              <select value={teamSlug} onChange={(e) => setTeamSlug(e.target.value)}>
-                {splunkTeams.map((t) => (
-                  <option key={t.slug} value={t.slug}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="ui-field">
-              Nome da política
-              <input
-                type="text"
-                placeholder="Plantão365 - nome da equipe"
-                value={policyName}
-                onChange={(e) => setPolicyName(e.target.value)}
-              />
-            </label>
-            <button
-              type="button"
-              className="btn"
-              disabled={policyBusy || !teamSlug}
-              onClick={() => void applyPolicy(false)}
-            >
-              Criar política no Splunk
-            </button>
-          </div>
-        )}
+        </details>
       </FormSection>
       <FormSection
         title="Troca da chamada"

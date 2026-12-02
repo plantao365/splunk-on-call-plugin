@@ -7,11 +7,13 @@ import { registerSyncEvents } from './events.js';
 import { JOB_INTERVAL_MS, runDueTeams } from './job.js';
 import { createVictorOpsProvider } from './provider/victorops.js';
 import { applyPolicy } from './policy.js';
-import { inviteMember, listMemberLinks } from './members.js';
+import { inviteMember, listMemberLinks, listTeamUsers } from './members.js';
 import { listReminderLog, runReminders, type ReminderDeps } from './reminders.js';
 import { applyRotation, linkRoutingKey } from './rotation.js';
 import {
   isSlug,
+  isUsername,
+  saveBaseUsername,
   parseRemindersInput,
   parseRotationInput,
   saveReminders,
@@ -235,6 +237,29 @@ export default definePlugin({
       return c.json({ teamSlug: slug, message: 'Time do Splunk salvo.' });
     });
 
+    router.get('/splunk/team-users', auth.requirePermission(PERMISSION.manageConfig), async (c) => {
+      const teamId = teamOf(c);
+      if (!teamId) return noTeam(c);
+      if (!cipher) return unavailable(c);
+      const result = await listTeamUsers(syncDeps(cipher), teamId);
+      return result.ok
+        ? c.json({ users: result.users })
+        : c.json({ error: result.error, message: result.message }, result.status);
+    });
+
+    router.put('/base-user', auth.requirePermission(PERMISSION.manageConfig), async (c) => {
+      const teamId = teamOf(c);
+      if (!teamId) return noTeam(c);
+      const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+      if (!isUsername(body?.username)) {
+        return c.json({ error: 'validation_error', message: 'Escolha um usuário do Splunk.' }, 422);
+      }
+      const username = body!.username as string;
+      await ctx.withSchema((tx) => saveBaseUsername(tx, teamId, username, c.get('user')!.id));
+      await audit(c, teamId, 'base-user.update', { username });
+      return c.json({ username, message: 'Usuário base salvo.' });
+    });
+
     router.get('/splunk/members', auth.requirePermission(PERMISSION.manageConfig), async (c) => {
       const teamId = teamOf(c);
       if (!teamId) return noTeam(c);
@@ -293,7 +318,15 @@ export default definePlugin({
       const teamId = teamOf(c);
       if (!teamId) return noTeam(c);
       if (!cipher) return unavailable(c);
-      const result = await linkRoutingKey(syncDeps(cipher), teamId);
+      const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+      const typed = typeof body?.routingKey === 'string' ? body.routingKey.trim() : '';
+      if (typed.length > 512) {
+        return c.json({ error: 'validation_error', message: 'Routing key inválida.' }, 422);
+      }
+      const result = await linkRoutingKey(syncDeps(cipher), teamId, {
+        routingKey: typed || undefined,
+        actorId: c.get('user')!.id,
+      });
       if (!result.ok) return c.json({ error: result.error, message: result.message }, result.status);
       await audit(c, teamId, 'routing-key.link', {});
       return c.json({ message: 'Routing key ligada à política.' });

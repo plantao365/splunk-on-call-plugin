@@ -61,6 +61,8 @@ interface ApiUser {
   username?: string;
   email?: string;
   verified?: boolean;
+  firstName?: string;
+  lastName?: string;
 }
 
 export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvider {
@@ -230,7 +232,11 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
       const data = await json<{ members?: ApiUser[] }>(res);
       return (data.members ?? [])
         .filter((m): m is ApiUser & { username: string } => Boolean(m.username))
-        .map((m) => ({ username: m.username, verified: m.verified !== false }));
+        .map((m) => ({
+          username: m.username,
+          verified: m.verified !== false,
+          name: [m.firstName, m.lastName].filter(Boolean).join(' '),
+        }));
     },
 
     async addTeamMember(teamSlug, username) {

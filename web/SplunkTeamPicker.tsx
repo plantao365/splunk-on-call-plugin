@@ -22,8 +22,9 @@ export function SplunkTeamPicker({ current, onSaved }: Props) {
     api
       .get<{ teams: SplunkTeam[] }>(apiPath('/policy/teams'), controller.signal)
       .then((r) => {
-        setTeams(r.teams);
-        setSlug((s) => s || r.teams[0]?.slug || '');
+        const list = r.teams ?? [];
+        setTeams(list);
+        setSlug((s) => s || list[0]?.slug || '');
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;

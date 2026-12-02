@@ -24,6 +24,7 @@ export function RotationPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [remoteBusy, setRemoteBusy] = useState(false);
+  const [routingKey, setRoutingKey] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -100,7 +101,10 @@ export function RotationPage() {
   const linkKey = async () => {
     setRemoteBusy(true);
     try {
-      await api.post(apiPath('/routing-key'), {}, { successMessage: 'Routing key ligada à política.' });
+      const typed = routingKey.trim();
+      await api.post(apiPath('/routing-key'), typed ? { routingKey: typed } : {}, { successMessage: 'Routing key ligada à política.' });
+      if (typed) setConfig({ ...config, secrets: { ...config.secrets, routingKey: { set: true, hint: `••••${typed.slice(-4)}` } } });
+      setRoutingKey('');
     } catch {
       // erro exibido pelo toast do host
     } finally {
@@ -173,10 +177,31 @@ export function RotationPage() {
             <button type="button" className="btn" disabled={remoteBusy} onClick={() => void createRotation()}>
               {config.rotationSlug ? 'Verificar rotação' : 'Criar rotação no Splunk'}
             </button>
-            {config.escalationPolicy && config.secrets.routingKey.set && (
-              <button type="button" className="btn" disabled={remoteBusy} onClick={() => void linkKey()}>
-                Ligar routing key à política
-              </button>
+            {config.escalationPolicy && (
+              <>
+                <label className="ui-field">
+                  Routing key
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    value={routingKey}
+                    placeholder={
+                      config.secrets.routingKey.set
+                        ? `${config.secrets.routingKey.hint ?? '••••'} (em branco usa a salva)`
+                        : 'Nome da routing key a criar'
+                    }
+                    onChange={(e) => setRoutingKey(e.target.value)}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={remoteBusy || (routingKey.trim() === '' && !config.secrets.routingKey.set)}
+                  onClick={() => void linkKey()}
+                >
+                  Ligar routing key à política
+                </button>
+              </>
             )}
           </div>
         )}

@@ -1,6 +1,7 @@
 import { connect, failure, fromProviderError, type Failure, type IntegrationDeps } from './members.js';
 import { ProviderError, type RotationShiftInput, type WeekDay } from './provider/types.js';
 import { TIME_ZONE } from './refresh.js';
+import { saveRoutingKey } from './config.js';
 import { saveRotationSlug, type CoverageWindow } from './settings.js';
 
 /*
@@ -88,11 +89,16 @@ export async function applyRotation(
   }
 }
 
-/** Liga a routing key salva à policy do plugin. */
+/** Liga a routing key à policy do plugin; `routingKey` novo é salvo (cifrado) antes de ligar. */
 export async function linkRoutingKey(
   deps: IntegrationDeps,
   teamId: string,
+  options: { routingKey?: string; actorId?: string } = {},
 ): Promise<{ ok: true } | Failure> {
+  if (options.routingKey && options.actorId) {
+    const { routingKey, actorId } = options;
+    await deps.withSchema((tx) => saveRoutingKey(tx, deps.cipher, teamId, routingKey, actorId));
+  }
   const connected = await connect(deps, teamId, { needTeam: false });
   if (!connected.ok) return connected;
   const { provider, config, routingKey } = connected.conn;

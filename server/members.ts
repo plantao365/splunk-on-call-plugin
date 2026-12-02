@@ -163,3 +163,30 @@ export async function inviteMember(deps: IntegrationDeps, teamId: string, userId
     throw err;
   }
 }
+
+export interface TeamUser {
+  username: string;
+  name: string;
+  verified: boolean;
+}
+
+/** Usuários do time do Splunk, para escolher o usuário base. */
+export async function listTeamUsers(
+  deps: IntegrationDeps,
+  teamId: string,
+): Promise<{ ok: true; users: TeamUser[] } | Failure> {
+  const connected = await connect(deps, teamId, { needTeam: true });
+  if (!connected.ok) return connected;
+  try {
+    const members = await connected.conn.provider.listTeamMembers(connected.conn.config.splunkTeamSlug);
+    return {
+      ok: true,
+      users: members
+        .map((m) => ({ username: m.username, name: m.name ?? '', verified: m.verified }))
+        .sort((a, b) => a.username.localeCompare(b.username)),
+    };
+  } catch (err) {
+    if (err instanceof ProviderError) return fromProviderError(err);
+    throw err;
+  }
+}

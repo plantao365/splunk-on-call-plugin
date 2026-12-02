@@ -8,6 +8,7 @@ import type { PluginTx } from '@plantao365/plugin-sdk';
 
 const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const SLUG = /^[A-Za-z0-9_-]{1,100}$/;
+const USERNAME = /^[A-Za-z0-9._@+-]{1,100}$/;
 
 export interface CoverageWindow {
   enabled: boolean;
@@ -152,6 +153,7 @@ export function parseRemindersInput(body: unknown): { value?: ReminderRule[]; er
   return errors.length > 0 ? { errors } : { value: rules, errors };
 }
 
+export const isUsername = (v: unknown): v is string => typeof v === 'string' && USERNAME.test(v);
 export const isSlug = (v: unknown): v is string => typeof v === 'string' && SLUG.test(v);
 
 export async function saveSplunkTeam(tx: PluginTx, teamId: string, slug: string, actorId: string) {
@@ -189,4 +191,13 @@ export async function saveReminders(tx: PluginTx, teamId: string, rules: Reminde
     values (${teamId}, ${JSON.stringify(rules)}::text::jsonb, ${actorId}, now())
     on conflict (team_id) do update set
       reminders = excluded.reminders, updated_by = excluded.updated_by, updated_at = now()`;
+}
+
+/** Usuário base da policy (o que recebe a chamada quando nenhum override cobre). */
+export async function saveBaseUsername(tx: PluginTx, teamId: string, username: string, actorId: string) {
+  await tx`
+    insert into team_config (team_id, base_username, updated_by, updated_at)
+    values (${teamId}, ${username}, ${actorId}, now())
+    on conflict (team_id) do update set
+      base_username = excluded.base_username, updated_by = excluded.updated_by, updated_at = now()`;
 }

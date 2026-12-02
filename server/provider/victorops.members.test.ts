@@ -61,10 +61,10 @@ describe('usuários e membros do time', () => {
 
   it('lista e adiciona membros do time', async () => {
     const { provider, calls, body } = setup([
-      { status: 200, body: { members: [{ username: 'ana', verified: true }, { firstName: 'sem username' }] } },
+      { status: 200, body: { members: [{ username: 'ana', verified: true, firstName: 'Ana', lastName: 'Souza' }, { firstName: 'sem username' }] } },
       { status: 200, body: {} },
     ]);
-    expect(await provider.listTeamMembers('team-a')).toEqual([{ username: 'ana', verified: true }]);
+    expect(await provider.listTeamMembers('team-a')).toEqual([{ username: 'ana', verified: true, name: 'Ana Souza' }]);
     await provider.addTeamMember('team-a', 'bia');
     expect(calls[1]!.url).toBe('https://api.victorops.com/api-public/v1/team/team-a/members');
     expect(body(1)).toEqual({ username: 'bia' });

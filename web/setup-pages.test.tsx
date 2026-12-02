@@ -148,6 +148,19 @@ describe('RotationPage', () => {
     expect(host.writes()[0]![1]).toBe(`${API}/rotation`);
   });
 
+  it('routing key digitada é enviada junto ao ligar a política', async () => {
+    const noKey = { ...CONFIG, secrets: { ...CONFIG.secrets, routingKey: { set: false, hint: null } } };
+    const host = setupHost({ [`GET ${API}/config`]: { available: true, config: noKey } });
+    const user = userEvent.setup();
+    renderPage('/ext/splunk-on-call/rotation', <RotationPage />);
+    const button = (await screen.findByRole('button', { name: 'Ligar routing key à política' })) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    await user.type(screen.getByLabelText('Routing key'), 'plantao365');
+    await user.click(button);
+    await waitFor(() => expect(host.writes()).toHaveLength(1));
+    expect(host.writes()[0]).toEqual(['POST', `${API}/routing-key`, { routingKey: 'plantao365' }]);
+  });
+
   it('feriado é explicado como override, não como turno da rotação', async () => {
     setupHost({ [`GET ${API}/config`]: { available: true, config: CONFIG } });
     renderPage('/ext/splunk-on-call/rotation', <RotationPage />);

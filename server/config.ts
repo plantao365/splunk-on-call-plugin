@@ -333,6 +333,23 @@ export async function saveConfig(
   return { ok: true, config: toDto(row!), secretsChanged };
 }
 
+/** Troca só a routing key (cifrada), sem mexer no resto da configuração. */
+export async function saveRoutingKey(
+  tx: PluginTx,
+  cipher: SecretCipher,
+  teamId: string,
+  plain: string,
+  actorId: string,
+): Promise<void> {
+  const enc = cipher.encrypt(plain, { teamId, field: AAD_FIELD.routingKey });
+  await tx`
+    insert into team_config (team_id, routing_key_enc, routing_key_hint, updated_by, updated_at)
+    values (${teamId}, ${enc}, ${maskSecret(plain)}, ${actorId}, now())
+    on conflict (team_id) do update set
+      routing_key_enc = excluded.routing_key_enc, routing_key_hint = excluded.routing_key_hint,
+      updated_by = excluded.updated_by, updated_at = now()`;
+}
+
 /** Membros da equipe para o seletor de fallback. */
 export async function listTeamMembers(tx: PluginTx, teamId: string) {
   return tx<{ id: string; name: string }[]>`
