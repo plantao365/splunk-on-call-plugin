@@ -403,18 +403,16 @@ export function ConfigForm() {
         {config.splunkTeamSlug === '' && fieldError('baseUsername')}
         {canManagePolicy && config.escalationPolicy && (
           <div className="ui-fields">
-            <p className="ui-field ui-field--wide">
-              Política: <strong>{config.escalationPolicy}</strong>. Aplicar substitui os passos pelo usuário base e
-              pelo fallback.
-            </p>
-            <button
-              type="button"
-              className="btn"
-              disabled={policyBusy}
-              onClick={() => setConfirmingApply(true)}
-            >
-              Aplicar usuário base e fallback
-            </button>
+            <div className="ui-field ui-field--wide">
+              Política
+              <div className="splunk-inline">
+                <strong className="splunk-value">{config.escalationPolicy}</strong>
+                <button type="button" className="btn sm" disabled={policyBusy} onClick={() => setConfirmingApply(true)}>
+                  Aplicar usuário base e fallback
+                </button>
+              </div>
+              <span>Aplicar substitui os passos da política pelo usuário base e pelo fallback.</span>
+            </div>
           </div>
         )}
         {canManagePolicy && !config.escalationPolicy && (
