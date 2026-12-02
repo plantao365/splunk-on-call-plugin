@@ -1,6 +1,6 @@
 import { definePlugin, type PluginEnv } from '@plantao365/plugin-sdk';
 import type { Context } from 'hono';
-import { nextCycleAt } from './cadence.js';
+import { nextRefreshAt } from './refresh.js';
 import { getConfig, listTeamMembers, parseConfigInput, readSecrets, saveConfig } from './config.js';
 import { createSecretCipher, parseKeyring, SecretConfigError, type SecretCipher } from './crypto.js';
 import { registerSyncEvents } from './events.js';
@@ -68,17 +68,15 @@ export default definePlugin({
         config.apiUrl !== '' &&
         config.escalationPolicy !== '' &&
         config.baseUsername !== '';
-      const nextCycle =
-        config.enabled && configured
-          ? nextCycleAt(config.cadence, config.runHour, new Date(), success).toISOString()
-          : null;
+      const nextSync =
+        config.enabled && configured ? nextRefreshAt(new Date(), success).toISOString() : null;
       return c.json({
         available: cipher !== null,
         configured,
         enabled: config.enabled,
-        cadence: config.cadence,
+        handoffOffsetMinutes: config.handoffOffsetMinutes,
         lastRun: last,
-        nextCycleAt: nextCycle,
+        nextSyncAt: nextSync,
       });
     });
 

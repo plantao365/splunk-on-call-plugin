@@ -10,8 +10,7 @@ const cipher = createSecretCipher(parseKeyring(`1:${randomBytes(32).toString('ba
 const configRow = (over: Record<string, unknown> = {}) => ({
   team_id: 't1',
   enabled: false,
-  cadence: 'daily',
-  run_hour: 6,
+  handoff_offset_minutes: 0,
   api_url: 'https://api.victorops.com',
   api_id_enc: cipher.encrypt('id', { teamId: 't1', field: 'api_id' }),
   api_key_enc: cipher.encrypt('key', { teamId: 't1', field: 'api_key' }),

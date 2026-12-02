@@ -15,7 +15,7 @@
       "resource": "config",
       "action": "manage",
       "label": "Configurar integração Splunk",
-      "description": "Alterar credenciais, cadência e fallback da integração com o Splunk On-Call."
+      "description": "Alterar credenciais, troca da chamada e fallback da integração com o Splunk On-Call."
     },
     {
       "resource": "history",

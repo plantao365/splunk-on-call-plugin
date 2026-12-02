@@ -7,8 +7,6 @@ const NOW = new Date('2026-12-02T15:00:00Z'); // 12:00 em São Paulo
 
 const team = (over: Record<string, unknown> = {}) => ({
   team_id: 't1',
-  cadence: 'daily',
-  run_hour: 6,
   last_success: null,
   last_run: null,
   last_status: null,
@@ -34,17 +32,20 @@ function setup(rows: ReturnType<typeof team>[]) {
 }
 
 describe('findDueTeams', () => {
-  it('equipe sem sucesso no ciclo e sem tentativa recente está vencida', async () => {
+  it('equipe sem nenhum sucesso e sem tentativa recente está vencida', async () => {
     expect(await findDueTeams(setup([team()]).deps)).toEqual([{ teamId: 't1', trigger: 'scheduled' }]);
   });
 
-  it('já teve sucesso no ciclo: não vence', async () => {
+  it('sucesso há menos de 6 horas: não vence', async () => {
     const last = new Date('2026-12-02T09:30:00Z');
     expect(await findDueTeams(setup([team({ last_success: last, last_run: last, last_status: 'success' })]).deps)).toEqual([]);
   });
 
-  it('antes da hora configurada não vence', async () => {
-    expect(await findDueTeams(setup([team({ run_hour: 14 })]).deps)).toEqual([]);
+  it('sucesso há mais de 6 horas: vence pela releitura periódica', async () => {
+    const last = new Date('2026-12-02T08:30:00Z');
+    expect(await findDueTeams(setup([team({ last_success: last, last_run: last, last_status: 'success' })]).deps)).toEqual([
+      { teamId: 't1', trigger: 'scheduled' },
+    ]);
   });
 
   it('falha recente espera 1 hora antes de tentar de novo', async () => {
@@ -77,19 +78,19 @@ describe('pedido por evento da escala', () => {
     expect(await findDueTeams(setup([team({ ...done, sync_requested_at: old })]).deps)).toEqual(impact);
   });
 
-  it('vence mesmo com o ciclo concluído e antes da hora configurada', async () => {
+  it('vence mesmo com a releitura periódica em dia', async () => {
     const old = new Date('2026-12-02T14:00:00Z');
-    const rows = [team({ run_hour: 20, sync_requested_at: old })];
+    const rows = [team({ ...done, sync_requested_at: old })];
     expect(await findDueTeams(setup(rows).deps)).toEqual(impact);
   });
 
   it('nova tentativa agendada para o futuro (após falha) ainda não vence', async () => {
     const future = new Date('2026-12-02T15:58:00Z');
-    const rows = [team({ run_hour: 20, sync_requested_at: future })];
+    const rows = [team({ ...done, sync_requested_at: future })];
     expect(await findDueTeams(setup(rows).deps)).toEqual([]);
   });
 
-  it('evento tem prioridade sobre o ciclo e não duplica a equipe', async () => {
+  it('evento tem prioridade sobre a releitura periódica e não duplica a equipe', async () => {
     const old = new Date('2026-12-02T14:00:00Z');
     expect(await findDueTeams(setup([team({ sync_requested_at: old })]).deps)).toEqual(impact);
   });
@@ -104,6 +105,7 @@ describe('runDueTeams', () => {
   });
 
   it('sem equipes vencidas não sincroniza nada', async () => {
-    expect(await runDueTeams(setup([team({ run_hour: 14 })]).deps)).toBe(0);
+    const last = new Date('2026-12-02T14:00:00Z');
+    expect(await runDueTeams(setup([team({ last_success: last, last_run: last, last_status: 'success' })]).deps)).toBe(0);
   });
 });

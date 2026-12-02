@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { api, EmptyState, PluginPage, usePermissions } from '@plantao365/web-sdk';
 import {
   apiPath,
-  CADENCE_LABEL,
+  handoffText,
   CONFIG_PATH,
   formatDateTime,
   HISTORY_PATH,
@@ -103,11 +103,11 @@ export function StatusPage() {
         <section aria-label="Situação da integração" className="splunk-status">
           <p role="status">
             {status.enabled
-              ? `Integração ativa${status.cadence ? `, cadência ${CADENCE_LABEL[status.cadence].toLowerCase()}` : ''}.`
+              ? `Integração ativa${status.handoffOffsetMinutes === undefined ? '' : `: a chamada troca ${handoffText(status.handoffOffsetMinutes)}`}.`
               : 'Credenciais configuradas, mas a integração está desativada.'}
           </p>
-          {status.enabled && status.nextCycleAt && (
-            <p>Próxima sincronização: {formatDateTime(status.nextCycleAt)}</p>
+          {status.enabled && status.nextSyncAt && (
+            <p>Próxima leitura da escala: {formatDateTime(status.nextSyncAt)}</p>
           )}
           {last ? (
             <div aria-label="Última sincronização">

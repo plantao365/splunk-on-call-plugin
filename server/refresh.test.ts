@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest';
+import { horizonEnd, isRefreshDue, localDateString, nextRefreshAt } from './refresh.js';
+
+const d = (iso: string) => new Date(iso);
+
+describe('horizonEnd', () => {
+  it('cobre 14 dias à frente', () => {
+    expect(horizonEnd(d('2026-12-02T15:00:00Z')).toISOString()).toBe('2026-12-16T15:00:00.000Z');
+  });
+});
+
+describe('isRefreshDue', () => {
+  const now = d('2026-12-02T15:00:00Z');
+  it('vence sem nenhum sucesso anterior', () => {
+    expect(isRefreshDue(now, null)).toBe(true);
+  });
+  it('vence depois de 6 horas do último sucesso', () => {
+    expect(isRefreshDue(now, d('2026-12-02T09:00:00Z'))).toBe(true);
+  });
+  it('não vence antes de 6 horas', () => {
+    expect(isRefreshDue(now, d('2026-12-02T09:00:01Z'))).toBe(false);
+  });
+});
+
+describe('nextRefreshAt', () => {
+  const now = d('2026-12-02T15:00:00Z');
+  it('é agora quando já venceu', () => {
+    expect(nextRefreshAt(now, null)).toEqual(now);
+  });
+  it('é o último sucesso mais 6 horas', () => {
+    expect(nextRefreshAt(now, d('2026-12-02T12:00:00Z')).toISOString()).toBe('2026-12-02T18:00:00.000Z');
+  });
+});
+
+describe('localDateString', () => {
+  it('usa o fuso de São Paulo', () => {
+    expect(localDateString(d('2026-12-02T02:00:00Z'))).toBe('2026-12-01');
+    expect(localDateString(d('2026-12-02T12:00:00Z'))).toBe('2026-12-02');
+  });
+});
