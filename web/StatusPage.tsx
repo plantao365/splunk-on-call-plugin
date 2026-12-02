@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { api, EmptyState, FormSection, PluginPage, usePermissions } from '@plantao365/web-sdk';
+import { api, EmptyState, FormSection, PluginPage, toast, usePermissions } from '@plantao365/web-sdk';
 import {
   apiPath,
   handoffText,
@@ -32,7 +32,6 @@ export function StatusPage() {
   const [status, setStatus] = useState<SplunkStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [test, setTest] = useState<TestResult | null>(null);
 
   const load = (signal?: AbortSignal) =>
     api
@@ -51,9 +50,10 @@ export function StatusPage() {
 
   const testConnection = async () => {
     setBusy(true);
-    setTest(null);
     try {
-      setTest(await api.post<TestResult>(apiPath('/test'), {}, { silentSuccess: true }));
+      const result = await api.post<TestResult>(apiPath('/test'), {}, { silentSuccess: true });
+      if (result.ok) toast.success(result.message);
+      else toast.error(result.message);
     } catch {
       // erro exibido pelo toast do host
     } finally {
@@ -127,11 +127,6 @@ export function StatusPage() {
         <EmptyState action={configure}>
           Integração não configurada. Informe o endereço, as credenciais, a política e o usuário base do Splunk On-Call.
         </EmptyState>
-      )}
-      {test && (
-        <p role={test.ok ? 'status' : 'alert'} className={test.ok ? 'status' : 'alert'}>
-          {test.message}
-        </p>
       )}
       {status?.available && status.configured && (
         <>

@@ -38,6 +38,8 @@ const FAILED = run('r2', {
   counts: { created: 0, kept: 0, removed: 0, failed: 0, skipped: 0 },
 });
 
+const toast = { success: vi.fn(), warning: vi.fn(), error: vi.fn() };
+
 function setupHost(permissions: string[], routes: Record<string, unknown>) {
   const calls: [string, string, unknown?][] = [];
   const reply = <T,>(method: string, path: string, body?: unknown): Promise<T> => {
@@ -54,7 +56,7 @@ function setupHost(permissions: string[], routes: Record<string, unknown>) {
       patch: (path, body) => reply('PATCH', path, body),
       delete: (path) => reply('DELETE', path),
     },
-    toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() },
+    toast,
     useActiveTeam: () => ({ id: 't1', name: 'Infra' }),
     usePermissions: () => ({
       permissions,
@@ -128,9 +130,22 @@ describe('status com resultado da troca', () => {
     const user = userEvent.setup();
     renderAt('/ext/splunk-on-call');
     await user.click(await screen.findByRole('button', { name: 'Testar conexão' }));
-    expect((await screen.findByRole('alert')).textContent).toContain('recusou');
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Splunk recusou o API ID ou a API key.'));
+    expect(screen.queryByRole('alert')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Sincronizar agora' }));
     await waitFor(() => expect(host.writes().map(([m, p]) => `${m} ${p}`)).toEqual([`POST ${API}/test`, `POST ${API}/sync`]));
+  });
+
+  it('Testar conexão ok exibe toast de sucesso', async () => {
+    setupHost(ADMIN, {
+      ...activeStatus(OK),
+      [`POST ${API}/test`]: { ok: true, code: null, message: 'Conexão com o Splunk On-Call ok.' },
+    });
+    const user = userEvent.setup();
+    renderAt('/ext/splunk-on-call');
+    await user.click(await screen.findByRole('button', { name: 'Testar conexão' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Conexão com o Splunk On-Call ok.'));
+    expect(screen.queryByText('Conexão com o Splunk On-Call ok.')).toBeNull();
   });
 
   it('quem não tem sync:run não vê os botões', async () => {
