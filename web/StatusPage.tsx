@@ -122,6 +122,7 @@ export function StatusPage() {
       {status?.available && status.configured && (
         <>
           <FormSection title="Situação da integração" description="Como a chamada é trocada e quando a escala é lida.">
+<div>
             <p role="status">
               {status.enabled
                 ? `Integração ativa${status.handoffOffsetMinutes === undefined ? '' : `: a chamada troca ${handoffText(status.handoffOffsetMinutes)}`}.`
@@ -130,8 +131,10 @@ export function StatusPage() {
             {status.enabled && status.nextSyncAt && (
               <p className="muted">Próxima leitura da escala: {formatDateTime(status.nextSyncAt)}</p>
             )}
-          </FormSection>
+          </div>
+</FormSection>
           <FormSection title="Última sincronização">
+<div>
             {last ? (
               <>
                 <div className="ui-table-wrap">
@@ -183,7 +186,8 @@ export function StatusPage() {
                 Histórico de sincronizações
               </Link>
             </p>
-          </FormSection>
+          </div>
+</FormSection>
         </>
       )}
     </PluginPage>

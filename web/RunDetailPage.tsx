@@ -64,6 +64,7 @@ export function RunDetailPage() {
       crumbs={crumbs}
     >
       <FormSection title="Resultado" description="Situação da troca de quem recebe a chamada neste período.">
+<div>
         <p>
           <span className={`splunk-badge splunk-badge--${run.status}`}>{STATUS_LABEL[run.status]}</span>{' '}
           {runSummary(run)}
@@ -74,8 +75,10 @@ export function RunDetailPage() {
           </p>
         )}
         {run.fallbackApplied && <p className="muted">Os usuários de fallback foram avisados por e-mail.</p>}
-      </FormSection>
+      </div>
+</FormSection>
       <FormSection title="Turnos processados" description="O que foi feito em cada plantão do período.">
+<div>
       {run.assignments.length === 0 ? (
         <p className="muted">Nenhum turno processado.</p>
       ) : (
@@ -106,7 +109,8 @@ export function RunDetailPage() {
           </table>
         </div>
       )}
-      </FormSection>
+      </div>
+</FormSection>
     </PluginPage>
   );
 }
