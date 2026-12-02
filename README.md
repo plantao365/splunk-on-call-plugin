@@ -50,6 +50,12 @@ npm test
 npm run build   # compila server e web, roda o lint de estilo e gera o .p365
 ```
 
+`server/db.integration.test.ts` roda o SQL contra um Postgres real e só executa com `TEST_DATABASE_URL`. O banco precisa ter as migrações do app aplicadas (tabelas `shifts`, `schedules`, `users`, `team_members`, `teams`, `roles`); o teste cria e remove o schema `plugin_splunk_on_call` e os dados que semeia.
+
+```sh
+TEST_DATABASE_URL=postgres://usuario@localhost:5432/plantao_test npx vitest run server/db.integration
+```
+
 Os SDKs `@plantao365/plugin-sdk` e `@plantao365/web-sdk` vêm de `vendor/` (mesmo molde do plugin-emergency-contacts).
 
 ## Licença
