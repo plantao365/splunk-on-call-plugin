@@ -178,7 +178,7 @@ export function StatusPage() {
             ) : (
               <p className="muted">Nenhuma sincronização executada ainda.</p>
             )}
-            <p>
+            <p className="splunk-link-row">
               <Link to={HISTORY_PATH} className="btn sm">
                 Histórico de sincronizações
               </Link>

@@ -26,3 +26,7 @@
   justify-content: flex-end;
   gap: calc(var(--space) / 2);
 }
+
+.plg-splunk-on-call .splunk-link-row {
+  margin: var(--space) 0 0;
+}
