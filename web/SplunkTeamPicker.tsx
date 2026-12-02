@@ -48,12 +48,15 @@ export function SplunkTeamPicker({ current, onSaved }: Props) {
 
   if (!editing) {
     return (
-      <p className="ui-field ui-field--wide">
-        Time do Splunk: <strong>{teams?.find((t) => t.slug === current)?.name ?? current}</strong>{' '}
-        <button type="button" className="btn sm" onClick={() => setEditing(true)}>
-          Trocar
-        </button>
-      </p>
+      <div className="ui-field">
+        Time do Splunk
+        <div className="splunk-inline">
+          <strong className="splunk-value">{teams?.find((t) => t.slug === current)?.name ?? current}</strong>
+          <button type="button" className="btn sm" onClick={() => setEditing(true)}>
+            Trocar
+          </button>
+        </div>
+      </div>
     );
   }
   if (error) {
@@ -71,9 +74,9 @@ export function SplunkTeamPicker({ current, onSaved }: Props) {
     );
   }
   return (
-    <div className="ui-fields">
-      <label className="ui-field">
-        Time do Splunk
+    <label className="ui-field">
+      Time do Splunk
+      <span className="splunk-inline">
         <select value={slug} onChange={(e) => setSlug(e.target.value)}>
           {teams.map((t) => (
             <option key={t.slug} value={t.slug}>
@@ -81,10 +84,10 @@ export function SplunkTeamPicker({ current, onSaved }: Props) {
             </option>
           ))}
         </select>
-      </label>
-      <button type="button" className="btn" disabled={busy || !slug} onClick={() => void save()}>
-        Usar este time
-      </button>
-    </div>
+        <button type="button" className="btn" disabled={busy || !slug} onClick={() => void save()}>
+          Usar este time
+        </button>
+      </span>
+    </label>
   );
 }

@@ -111,3 +111,22 @@
   display: grid;
   gap: var(--space);
 }
+
+.plg-splunk-on-call .splunk-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--space) / 2);
+  min-height: 36px;
+}
+
+.plg-splunk-on-call .splunk-inline select {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.plg-splunk-on-call .splunk-value {
+  color: var(--text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}

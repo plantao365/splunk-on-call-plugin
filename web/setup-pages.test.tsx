@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { registerWebSdk, type PermissionRequirement } from '@plantao365/web-sdk';
@@ -89,13 +89,31 @@ describe('MembersPage', () => {
     const user = userEvent.setup();
     renderPage('/ext/splunk-on-call/members', <MembersPage />);
     expect(await screen.findByText('Vinculado: ana')).toBeTruthy();
-    expect(screen.getByText('Não encontrado')).toBeTruthy();
-    expect(screen.getByText('Convite pendente')).toBeTruthy();
+    const table = within(screen.getByRole('table', { name: 'Membros e vínculo com o Splunk' }));
+    expect(table.getByText('Não encontrado')).toBeTruthy();
+    expect(table.getByText('Convite pendente')).toBeTruthy();
     // Só quem falta no Splunk tem botão de convite.
     expect(screen.queryByRole('button', { name: 'Convidar Ana' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Convidar Bruno' }));
     await waitFor(() => expect(host.writes()).toHaveLength(1));
     expect(host.writes()[0]![1]).toBe(`${API}/splunk/members/m2/invite`);
+  });
+
+  it('busca por nome e filtra por situação, com aviso quando nada bate', async () => {
+    setupHost({
+      [`GET ${API}/config`]: { available: true, config: CONFIG },
+      [`GET ${API}/splunk/members`]: { members },
+    });
+    const user = userEvent.setup();
+    renderPage('/ext/splunk-on-call/members', <MembersPage />);
+    await screen.findByText('Vinculado: ana');
+    await user.type(screen.getByRole('searchbox'), 'bruno');
+    expect(screen.queryByText('Vinculado: ana')).toBeNull();
+    expect(screen.getByText('bruno@x.com')).toBeTruthy();
+    await user.selectOptions(screen.getByLabelText('Situação no Splunk'), 'linked');
+    expect(screen.getByText('Nenhum registro encontrado para os filtros aplicados.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+    expect(screen.getByText('Vinculado: ana')).toBeTruthy();
   });
 
   it('sem time do Splunk escolhido pede a escolha e não consulta os membros', async () => {
