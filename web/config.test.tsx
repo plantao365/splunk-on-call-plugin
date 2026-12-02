@@ -137,8 +137,8 @@ describe('formulário de configuração', () => {
     expect(screen.getAllByRole('alert').map((a) => a.textContent)).toEqual([
       'Informe a API ID para ativar.',
       'Informe a API key para ativar.',
-      'Escolha o usuário base para ativar.',
-      'Crie a política no Splunk (ou informe uma existente) para ativar.',
+      'Escolha o usuário base para ativar; a política é criada em seguida pelo plugin.',
+      'Clique em "Criar política no Splunk" (ou informe uma existente em Avançado) para ativar.',
     ]);
     expect(host.writes()).toEqual([]);
   });

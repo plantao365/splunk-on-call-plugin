@@ -304,8 +304,8 @@ export function validateConfig(values: ConfigValues, config: SplunkConfig): Conf
     }
   } else if (values.enabled) errors.apiUrl = 'Informe o endereço da API para ativar.';
   if (values.enabled) {
-    if (!values.escalationPolicy.trim()) errors.escalationPolicy = 'Crie a política no Splunk (ou informe uma existente) para ativar.';
-    if (!values.baseUsername.trim()) errors.baseUsername = 'Escolha o usuário base para ativar.';
+    if (!values.escalationPolicy.trim()) errors.escalationPolicy = 'Clique em "Criar política no Splunk" (ou informe uma existente em Avançado) para ativar.';
+    if (!values.baseUsername.trim()) errors.baseUsername = 'Escolha o usuário base para ativar; a política é criada em seguida pelo plugin.';
     for (const field of REQUIRED_SECRET_FIELDS) {
       if (!values[field].trim() && !config.secrets[field].set) {
         errors[field] = `Informe a ${SECRET_LABEL[field]} para ativar.`;

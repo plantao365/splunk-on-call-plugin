@@ -436,6 +436,7 @@ export function ConfigForm() {
         {config.secrets.apiId.set && config.secrets.apiKey.set && !canManagePolicy && (
           <p className="muted">Escolha o time e o usuário base para criar a política.</p>
         )}
+        {fieldError('escalationPolicy')}
         <details>
           <summary>Avançado: usar uma política que já existe</summary>
           <label className="ui-field">
@@ -449,7 +450,6 @@ export function ConfigForm() {
             />
           </label>
         </details>
-        {fieldError('escalationPolicy')}
       </FormSection>
       <FormSection title="Ativação">
         <label className="ui-choice">
