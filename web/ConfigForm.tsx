@@ -227,9 +227,10 @@ export function ConfigForm() {
             {fieldError('escalationPolicy')}
           </label>
           <label className="ui-field">
-            Usuário base da política (username no Splunk)
+            Usuário base da política
             <input
               type="text"
+              placeholder="username no Splunk"
               value={values.baseUsername}
               aria-invalid={errors.baseUsername ? true : undefined}
               onChange={(e) => set({ baseUsername: e.target.value })}
@@ -345,29 +346,36 @@ export function ConfigForm() {
             />
             {fieldError('fallbackDelayMinutes')}
           </label>
-          <fieldset className="ui-field ui-field--wide">
-            <legend>Membros avisados</legend>
-            {members.length === 0 && <p>Nenhum membro ativo na equipe.</p>}
-            {members.map((m) => (
-              <label key={m.id}>
-                <input
-                  type="checkbox"
-                  checked={values.fallbackUserIds.includes(m.id)}
-                  onChange={() => toggleMember(m.id)}
-                />{' '}
-                {m.name}
-              </label>
-            ))}
-          </fieldset>
         </div>
+        <fieldset className="ui-choice-group">
+          <legend>Membros avisados</legend>
+          {members.length === 0 ? (
+            <p className="muted">Nenhum membro ativo na equipe.</p>
+          ) : (
+            <ul className="ui-choice-list" aria-label="Membros avisados">
+              {members.map((m) => (
+                <li key={m.id}>
+                  <label className="ui-choice">
+                    <input
+                      type="checkbox"
+                      checked={values.fallbackUserIds.includes(m.id)}
+                      onChange={() => toggleMember(m.id)}
+                    />
+                    {m.name}
+                  </label>
+                </li>
+              ))}
+            </ul>
+          )}
+        </fieldset>
       </FormSection>
       <FormSection title="Ativação">
-        <label>
+        <label className="ui-choice">
           <input
             type="checkbox"
             checked={values.enabled}
             onChange={(e) => set({ enabled: e.target.checked })}
-          />{' '}
+          />
           Integração ativa para esta equipe
         </label>
       </FormSection>
