@@ -1,3 +1,8 @@
+# [v1.3.1](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.3.0...v1.3.1) (2026-12-02)
+
+## 🐛 Bug Fixes
+- [`86f9fbf`](https://github.com/plantao365/splunk-on-call-plugin/commit/86f9fbf)  fix(sync): grava assignments do histórico como array jsonb
+
 # [v1.3.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.2.0...v1.3.0) (2026-12-02)
 
 ## ✨ New Features
