@@ -151,7 +151,7 @@ describe('formulário de configuração', () => {
     await user.type(screen.getByLabelText('API ID'), 'id-1');
     await user.type(screen.getByLabelText('API key'), 'key-2');
     await user.type(screen.getByLabelText(/^Política de escalonamento/), 'pol-abc');
-    await user.click(screen.getByRole('tab', { name: 'Troca e escalonamento' }));
+    await user.click(screen.getByRole('tab', { name: 'Escalonamento' }));
     await user.click(screen.getByLabelText('Ana'));
     await user.click(screen.getByRole('button', { name: 'Salvar' }));
     await waitFor(() =>
@@ -185,7 +185,7 @@ describe('formulário de configuração', () => {
     expect(apiKey.type).toBe('password');
     expect(apiKey.placeholder).toContain('••••2222');
 
-    await user.click(screen.getByRole('tab', { name: 'Troca e escalonamento' }));
+    await user.click(screen.getByRole('tab', { name: 'Escalonamento' }));
     await user.clear(screen.getByLabelText(/Escalar para o fallback/));
     await user.type(screen.getByLabelText(/Escalar para o fallback/), '10');
     await user.click(screen.getByRole('button', { name: 'Salvar' }));
@@ -199,7 +199,7 @@ describe('formulário de configuração', () => {
     const host = setupHost(ADMIN, loadRoutes(CONFIGURED));
     const user = userEvent.setup();
     renderAt('/ext/splunk-on-call/config');
-    await user.click(await screen.findByRole('tab', { name: 'Troca e escalonamento' }));
+    await user.click(await screen.findByRole('tab', { name: 'Escalonamento' }));
     await user.selectOptions(await screen.findByLabelText('Momento da troca'), 'before');
     const minutes = screen.getByLabelText('Minutos de diferença');
     await user.clear(minutes);
@@ -214,7 +214,7 @@ describe('formulário de configuração', () => {
     const host = setupHost(ADMIN, loadRoutes(CONFIGURED));
     const user = userEvent.setup();
     renderAt('/ext/splunk-on-call/config');
-    await user.click(await screen.findByRole('tab', { name: 'Troca e escalonamento' }));
+    await user.click(await screen.findByRole('tab', { name: 'Escalonamento' }));
     await user.selectOptions(await screen.findByLabelText('Momento da troca'), 'after');
     const minutes = screen.getByLabelText('Minutos de diferença');
     await user.clear(minutes);
@@ -261,7 +261,7 @@ describe('abas da configuração', () => {
     const host = setupHost(ADMIN, loadRoutes(CONFIGURED));
     const user = userEvent.setup();
     renderAt('/ext/splunk-on-call/config');
-    await user.click(await screen.findByRole('tab', { name: 'Troca e escalonamento' }));
+    await user.click(await screen.findByRole('tab', { name: 'Escalonamento' }));
     const minutes = screen.getByLabelText('Minutos de diferença');
     await user.clear(minutes);
     await user.type(minutes, '999');
@@ -269,7 +269,7 @@ describe('abas da configuração', () => {
     expect(screen.queryByLabelText('Minutos de diferença')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Salvar' }));
     expect(screen.getByText('Informe entre 0 e 720 minutos.')).toBeTruthy();
-    expect(screen.getByRole('tab', { name: 'Troca e escalonamento', selected: true })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Escalonamento', selected: true })).toBeTruthy();
     expect(host.writes()).toEqual([]);
   });
 

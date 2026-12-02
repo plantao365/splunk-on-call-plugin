@@ -159,7 +159,7 @@ export function ReminderForm() {
           </div>
           {!problem && <p className="muted">Sairá: {whenText(draft.kind, ruleOf(draft).minutes)}.</p>}
         </FormSection>
-        <FormSection title="Quem recebe" description="O fallback é o definido na aba Troca e escalonamento.">
+        <FormSection title="Quem recebe" description="O fallback é o definido na aba Escalonamento.">
           <label className="ui-choice">
             <input type="checkbox" checked={draft.assignee} onChange={(e) => patch({ assignee: e.target.checked })} />
             Plantonista

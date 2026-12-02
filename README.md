@@ -45,7 +45,7 @@ A rotation só define a janela de cobertura; quem atende em cada plantão contin
 
 ## Avisos por e-mail do plantão
 
-Em **Splunk > Configurar > aba Avisos**, listagem de regras (até 10) por equipe, com cadastro em tela própria (**Novo aviso**): *antes de o plantão começar* (de 1 minuto a 7 dias), *no início* e *depois que termina* (0 = no fim, até 7 dias), cada uma para o **plantonista** e/ou o **fallback** (o mesmo definido na aba Troca e escalonamento). Há uma sugestão (24 h e 1 h antes e no início). Sem regras, nada é enviado.
+Em **Splunk > Configurar > aba Avisos**, listagem de regras (até 10) por equipe, com cadastro em tela própria (**Novo aviso**): *antes de o plantão começar* (de 1 minuto a 7 dias), *no início* e *depois que termina* (0 = no fim, até 7 dias), cada uma para o **plantonista** e/ou o **fallback** (o mesmo definido na aba Escalonamento). Há uma sugestão (24 h e 1 h antes e no início). Sem regras, nada é enviado.
 
 - Rodam no job de 1 minuto e dependem só da escala publicada, não do Splunk nem de credenciais.
 - Cada aviso sai uma vez por turno, regra e pessoa (`reminder_log`, mais `dedupeKey` na outbox do kernel). Editar o turno ou o job rodar de novo não repete e-mail já enviado.

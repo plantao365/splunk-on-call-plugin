@@ -27,7 +27,7 @@ import {
 type TabId = 'connection' | 'escalation' | 'reminders';
 const TABS: { id: TabId; label: string }[] = [
   { id: 'connection', label: 'Conexão' },
-  { id: 'escalation', label: 'Troca e escalonamento' },
+  { id: 'escalation', label: 'Escalonamento' },
   { id: 'reminders', label: 'Avisos' },
 ];
 /** Aba de cada campo, na ordem em que aparecem (a primeira com erro é aberta ao salvar). */
@@ -83,6 +83,7 @@ export function ConfigForm() {
   const [policyBusy, setPolicyBusy] = useState(false);
   const [teamUsers, setTeamUsers] = useState<TeamUser[] | null>(null);
   const [usersError, setUsersError] = useState<string | null>(null);
+  const [handoffOpen, setHandoffOpen] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
   const [openHelp, setOpenHelp] = useState<SecretField | null>(null);
@@ -464,42 +465,6 @@ export function ConfigForm() {
       )}
       {tab === 'escalation' && (
         <>
-      <FormSection
-        title="Troca da chamada"
-        description="O plugin lê a escala publicada e troca quem recebe a chamada em cada plantão. Defina se a troca acontece antes ou depois do início do turno."
-      >
-        <div className="ui-fields">
-          <label className="ui-field">
-            Momento da troca
-            <select
-              value={values.handoffDirection}
-              onChange={(e) => set({ handoffDirection: e.target.value as HandoffDirection })}
-            >
-              {(Object.keys(HANDOFF_DIRECTION_LABEL) as HandoffDirection[]).map((d) => (
-                <option key={d} value={d}>
-                  {HANDOFF_DIRECTION_LABEL[d]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="ui-field">
-            Minutos de diferença
-            <input
-              type="number"
-              min={0}
-              max={MAX_OFFSET_MINUTES}
-              value={values.handoffMinutes}
-              aria-invalid={errors.handoffMinutes ? true : undefined}
-              onChange={(e) => set({ handoffMinutes: e.target.value })}
-            />
-            {fieldError('handoffMinutes')}
-          </label>
-          <p className="ui-field ui-field--wide muted">
-            Hoje: a chamada troca {handoffText(handoffOffsetOf(values))}. Com 0 minutos, a troca é
-            exatamente no início. O fim de cada plantão acompanha a mesma diferença.
-          </p>
-        </div>
-      </FormSection>
       <FormSection title="Escalonamento" description="A chamada toca primeiro para o plantonista; se ele não atender no tempo abaixo, escala para o fallback. Quem também é avisado quando a troca falha.">
         <div className="ui-fields">
           <label className="ui-field">
@@ -537,6 +502,48 @@ export function ConfigForm() {
           )}
         </fieldset>
       </FormSection>
+      <details
+        open={handoffOpen || config.handoffOffsetMinutes !== 0 || Boolean(errors.handoffMinutes)}
+        onToggle={(e) => setHandoffOpen(e.currentTarget.open)}
+      >
+        <summary>Avançado: horário da troca no Splunk</summary>
+      <FormSection
+        title="Horário da troca no Splunk"
+        description="Por padrão a chamada troca exatamente no início do plantão. Ajuste só se precisar antecipar ou atrasar a troca no Splunk. Não envia e-mail: para avisar as pessoas, use a aba Avisos."
+      >
+        <div className="ui-fields">
+          <label className="ui-field">
+            Momento da troca
+            <select
+              value={values.handoffDirection}
+              onChange={(e) => set({ handoffDirection: e.target.value as HandoffDirection })}
+            >
+              {(Object.keys(HANDOFF_DIRECTION_LABEL) as HandoffDirection[]).map((d) => (
+                <option key={d} value={d}>
+                  {HANDOFF_DIRECTION_LABEL[d]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="ui-field">
+            Minutos de diferença
+            <input
+              type="number"
+              min={0}
+              max={MAX_OFFSET_MINUTES}
+              value={values.handoffMinutes}
+              aria-invalid={errors.handoffMinutes ? true : undefined}
+              onChange={(e) => set({ handoffMinutes: e.target.value })}
+            />
+            {fieldError('handoffMinutes')}
+          </label>
+          <p className="ui-field ui-field--wide muted">
+            Hoje: a chamada troca {handoffText(handoffOffsetOf(values))}. O fim de cada plantão acompanha a
+            mesma diferença.
+          </p>
+        </div>
+      </FormSection>
+      </details>
         </>
       )}
       {tab === 'reminders' && (
