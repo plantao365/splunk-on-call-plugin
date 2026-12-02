@@ -8,7 +8,7 @@
    npm run typecheck && npm test && npm run build
    ```
 3. Mantenha mudanças pequenas e com testes (`*.test.ts(x)` ao lado do código).
-4. Mudanças de banco: novo par `NNNN_nome.up.sql` / `.down.sql` em `migrations/`; nunca edite uma migração já publicada. As tabelas ficam no schema `plugin_splunk_on_call`.
+4. Mudanças de banco: novo par `NNNN_nome.up.sql` / `.down.sql` em `migrations/`; nunca edite uma migração já publicada. Da 0006 em diante o SQL deve ser idempotente (`if not exists` / `if exists` em tabela, índice e coluna); `server/migrations.test.ts` confere. As tabelas ficam no schema `plugin_splunk_on_call`.
 5. Faça o merge do PR com **merge commit**, sem squash: o semantic-release lê o tipo de cada commit.
 
 ## Convenções
