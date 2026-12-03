@@ -23,10 +23,15 @@ import {
 /** O Splunk não aceita override com menos de 30 minutos de antecedência (folga de 5). */
 export const MIN_LEAD_MS = 35 * 60_000;
 const LOCK_MINUTES = 15;
+/** Tempo máximo de uma execução; o que sobrar fica `deferred` e uma nova execução é pedida. */
+export const RUN_BUDGET_MS = 10 * 60_000;
+/** Renova a trava a cada tanto de trabalho, para a execução longa não perdê-la. */
+const HEARTBEAT_MS = 5 * 60_000;
 
 export type SyncTrigger = 'scheduled' | 'manual' | 'schedule-impact';
 export type RunStatus = 'success' | 'partial' | 'failed' | 'skipped';
-export type AssignmentAction = 'created' | 'kept' | 'removed' | 'failed' | 'skipped';
+/** `deferred`: ficou para a próxima execução porque o tempo desta acabou (não é falha). */
+export type AssignmentAction = 'created' | 'kept' | 'removed' | 'failed' | 'skipped' | 'deferred';
 
 export interface Shift {
   startsAt: Date;
@@ -104,7 +109,7 @@ export function reconcile(desired: Desired[], managed: Managed[], now: Date): Pl
   return plan;
 }
 
-const SYSTEMIC: ProviderErrorCode[] = ['auth', 'forbidden', 'rate_limited', 'unavailable'];
+const SYSTEMIC: ProviderErrorCode[] = ['auth', 'forbidden', 'rate_limited', 'unavailable', 'circuit_open'];
 
 export interface SyncDeps {
   withSchema<T>(fn: (tx: PluginSql) => Promise<T>): Promise<T>;
@@ -255,7 +260,22 @@ export async function syncTeam(
   let errorCode: string | null = null;
   let errorMessage: string | null = null;
   let changed = false;
+  let deferred = 0;
+  let lastBeat = startedAt.getTime();
   let status: RunStatus = 'success';
+
+  /** Antes de cada chamada: renova a trava; false = orçamento estourado, o item fica para depois. */
+  const hasTime = async (): Promise<boolean> => {
+    const elapsed = deps.now().getTime() - startedAt.getTime();
+    if (elapsed > RUN_BUDGET_MS) return false;
+    if (deps.now().getTime() - lastBeat >= HEARTBEAT_MS) {
+      lastBeat = deps.now().getTime();
+      await deps.withSchema(
+        (tx) => tx`update team_config set sync_lock_until = now() + ${`${LOCK_MINUTES} minutes`}::interval where team_id = ${teamId}`,
+      );
+    }
+    return true;
+  };
 
   try {
     const provider = deps.createProvider({
@@ -310,6 +330,11 @@ export async function syncTeam(
     }
 
     for (const d of plan.create) {
+      if (!(await hasTime())) {
+        deferred++;
+        results.push({ ...describe(d.shift, d.username), action: 'deferred' });
+        continue;
+      }
       let publicId: string | null = null;
       try {
         publicId = await provider.createOverride({
@@ -337,6 +362,11 @@ export async function syncTeam(
     }
 
     for (const m of plan.remove) {
+      if (!(await hasTime())) {
+        deferred++;
+        results.push({ ...removedRow(m), action: 'deferred' });
+        continue;
+      }
       try {
         await provider.deleteOverride(m.publicId);
         await deps.withSchema((tx) => tx`delete from managed_overrides where public_id = ${m.publicId}`);
@@ -363,6 +393,9 @@ export async function syncTeam(
       }
     }
 
+    if (deferred > 0) {
+      errorMessage = `${deferred} item(ns) adiado(s) para a próxima execução (tempo desta execução esgotado).`;
+    }
     const failures = results.filter((r) => r.action === 'failed' || r.action === 'skipped').length;
     if (results.length === 0) {
       status = 'skipped';
@@ -400,7 +433,10 @@ export async function syncTeam(
               ${JSON.stringify(results)}::text::jsonb, ${errorCode}, ${errorMessage}, ${startedAt}, ${finishedAt})
       returning id::text as id`;
     // Falha numa execução disparada por mudança na escala: pede nova tentativa daqui a ~1 hora.
-    if (trigger === 'schedule-impact' && (status === 'failed' || status === 'partial')) {
+    if (deferred > 0 && status !== 'failed') {
+      // Continua o que sobrou logo (depois do debounce), sem esperar a releitura periódica.
+      await tx`update team_config set sync_lock_until = null, sync_requested_at = now() where team_id = ${teamId}`;
+    } else if (trigger === 'schedule-impact' && (status === 'failed' || status === 'partial')) {
       await tx`
         update team_config
         set sync_lock_until = null, sync_requested_at = now() + interval '58 minutes'
@@ -420,6 +456,14 @@ export async function syncTeam(
     };
   });
 }
+
+const removedRow = (m: Managed) => ({
+  start: m.startsAt.toISOString(),
+  end: m.endsAt.toISOString(),
+  userId: null,
+  userName: null,
+  splunkUsername: m.assignedUsername,
+});
 
 const describe = (shift: Shift, splunkUsername: string | null) => ({
   start: shift.startsAt.toISOString(),

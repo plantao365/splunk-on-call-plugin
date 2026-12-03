@@ -5,7 +5,8 @@ export type ProviderErrorCode =
   | 'not_found' // 404: policy, usuário ou override inexistente
   | 'invalid' // 400/422: pedido recusado pelo Splunk
   | 'rate_limited' // 429 depois das tentativas
-  | 'unavailable'; // 5xx, rede ou timeout depois das tentativas
+  | 'unavailable' // 5xx, rede ou timeout depois das tentativas
+  | 'circuit_open'; // pausa do circuit breaker depois de falhas repetidas
 
 export class ProviderError extends Error {
   constructor(

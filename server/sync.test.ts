@@ -126,6 +126,10 @@ function fakeWorld(world: World) {
   const writes: { sql: string; params: unknown[] }[] = [];
   const tx = ((strings: TemplateStringsArray, ...params: unknown[]) => {
     const sql = strings.join('?');
+    if (sql.includes('set sync_lock_until = now()') && !sql.includes('sync_requested_at = null')) {
+      writes.push({ sql, params }); // renovação (heartbeat) da trava
+      return Promise.resolve([]);
+    }
     if (sql.includes('set sync_lock_until = now()')) {
       return Promise.resolve(world.locked === false ? [] : [{ team_id: 't1' }]);
     }
@@ -434,5 +438,50 @@ describe('idempotência do sync', () => {
     expect(t.provider.createOverride).not.toHaveBeenCalled();
     expect(t.provider.deleteOverride).toHaveBeenCalledTimes(1);
     expect(t.provider.deleteOverride).toHaveBeenCalledWith('ovr-b');
+  });
+});
+
+describe('orçamento de tempo e heartbeat', () => {
+  const rows = [FUTURE, NEXT].map((s) => ({ starts_at: s.startsAt, ends_at: s.endsAt, user_id: s.userId, name: s.userName, email: s.email }));
+
+  /** Cada override criado "demora" `minutes`: o relógio do sync anda junto. */
+  function slow(minutes: number) {
+    let clock = NOW.getTime();
+    const t = setup(
+      { config: configRow(), shifts: rows },
+      { createOverride: vi.fn(async () => { clock += minutes * 60_000; return `ovr-${clock}`; }) },
+    );
+    t.deps.now = () => new Date(clock);
+    return t;
+  }
+
+  it('estourou o tempo: o resto fica adiado, não é falha, e pede nova execução', async () => {
+    const t = slow(11);
+    const result = await syncTeam(t.deps, 't1', 'manual');
+    expect(result.assignments.map((a) => a.action)).toEqual(['created', 'deferred']);
+    expect(result.status).toBe('success');
+    expect(result.message).toContain('adiado');
+    expect(result.fallbackApplied).toBe(false);
+    expect(t.emails).toHaveLength(0);
+    expect(t.provider.createOverride).toHaveBeenCalledTimes(1);
+    expect(t.writes.some((w) => w.sql.includes('sync_requested_at = now()'))).toBe(true);
+  });
+
+  it('dentro do orçamento mas além de 5 min: renova a trava e conclui tudo', async () => {
+    const t = slow(6);
+    const result = await syncTeam(t.deps, 't1', 'manual');
+    expect(result.assignments.map((a) => a.action)).toEqual(['created', 'created']);
+    expect(t.writes.some((w) => w.sql.includes('set sync_lock_until = now()'))).toBe(true);
+    expect(t.writes.some((w) => w.sql.includes('sync_requested_at = now()'))).toBe(false);
+  });
+
+  it('circuito aberto é falha sistêmica: aborta e registra, como uma indisponibilidade', async () => {
+    const t = setup(
+      { config: configRow(), shifts: rows },
+      { healthCheck: vi.fn(async () => { throw new ProviderError('circuit_open', 'pausado', undefined); }) },
+    );
+    const result = await syncTeam(t.deps, 't1', 'scheduled');
+    expect(result.status).toBe('failed');
+    expect(result.message).toBe('pausado');
   });
 });

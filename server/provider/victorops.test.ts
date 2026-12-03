@@ -1,13 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
+import { createBreaker } from './breaker.js';
 import { createVictorOpsProvider } from './victorops.js';
 import { ProviderError } from './types.js';
 
-type Reply = { status: number; body?: unknown } | Error;
+type Reply = { status: number; body?: unknown; headers?: Record<string, string> } | Error;
 
 /** fetch falso: responde na ordem e guarda cada chamada. */
-function setup(replies: Reply[]) {
+function setup(replies: Reply[], extra: Partial<Parameters<typeof createVictorOpsProvider>[0]> = {}) {
   const calls: { url: string; init: RequestInit }[] = [];
   const queue = [...replies];
+  const breaker = createBreaker();
   const sleeps: number[] = [];
   let clock = 0;
   const fetchImpl = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
@@ -17,6 +19,7 @@ function setup(replies: Reply[]) {
     if (reply instanceof Error) throw reply;
     return new Response(reply.body === undefined ? null : JSON.stringify(reply.body), {
       status: reply.status,
+      headers: reply.headers,
     });
   }) as unknown as typeof fetch;
   const provider = createVictorOpsProvider({
@@ -24,14 +27,17 @@ function setup(replies: Reply[]) {
     apiId: 'ID-SECRETO',
     apiKey: 'KEY-SECRETA',
     fetchImpl,
+    random: () => 0.5,
+    breaker,
     sleep: (ms) => {
       sleeps.push(ms);
       clock += ms;
       return Promise.resolve();
     },
     now: () => clock,
+    ...extra,
   });
-  return { provider, calls, sleeps };
+  return { provider, calls, sleeps, breaker, advance: (ms: number) => (clock += ms) };
 }
 
 describe('autenticação e rotas', () => {
@@ -259,5 +265,55 @@ describe('idempotência', () => {
     expect(await p.provider.listPolicies()).toEqual([{ slug: 'pol', name: 'P', teamSlug: 'tm' }]);
     const r = setup([{ status: 200, body: { routingKeys: [{ routingKey: 'rk', targets: [{ policySlug: 'pol' }] }] } }]);
     expect(await r.provider.listRoutingKeys()).toEqual([{ routingKey: 'rk', policySlugs: ['pol'] }]);
+  });
+});
+
+describe('backoff e circuit breaker', () => {
+  it('jitter de ±25% no backoff', async () => {
+    const lo = setup([{ status: 503 }, { status: 200, body: {} }], { random: () => 0 });
+    await lo.provider.healthCheck('p');
+    expect(lo.sleeps).toContain(750);
+    const hi = setup([{ status: 503 }, { status: 200, body: {} }], { random: () => 0.999 });
+    await hi.provider.healthCheck('p');
+    expect(hi.sleeps).toContain(1250);
+  });
+
+  it('Retry-After curto é respeitado; longo desiste sem martelar', async () => {
+    const short = setup([{ status: 429, headers: { 'retry-after': '5' } }, { status: 200, body: {} }]);
+    await short.provider.healthCheck('p');
+    expect(short.sleeps).toContain(5000);
+    const long = setup([{ status: 429, headers: { 'retry-after': '120' } }]);
+    await expect(long.provider.healthCheck('p')).rejects.toMatchObject({ code: 'rate_limited' });
+    expect(long.calls).toHaveLength(1);
+  });
+
+  it('401 pausa por 15 min sem chamar o Splunk; depois libera', async () => {
+    const t = setup([{ status: 401 }, { status: 200, body: {} }]);
+    await expect(t.provider.healthCheck('p')).rejects.toMatchObject({ code: 'auth' });
+    await expect(t.provider.healthCheck('p')).rejects.toMatchObject({ code: 'circuit_open' });
+    expect(t.calls).toHaveLength(1);
+    t.advance(15 * 60_000 + 1);
+    await t.provider.healthCheck('p');
+    expect(t.calls).toHaveLength(2);
+  });
+
+  it('3 falhas sistêmicas seguidas abrem o circuito; a de teste que falha reabre com pausa dobrada', async () => {
+    const down = () => [{ status: 500 }, { status: 500 }, { status: 500 }] as Reply[];
+    const t = setup([...down(), ...down(), ...down(), ...down(), { status: 500 }, { status: 500 }, { status: 500 }]);
+    for (let i = 0; i < 3; i++) await expect(t.provider.healthCheck('p')).rejects.toMatchObject({ code: 'unavailable' });
+    const callsWhenOpen = t.calls.length;
+    await expect(t.provider.healthCheck('p')).rejects.toMatchObject({ code: 'circuit_open' });
+    expect(t.calls).toHaveLength(callsWhenOpen);
+    t.advance(2 * 60_000 + 1); // 1ª pausa: 2 min
+    await expect(t.provider.healthCheck('p')).rejects.toMatchObject({ code: 'unavailable' }); // chamada de teste falha
+    t.advance(2 * 60_000 + 1);
+    await expect(t.provider.healthCheck('p')).rejects.toMatchObject({ code: 'circuit_open' }); // agora 4 min
+  });
+
+  it('sucesso fecha o circuito', async () => {
+    const t = setup([{ status: 500 }, { status: 500 }, { status: 500 }, { status: 200, body: {} }, { status: 200, body: {} }]);
+    await expect(t.provider.healthCheck('p')).rejects.toBeInstanceOf(ProviderError);
+    await t.provider.healthCheck('p');
+    expect(t.breaker.pausedFor(0)).toBe(0);
   });
 });

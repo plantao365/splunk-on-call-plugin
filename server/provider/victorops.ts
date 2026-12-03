@@ -1,3 +1,4 @@
+import { breakerFor, type Breaker } from './breaker.js';
 import {
   ProviderError,
   type OnCallProvider,
@@ -30,6 +31,8 @@ import {
 
 const MIN_INTERVAL_MS = 550;
 const RETRY_DELAYS_MS = [1000, 3000];
+/** Maior `Retry-After` que vale esperar dentro da chamada; acima disso desiste em vez de martelar. */
+const MAX_RETRY_WAIT_MS = 15000;
 const TIMEOUT_MS = 15000;
 
 export interface VictorOpsOptions {
@@ -39,7 +42,16 @@ export interface VictorOpsOptions {
   fetchImpl?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
+  /** Sorteio em [0, 1) para o jitter do backoff (injetável nos testes). */
+  random?: () => number;
+  breaker?: Breaker;
 }
+
+/** `Retry-After` em segundos (a forma em data HTTP é ignorada). */
+const retryAfterMs = (res: Response | null): number | undefined => {
+  const n = Number(res?.headers.get('retry-after'));
+  return Number.isFinite(n) && n > 0 ? n * 1000 : undefined;
+};
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -70,6 +82,8 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
   const fetchImpl = options.fetchImpl ?? fetch;
   const sleep = options.sleep ?? defaultSleep;
   const now = options.now ?? Date.now;
+  const random = options.random ?? Math.random;
+  const breaker = options.breaker ?? breakerFor(options.baseUrl, options.apiId, options.apiKey);
   const base = options.baseUrl.replace(/\/+$/, '');
   let chain: Promise<unknown> = Promise.resolve();
   let lastCall = 0;
@@ -116,6 +130,13 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
    * reconcilia com o que existe no Splunk.
    */
   const request = async (method: string, path: string, body?: unknown): Promise<Response> => {
+    const paused = breaker.pausedFor(now());
+    if (paused > 0) {
+      throw new ProviderError(
+        'circuit_open',
+        `Splunk pausado após falhas repetidas; nova tentativa em ${Math.ceil(paused / 60_000)} min.`,
+      );
+    }
     for (let attempt = 0; ; attempt++) {
       let res: Response | null = null;
       try {
@@ -125,16 +146,26 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
       }
       const ambiguous = res === null || res.status >= 500;
       const retryable = res === null || res.status === 429 || res.status >= 500;
-      if (method === 'POST' && ambiguous) {
-        throw new ProviderError(
-          'unavailable',
-          res ? `Splunk indisponível (HTTP ${res.status}); o recurso pode ter sido criado.` : 'Splunk inacessível (rede ou tempo esgotado); o recurso pode ter sido criado.',
-          res?.status,
-        );
+      if (!retryable) {
+        if (res!.status === 401) breaker.failure(now(), 'auth');
+        else breaker.success();
+        return res!;
       }
-      if (!retryable) return res!;
+      const retryAfter = retryAfterMs(res);
       const delay = RETRY_DELAYS_MS[attempt];
-      if (delay === undefined) {
+      const giveUp =
+        (method === 'POST' && ambiguous) || delay === undefined || (retryAfter !== undefined && retryAfter > MAX_RETRY_WAIT_MS);
+      if (giveUp) {
+        breaker.failure(now(), 'systemic');
+        if (method === 'POST' && ambiguous) {
+          throw new ProviderError(
+            'unavailable',
+            res
+              ? `Splunk indisponível (HTTP ${res.status}); o recurso pode ter sido criado.`
+              : 'Splunk inacessível (rede ou tempo esgotado); o recurso pode ter sido criado.',
+            res?.status,
+          );
+        }
         if (res?.status === 429) throw new ProviderError('rate_limited', 'Splunk: limite de chamadas excedido.', 429);
         throw new ProviderError(
           'unavailable',
@@ -142,7 +173,8 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
           res?.status,
         );
       }
-      await sleep(delay);
+      // Jitter de ±25% evita equipes retentando juntas; nunca espera menos que o Retry-After.
+      await sleep(Math.max(retryAfter ?? 0, Math.round(delay * (0.75 + random() * 0.5))));
     }
   };
 
