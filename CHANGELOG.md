@@ -1,3 +1,9 @@
+# [v1.11.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.10.0...v1.11.0) (2026-12-03)
+
+## ✨ New Features
+- [`980627e`](https://github.com/plantao365/splunk-on-call-plugin/commit/980627e)  feat(events): ressincroniza ao mudar férias, folga e horário de trabalho 
+- [`7909755`](https://github.com/plantao365/splunk-on-call-plugin/commit/7909755)  feat(workhours): chama todos os membros disponíveis na jornada de trabalho
+
 # [v1.10.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.9.1...v1.10.0) (2026-12-03)
 
 ## ✨ New Features
