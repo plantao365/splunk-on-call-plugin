@@ -1,3 +1,8 @@
+# [v1.9.1](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.9.0...v1.9.1) (2026-12-03)
+
+## 🐛 Bug Fixes
+- [`52c3868`](https://github.com/plantao365/splunk-on-call-plugin/commit/52c3868)  fix(web): prefixa variável da badge com --plg- para passar no lint de estilo
+
 # [v1.9.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.8.0...v1.9.0) (2026-12-03)
 
 ## ✨ New Features
