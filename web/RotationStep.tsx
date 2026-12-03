@@ -3,10 +3,9 @@ import { Link } from 'react-router';
 import { api, FormSection } from '@plantao365/web-sdk';
 import { apiPath, SCHEDULE_TIMES_PATH, tabPath, type SplunkConfig } from './types';
 
-/** Etapa Rotação: horários (lidos do cadastro de escala), criação no Splunk e routing key. */
+/** Etapa Rotação: horários (lidos do cadastro de escala), criação no Splunk. */
 export function RotationStep({ config, onChange }: { config: SplunkConfig; onChange(config: SplunkConfig): void }) {
   const [remoteBusy, setRemoteBusy] = useState(false);
-  const [routingKey, setRoutingKey] = useState('');
 
   const createRotation = async () => {
     setRemoteBusy(true);
@@ -17,24 +16,6 @@ export function RotationStep({ config, onChange }: { config: SplunkConfig; onCha
         { successMessage: 'Rotação pronta no Splunk.' },
       );
       onChange({ ...config, rotationSlug: slug, rotationOutdated: outdated === true });
-    } catch {
-      // erro exibido pelo toast do host
-    } finally {
-      setRemoteBusy(false);
-    }
-  };
-
-  const linkKey = async () => {
-    setRemoteBusy(true);
-    try {
-      const typed = routingKey.trim();
-      await api.post(apiPath('/routing-key'), typed ? { routingKey: typed } : {}, {
-        successMessage: 'Routing key ligada à política.',
-      });
-      if (typed) {
-        onChange({ ...config, secrets: { ...config.secrets, routingKey: { set: true, hint: `••••${typed.slice(-4)}` } } });
-      }
-      setRoutingKey('');
     } catch {
       // erro exibido pelo toast do host
     } finally {
@@ -108,33 +89,6 @@ export function RotationStep({ config, onChange }: { config: SplunkConfig; onCha
                 </button>
               </span>
             </div>
-            {config.escalationPolicy && (
-              <div className="ui-field ui-field--wide">
-                <label htmlFor="splunk-routing-key">Routing key</label>
-                <span className="splunk-inline">
-                  <input
-                    id="splunk-routing-key"
-                    type="password"
-                    autoComplete="off"
-                    value={routingKey}
-                    placeholder={
-                      config.secrets.routingKey.set
-                        ? `${config.secrets.routingKey.hint ?? '••••'} (em branco usa a salva)`
-                        : 'Nome da routing key a criar'
-                    }
-                    onChange={(e) => setRoutingKey(e.target.value)}
-                  />
-                  <button
-                    type="button"
-                    className="btn sm"
-                    disabled={remoteBusy || (routingKey.trim() === '' && !config.secrets.routingKey.set)}
-                    onClick={() => void linkKey()}
-                  >
-                    Ligar à política
-                  </button>
-                </span>
-              </div>
-            )}
           </div>
         )}
       </FormSection>

@@ -163,17 +163,11 @@ describe('etapa Rotação', () => {
     expect(host.writes()[0]![1]).toBe(`${API}/rotation`);
   });
 
-  it('routing key digitada é enviada junto ao ligar a política', async () => {
-    const noKey = { ...CONFIG, secrets: { ...CONFIG.secrets, routingKey: { set: false, hint: null } } };
-    const host = setupHost({ [`GET ${API}/config`]: { available: true, config: noKey } });
-    const user = userEvent.setup();
+  it('a routing key não fica mais na etapa Rotação', async () => {
+    setupHost({ [`GET ${API}/config`]: { available: true, config: CONFIG } });
     renderRotation();
-    const button = (await screen.findByRole('button', { name: 'Ligar à política' })) as HTMLButtonElement;
-    expect(button.disabled).toBe(true);
-    await user.type(screen.getByLabelText('Routing key'), 'plantao365');
-    await user.click(button);
-    await waitFor(() => expect(host.writes()).toHaveLength(1));
-    expect(host.writes()[0]).toEqual(['POST', `${API}/routing-key`, { routingKey: 'plantao365' }]);
+    await screen.findByRole('table', { name: 'Horários de cobertura' });
+    expect(screen.queryByLabelText('Routing key')).toBeNull();
   });
 
   it('avisa que a rotação do Splunk ficou desatualizada (sem atualização pela API)', async () => {
@@ -191,6 +185,44 @@ describe('etapa Rotação', () => {
     setupHost({ [`GET ${API}/config`]: { available: true, config: CONFIG } });
     renderRotation();
     expect(await screen.findByText(/Feriados e exceções por data não cabem na rotação/)).toBeTruthy();
+  });
+});
+
+const renderTeamStep = () => renderPage('/ext/splunk-on-call/config?step=team', <ConfigForm />);
+
+describe('etapa Time e política: routing key', () => {
+  const withPolicy = (routingKey: { set: boolean; hint: string | null }) => ({
+    ...CONFIG,
+    escalationPolicy: 'pol-1',
+    secrets: { ...CONFIG.secrets, routingKey },
+  });
+
+  it('routing key digitada é enviada ao ligar à política', async () => {
+    const host = setupHost({ [`GET ${API}/config`]: { available: true, config: withPolicy({ set: false, hint: null }) } });
+    const user = userEvent.setup();
+    renderTeamStep();
+    const button = (await screen.findByRole('button', { name: 'Ligar novamente' })) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    await user.type(screen.getByLabelText('Routing key'), 'plantao365');
+    await user.click(screen.getByRole('button', { name: 'Trocar routing key' }));
+    await waitFor(() => expect(host.writes()).toHaveLength(1));
+    expect(host.writes()[0]).toEqual(['POST', `${API}/routing-key`, { routingKey: 'plantao365' }]);
+  });
+
+  it('com routing key salva, "Ligar novamente" reenvia sem digitar', async () => {
+    const host = setupHost({ [`GET ${API}/config`]: { available: true, config: withPolicy({ set: true, hint: '••••3333' }) } });
+    const user = userEvent.setup();
+    renderTeamStep();
+    await user.click(await screen.findByRole('button', { name: 'Ligar novamente' }));
+    await waitFor(() => expect(host.writes()).toHaveLength(1));
+    expect(host.writes()[0]).toEqual(['POST', `${API}/routing-key`, {}]);
+  });
+
+  it('sem política criada o campo não aparece', async () => {
+    setupHost({ [`GET ${API}/config`]: { available: true, config: { ...CONFIG, escalationPolicy: '' } } });
+    renderTeamStep();
+    await screen.findByRole('button', { name: 'Criar política no Splunk' });
+    expect(screen.queryByLabelText('Routing key')).toBeNull();
   });
 });
 

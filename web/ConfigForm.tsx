@@ -10,6 +10,7 @@ import {
 } from "@plantao365/web-sdk";
 import { InfoHint } from "./InfoHint";
 import { RotationStep } from "./RotationStep";
+import { RoutingKeyField } from "./RoutingKeyField";
 import { SplunkTeamPicker } from "./SplunkTeamPicker";
 import {
   apiPath,
@@ -94,6 +95,7 @@ export function ConfigForm() {
   const [errors, setErrors] = useState<ConfigErrors>({});
   const [busy, setBusy] = useState(false);
   const [policyBusy, setPolicyBusy] = useState(false);
+  const [routingKeyWarning, setRoutingKeyWarning] = useState('');
   const [teamUsers, setTeamUsers] = useState<TeamUser[] | null>(null);
   const [usersError, setUsersError] = useState<string | null>(null);
   const [handoffOpen, setHandoffOpen] = useState(false);
@@ -228,7 +230,11 @@ export function ConfigForm() {
   const applyPolicy = async (confirmReplace: boolean) => {
     setPolicyBusy(true);
     try {
-      const { slug } = await api.post<{ slug: string }>(
+      setRoutingKeyWarning("");
+      const { slug, routingKeyWarning: warning } = await api.post<{
+        slug: string;
+        routingKeyWarning?: string;
+      }>(
         apiPath("/policy"),
         {
           teamSlug: config.splunkTeamSlug,
@@ -241,6 +247,7 @@ export function ConfigForm() {
             : "Política criada no Splunk.",
         },
       );
+      setRoutingKeyWarning(warning ?? "");
       setLoaded({ ...loaded, config: { ...config, escalationPolicy: slug } });
       setValues({ ...values, escalationPolicy: slug });
     } catch {
@@ -554,6 +561,19 @@ export function ConfigForm() {
                       </p>
                     )}
                   {fieldError("escalationPolicy")}
+                  {config.escalationPolicy && (
+                    <div className="ui-fields">
+                      <RoutingKeyField
+                        config={config}
+                        onChange={(next) => setLoaded({ ...loaded, config: next })}
+                      />
+                    </div>
+                  )}
+                  {routingKeyWarning && (
+                    <p className="muted" role="status">
+                      {routingKeyWarning}
+                    </p>
+                  )}
                   <details>
                     <summary>Avançado: usar uma política que já existe</summary>
                     <label className="ui-field">

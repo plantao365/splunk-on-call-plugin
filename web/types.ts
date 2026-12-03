@@ -121,9 +121,9 @@ export const handoffText = (offsetMinutes: number): string => {
 
 export const SECRET_FIELDS = ['apiId', 'apiKey', 'routingKey'] as const;
 export type SecretField = (typeof SECRET_FIELDS)[number];
-/** Campos de credencial do formulário de configuração; a routing key fica na tela Rotação. */
+/** Campos de credencial do formulário de configuração; a routing key fica na etapa Time e política. */
 export const FORM_SECRET_FIELDS = ['apiId', 'apiKey'] as const;
-/** A routing key é opcional (só o botão da tela Rotação a usa). */
+/** A routing key é opcional (criada com a política; a etapa Time e política permite trocá-la). */
 export const REQUIRED_SECRET_FIELDS = ['apiId', 'apiKey'] as const;
 export const SECRET_LABEL: Record<SecretField, string> = {
   apiId: 'API ID',

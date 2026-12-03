@@ -262,3 +262,47 @@ describe('applyPolicy: reprocessamento idempotente', () => {
     expect(t.provider.createPolicy).not.toHaveBeenCalled();
   });
 });
+
+describe('applyPolicy: routing key na criação', () => {
+  it('liga a routing key padrão plantao365-<equipe> à policy criada e a salva', async () => {
+    const t = setup({ routing_key_enc: null });
+    const result = await applyPolicy(t.deps, 't1', { teamSlug: 'team-abc', actorId: 'u1' });
+    expect(t.provider.createRoutingKey).toHaveBeenCalledWith('plantao365-infra', 'pol-novo');
+    expect(result).toMatchObject({ ok: true, created: true, routingKey: 'plantao365-infra' });
+    expect(t.writes.some((w) => w.sql.includes('routing_key_enc'))).toBe(true);
+  });
+
+  it('usa a routing key salva na configuração e acrescenta a policy se ela já existir', async () => {
+    const t = setup({}, { listRoutingKeys: vi.fn(async () => [{ routingKey: 'rk', policySlugs: ['outra'] }]) });
+    await applyPolicy(t.deps, 't1', { teamSlug: 'team-abc' });
+    expect(t.provider.updateRoutingKey).toHaveBeenCalledWith('rk', ['outra', 'pol-novo'], undefined);
+    expect(t.provider.createRoutingKey).not.toHaveBeenCalled();
+  });
+
+  it('não desvia a chave padrão que já aponta para outra policy: avisa', async () => {
+    const t = setup(
+      { routing_key_enc: null },
+      { listRoutingKeys: vi.fn(async () => [{ routingKey: 'plantao365-infra', policySlugs: ['outra'] }]) },
+    );
+    const result = await applyPolicy(t.deps, 't1', { teamSlug: 'team-abc', actorId: 'u1' });
+    expect(t.provider.updateRoutingKey).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ ok: true, routingKey: null });
+    expect((result as { routingKeyWarning?: string }).routingKeyWarning).toMatch(/outra política/);
+  });
+
+  it('falha ao ligar a key não desfaz a policy: devolve aviso', async () => {
+    const t = setup(
+      { routing_key_enc: null },
+      { createRoutingKey: vi.fn(async () => { throw new ProviderError('unavailable', 'fora', 503); }) },
+    );
+    const result = await applyPolicy(t.deps, 't1', { teamSlug: 'team-abc' });
+    expect(result).toMatchObject({ ok: true, slug: 'pol-novo', created: true, routingKey: null });
+    expect((result as { routingKeyWarning?: string }).routingKeyWarning).toMatch(/Ligar routing key/);
+  });
+
+  it('atualizar policy existente não mexe na routing key', async () => {
+    const t = setup({ escalation_policy: 'pol-abc' });
+    await applyPolicy(t.deps, 't1', {});
+    expect(t.provider.listRoutingKeys).not.toHaveBeenCalled();
+  });
+});

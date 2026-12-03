@@ -193,6 +193,9 @@ describe('visão geral: preparação da integração', () => {
     expect(setupSteps(empty).map((s) => s.state)).toEqual(['todo', 'todo', 'todo', 'todo', 'todo']);
     expect(setupSteps(CONFIG).map((s) => s.state)).toEqual(['ok', 'ok', 'ok', 'ok', 'ok']);
     expect(setupSteps({ ...CONFIG, rotationOutdated: true })[2]?.state).toBe('warn');
+    const noKey = { ...CONFIG, secrets: { ...CONFIG.secrets, routingKey: { set: false, hint: null } } };
+    expect(setupSteps(noKey)[1]?.state).toBe('warn');
+    expect(setupSteps(noKey)[1]?.detail).toContain('sem routing key');
   });
 });
 

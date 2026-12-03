@@ -47,8 +47,12 @@ export function setupSteps(config: SplunkConfig): SetupStep[] {
     {
       id: 'team',
       title: T.titles.team,
-      state: policyReady ? 'ok' : 'todo',
-      detail: policyReady ? T.details.teamOk(config.escalationPolicy, config.splunkTeamSlug) : T.details.teamTodo,
+      state: !policyReady ? 'todo' : config.secrets.routingKey.set ? 'ok' : 'warn',
+      detail: !policyReady
+        ? T.details.teamTodo
+        : config.secrets.routingKey.set
+          ? T.details.teamOk(config.escalationPolicy, config.splunkTeamSlug)
+          : T.details.teamNoKey(config.escalationPolicy, config.splunkTeamSlug),
       to: tabPath('config', 'team'),
     },
     {

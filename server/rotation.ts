@@ -3,6 +3,7 @@ import { connect, failure, fromProviderError, type Failure, type IntegrationDeps
 import { ProviderError, type RotationShiftInput } from './provider/types.js';
 import { TIME_ZONE } from './refresh.js';
 import { saveRoutingKey } from './config.js';
+import { ensureRoutingKey } from './routing-key.js';
 import { loadCoverage, type CoverageGroup } from './coverage.js';
 import { isRotationOutdated, rotationSnapshot, saveRotationSlug } from './settings.js';
 
@@ -124,24 +125,8 @@ async function doLinkRoutingKey(
   if (!config.escalationPolicy) return failure(422, 'config_incomplete', 'Crie a política antes de ligar a routing key.');
   if (!routingKey) return failure(422, 'routing_key_missing', 'Salve a routing key na configuração antes de ligá-la à política.');
   const policy = config.escalationPolicy;
-  const find = async () =>
-    (await provider.listRoutingKeys()).find((k) => k.routingKey.toLowerCase() === routingKey.toLowerCase());
   try {
-    // Idempotente: ligada à policy = sucesso; existente em outra(s) = acrescenta a policy sem
-    // remover os targets atuais; inexistente = cria (e, se a criação colidir com uma chave criada
-    // em paralelo, relista e atualiza).
-    const link = async (existing: Awaited<ReturnType<typeof find>>): Promise<void> => {
-      if (!existing) return provider.createRoutingKey(routingKey, policy);
-      if (existing.policySlugs.includes(policy)) return;
-      await provider.updateRoutingKey(existing.routingKey, [...existing.policySlugs, policy], existing.isMultiResponder);
-    };
-    const existing = await find();
-    try {
-      await link(existing);
-    } catch (err) {
-      if (existing || !(err instanceof ProviderError) || err.code !== 'invalid') throw err;
-      await link(await find());
-    }
+    await ensureRoutingKey(provider, routingKey, policy, { appendToExisting: true });
     return { ok: true };
   } catch (err) {
     if (err instanceof ProviderError) {
