@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router';
 import {
   api,
   EmptyState,
@@ -130,6 +131,12 @@ export function SentRemindersPage() {
           />
         </>
       )}
+      <div className="ui-actions">
+        <span className="ui-actions-spacer" />
+        <Link to={tabPath('reminders')} className="btn">
+          Voltar
+        </Link>
+      </div>
     </PluginPage>
   );
 }
