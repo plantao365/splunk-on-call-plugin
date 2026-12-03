@@ -1,3 +1,8 @@
+# [v1.8.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.7.0...v1.8.0) (2026-12-03)
+
+## ✨ New Features
+- [`ca1b5c7`](https://github.com/plantao365/splunk-on-call-plugin/commit/ca1b5c7)  feat(sync): alertas de sync defasado, poda de deriva, frescor na tela e métricas (Issues: [`#22`](https://github.com/plantao365/splunk-on-call-plugin/issues/22))
+
 # [v1.7.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.6.0...v1.7.0) (2026-12-03)
 
 ## ✨ New Features
