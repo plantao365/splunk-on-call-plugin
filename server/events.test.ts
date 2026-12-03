@@ -88,23 +88,18 @@ describe('teamsAffected', () => {
     expect(await teamsAffected(tx, 'unavailability.changed', payload)).toEqual([T1, T2]);
   });
 
-  it('schedule.deleted publicada: equipes aceitas dos escalados, numa consulta só', async () => {
-    const { tx, calls } = fakeTx({ members: [T1, T2] });
-    const payload = {
-      wasPublished: true,
-      schedule: { id: SCHEDULE },
-      shifts: [{ userId: SHIFT }, { userId: SHIFT }, { userId: null }, { userId: 'x' }],
-    };
-    expect(await teamsAffected(tx, 'schedule.deleted', payload)).toEqual([T1, T2]);
-    expect(calls).toHaveLength(1);
-    expect(calls[0]!.params).toEqual([[SHIFT]]);
+  it('schedule.deleted publicada: equipe do payload, sem consultar o banco', async () => {
+    const { tx, calls } = fakeTx({});
+    const payload = { wasPublished: true, schedule: { id: SCHEDULE }, teamId: T1 };
+    expect(await teamsAffected(tx, 'schedule.deleted', payload)).toEqual([T1]);
+    expect(calls).toEqual([]);
   });
 
-  it('schedule.deleted de rascunho ou sem plantões: no-op, sem consultar o banco', async () => {
-    const { tx, calls } = fakeTx({ members: [T1] });
-    expect(await teamsAffected(tx, 'schedule.deleted', { wasPublished: false, shifts: [{ userId: SHIFT }] })).toEqual([]);
-    expect(await teamsAffected(tx, 'schedule.deleted', { wasPublished: true, shifts: [] })).toEqual([]);
+  it('schedule.deleted de rascunho ou sem teamId válido: no-op', async () => {
+    const { tx, calls } = fakeTx({});
+    expect(await teamsAffected(tx, 'schedule.deleted', { wasPublished: false, teamId: T1 })).toEqual([]);
     expect(await teamsAffected(tx, 'schedule.deleted', { wasPublished: true })).toEqual([]);
+    expect(await teamsAffected(tx, 'schedule.deleted', { wasPublished: true, teamId: 'ruim' })).toEqual([]);
     expect(calls).toEqual([]);
   });
 
