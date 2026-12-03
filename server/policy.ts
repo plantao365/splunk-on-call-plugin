@@ -105,7 +105,14 @@ interface Loaded {
 }
 
 export const applyPolicy = (deps: PolicyDeps, teamId: string, input: ApplyPolicyInput): Promise<ApplyPolicyResult> =>
-  withProvisionLock(deps, teamId, 'policy', () => doApplyPolicy(deps, teamId, input));
+  withProvisionLock(deps, teamId, 'policy', async () => {
+    const result = await doApplyPolicy(deps, teamId, input);
+    // Os passos acabaram de ser regravados no estado normal: a jornada de trabalho reavalia no próximo ciclo.
+    if (result.ok) {
+      await deps.withSchema((tx) => tx`update team_config set workhours_applied = null where team_id = ${teamId}`);
+    }
+    return result;
+  });
 
 async function doApplyPolicy(deps: PolicyDeps, teamId: string, input: ApplyPolicyInput): Promise<ApplyPolicyResult> {
   const loaded = await deps.withSchema(async (tx): Promise<Loaded | null> => {

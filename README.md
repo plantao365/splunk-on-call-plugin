@@ -8,7 +8,7 @@ Troca quem recebe a chamada no Splunk On-Call conforme a escala de plantão publ
 
 ## Requisitos
 
-- Plantão365 com o kernel de plugins **2.1.0 ou mais novo** (`kernelApi` `^2.1.0`): o menu **Integrações > Splunk** vem de `navGroups` no manifesto, que o kernel 2.1.0 introduz (PR [plantao365/app#130](https://github.com/plantao365/app/pull/130)). Em kernel 2.0.0 o plugin não instala.
+- Plantão365 com o kernel de plugins **2.2.0 ou mais novo** (`kernelApi` `^2.2.0`): o menu **Integrações > Splunk** vem de `navGroups` (kernel 2.1.0, PR [plantao365/app#130](https://github.com/plantao365/app/pull/130)) e a ressincronização por férias, folga e horário de trabalho usa os eventos `unavailability.changed`, `work_hours.changed` e `shift_exception.changed` (kernel 2.2.0). Em kernel anterior o plugin não instala.
 - Node 22 ou mais novo.
 - `SPLUNK_PLUGIN_KEK` no ambiente do host (veja abaixo). Sem ela o plugin sobe, mas a integração fica indisponível.
 
@@ -42,6 +42,17 @@ Num único item do menu (**Integrações > Splunk On-Call**), em abas (**Visão 
 A rotation só define a janela de cobertura; quem atende em cada plantão continua sendo decidido pelos overrides sobre o usuário base.
 
 **Limites conhecidos:** a rotation é criada uma vez; não usamos endpoint de atualização (não o encontramos na API pública do Splunk On-Call). Se os horários da escala ou o usuário base mudarem depois, a tela Rotação avisa que o Splunk ficou com os antigos: ajuste os turnos em Teams > Rotations no Splunk, ou exclua a rotation lá e crie de novo. Também não há rotation de feriado (a máscara só tem dia da semana e horário); feriados ficam por conta dos overrides gerados do plantão publicado. A lista de Membros faz uma consulta por membro (limite de 2 por segundo); usuários verificados ficam em cache por 5 minutos.
+
+## Jornada de trabalho: todos são chamados
+
+Durante a **jornada de trabalho** da equipe (Gestão > Escala, aba *Jornada de trabalho*, ex.: 08:00-12:00 e 13:30-18:00) o Splunk chama **todos os membros** (e não só o plantonista), exceto quem tem **férias, folga ou outro afastamento** no dia e, nas férias coletivas, ninguém é trocado (vale o plantão). Fora da jornada, vale o plantão de sempre.
+
+- O Splunk não tem horário comercial na policy; o plugin troca os passos da policy dedicada: dentro da jornada o passo 1 lista os membros disponíveis (o fallback fica no passo 2, só para quem não está no passo 1); fora, volta à rotation com o usuário base e os overrides.
+- A jornada do dia é a **exceção por data** da equipe (Escala > exceções), se ela tiver períodos; senão, a jornada padrão em **dia útil que não seja feriado**. Fim de semana e feriado só entram por exceção.
+- O job de 1 minuto reavalia; só fala com o Splunk na entrada e na saída da jornada ou quando a lista de disponíveis muda (a assinatura do último estado fica em `team_config.workhours_applied`). Férias, folga e mudanças de jornada valem em até 1 minuto, sem depender de evento.
+- Membro sem conta no Splunk (pelo e-mail) fica de fora e é registrado no log; se ninguém puder ser chamado, o passo normal é mantido. Se o Splunk falhar, tenta de novo no ciclo seguinte.
+- Policy com passos que o plugin não criou (webhook, e-mail, outra policy) não é substituída; o log avisa. **Aplicar a política** em Configurar regrava o estado normal e a jornada reaplica no ciclo seguinte.
+- Limite: alertas abertos antes da troca seguem o passo em que nasceram; só os novos usam a policy atual.
 
 ## Avisos por e-mail do plantão
 

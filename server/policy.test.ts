@@ -152,6 +152,15 @@ describe('applyPolicy: atualizar', () => {
     expect(t.provider.createPolicy).not.toHaveBeenCalled();
   });
 
+  it('depois de aplicar, zera a assinatura da jornada para ela reavaliar a policy', async () => {
+    const t = setup({ escalation_policy: 'pol-abc' });
+    await applyPolicy(t.deps, 't1', {});
+    expect(t.writes.some((w) => w.sql.includes('set workhours_applied = null'))).toBe(true);
+    const failing = setup({ escalation_policy: 'pol-abc', api_id_enc: null });
+    await applyPolicy(failing.deps, 't1', {});
+    expect(failing.writes.some((w) => w.sql.includes('set workhours_applied = null'))).toBe(false);
+  });
+
   it('recusa substituir passos custom sem confirmação; com confirmação segue', async () => {
     const custom = {
       getPolicy: vi.fn(async () => ({

@@ -5,6 +5,7 @@ import { getConfig, listTeamMembers, normalizeApiUrl, parseConfigInput, readSecr
 import { createSecretCipher, parseKeyring, SecretConfigError, type SecretCipher } from './crypto.js';
 import { registerSyncEvents } from './events.js';
 import { JOB_INTERVAL_MS, runDueTeams } from './job.js';
+import { runWorkHours } from './workhours.js';
 import { alertStaleTeams, isStale } from './staleness.js';
 import { createVictorOpsProvider } from './provider/victorops.js';
 import { applyPolicy } from './policy.js';
@@ -469,6 +470,7 @@ export default definePlugin({
         intervalMs: JOB_INTERVAL_MS,
         run: async () => {
           await runDueTeams(deps);
+          await runWorkHours(deps);
           // Verificação de integração parada/defasada: a cada 15 min basta (e-mail é deduplicado por dia).
           if (Date.now() - lastStaleCheck >= 15 * 60_000) {
             lastStaleCheck = Date.now();

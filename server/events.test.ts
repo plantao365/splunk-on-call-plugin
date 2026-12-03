@@ -8,7 +8,13 @@ const SCHEDULE = '33333333-3333-4333-8333-333333333333';
 const SHIFT = '44444444-4444-4444-8444-444444444444';
 
 /** tx falso: responde por trecho do SQL e guarda as chamadas. */
-function fakeTx(answers: { schedules?: string[]; shifts?: string[]; enabled?: string[] }) {
+function fakeTx(answers: {
+  schedules?: string[];
+  shifts?: string[];
+  enabled?: string[];
+  members?: string[];
+  allEnabled?: string[];
+}) {
   const calls: { sql: string; params: unknown[] }[] = [];
   const tx = ((strings: TemplateStringsArray, ...params: unknown[]) => {
     const sql = strings.join('?');
@@ -18,6 +24,12 @@ function fakeTx(answers: { schedules?: string[]; shifts?: string[]; enabled?: st
     }
     if (sql.includes('join schedules')) {
       return Promise.resolve((answers.shifts ?? []).map((team_id) => ({ team_id })));
+    }
+    if (sql.includes('from team_members')) {
+      return Promise.resolve((answers.members ?? []).map((team_id) => ({ team_id })));
+    }
+    if (sql.includes('from team_config where enabled')) {
+      return Promise.resolve((answers.allEnabled ?? []).map((team_id) => ({ team_id })));
     }
     if (sql.includes('update team_config')) {
       return Promise.resolve((answers.enabled ?? []).map((team_id) => ({ team_id })));
@@ -56,6 +68,34 @@ describe('teamsAffected', () => {
     expect(calls).toEqual([]);
   });
 
+  it('unavailability.changed de membro: equipes aceitas dele', async () => {
+    const { tx, calls } = fakeTx({ members: [T1, T2] });
+    const payload = { userId: SHIFT, teamId: null, change: 'created' };
+    expect(await teamsAffected(tx, 'unavailability.changed', payload)).toEqual([T1, T2]);
+    expect(calls[0]!.params).toEqual([SHIFT]);
+  });
+
+  it('unavailability.changed coletiva: equipe do payload, sem consultar o banco', async () => {
+    const { tx, calls } = fakeTx({});
+    const payload = { userId: null, teamId: T1, change: 'deleted' };
+    expect(await teamsAffected(tx, 'unavailability.changed', payload)).toEqual([T1]);
+    expect(calls).toEqual([]);
+  });
+
+  it('unavailability.changed coletiva legada (sem equipe): todas as equipes ativas', async () => {
+    const { tx } = fakeTx({ allEnabled: [T1, T2] });
+    const payload = { userId: null, teamId: null, change: 'updated' };
+    expect(await teamsAffected(tx, 'unavailability.changed', payload)).toEqual([T1, T2]);
+  });
+
+  it('work_hours.changed e shift_exception.changed: equipe do payload', async () => {
+    for (const type of ['work_hours.changed', 'shift_exception.changed']) {
+      const { tx, calls } = fakeTx({});
+      expect(await teamsAffected(tx, type, { teamId: T2 })).toEqual([T2]);
+      expect(calls).toEqual([]);
+    }
+  });
+
   it.each([
     null,
     'texto',
@@ -66,6 +106,8 @@ describe('teamsAffected', () => {
     { swap: {} },
     { notices: 'x' },
     { teams: 5 },
+    { userId: 'nao-uuid', teamId: null },
+    { teamId: 'nao-uuid' },
   ])('payload fora do formato (%j) vira no-op, sem lançar', async (payload) => {
     for (const type of SYNC_EVENTS) {
       const { tx, calls } = fakeTx({});

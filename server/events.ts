@@ -9,7 +9,10 @@ import type { PluginContext, PluginTx } from '@plantao365/plugin-sdk';
  *  - schedule.published / shift.changed: `{ schedule: { id } }` (a equipe vem da escala);
  *  - swap.approved: `{ swap: { requesterShift: { id } } }` (a equipe vem do plantão);
  *  - shifts.recalculated: `{ notices: [{ shiftId }] }`;
- *  - schedule.impact: `{ teams: [{ teamId }] }`.
+ *  - schedule.impact: `{ teams: [{ teamId }] }`;
+ *  - unavailability.changed (kernel 2.2.0): `{ userId, teamId, ... }`; exceção de membro tem `teamId` nulo
+ *    (vale para as equipes dele), férias coletiva tem `userId` nulo e `teamId` (nulo = legada, todas);
+ *  - work_hours.changed e shift_exception.changed (kernel 2.2.0): `{ teamId }`.
  * Payload fora do formato vira no-op: lançar aqui só faria o kernel repetir a entrega.
  */
 
@@ -48,12 +51,26 @@ const teamsOfShifts = async (tx: PluginTx, shiftIds: unknown[]): Promise<string[
   return rows.map((r) => r.team_id);
 };
 
+const teamsOfUser = async (tx: PluginTx, userId: string): Promise<string[]> =>
+  (
+    await tx<{ team_id: string }[]>`
+      select team_id::text as team_id from team_members where user_id = ${userId} and status = 'accepted'`
+  ).map((r) => r.team_id);
+
+const allEnabledTeams = async (tx: PluginTx): Promise<string[]> =>
+  (await tx<{ team_id: string }[]>`select team_id::text as team_id from team_config where enabled`).map(
+    (r) => r.team_id,
+  );
+
 export const SYNC_EVENTS = [
   'schedule.published',
   'shift.changed',
   'swap.approved',
   'shifts.recalculated',
   'schedule.impact',
+  'unavailability.changed',
+  'work_hours.changed',
+  'shift_exception.changed',
 ] as const;
 
 /** Descobre as equipes afetadas por um evento; vazio quando o payload não tem o esperado. */
@@ -75,6 +92,15 @@ export async function teamsAffected(tx: PluginTx, type: string, payload: unknown
       );
     case 'schedule.impact':
       return ids(Array.isArray(payload.teams) ? payload.teams.map((t) => (isObject(t) ? t.teamId : undefined)) : []);
+    case 'unavailability.changed': {
+      const { userId, teamId } = payload;
+      if (typeof teamId === 'string') return ids([teamId]);
+      if (typeof userId === 'string') return ids([userId]).length ? teamsOfUser(tx, userId) : [];
+      return userId === null && teamId === null ? allEnabledTeams(tx) : [];
+    }
+    case 'work_hours.changed':
+    case 'shift_exception.changed':
+      return ids([payload.teamId]);
     default:
       return [];
   }
