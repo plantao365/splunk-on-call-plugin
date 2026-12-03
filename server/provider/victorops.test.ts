@@ -193,6 +193,32 @@ describe('erros', () => {
   });
 });
 
+describe('detalhe do erro', () => {
+  it('inclui o motivo do Splunk na mensagem do 400, sem credencial', async () => {
+    const { provider } = setup([
+      { status: 400, body: { message: 'Override overlaps an existing override' } },
+    ]);
+    const err = await provider.healthCheck('pol-abc').catch((e: unknown) => e);
+    expect((err as Error).message).toBe(
+      'Splunk recusou o pedido (a política de escalonamento, HTTP 400): Override overlaps an existing override.',
+    );
+    expect((err as Error).message).not.toMatch(/SECRET/);
+  });
+
+  it('corta motivo longo e funciona sem corpo', async () => {
+    const long = setup([{ status: 400, body: { error: 'x'.repeat(500) } }]);
+    const err = await long.provider.healthCheck('p').catch((e: unknown) => e);
+    expect((err as Error).message.length).toBeLessThan(300);
+    expect((err as Error).message).toContain('...');
+
+    const empty = setup([{ status: 400 }]);
+    const err2 = await empty.provider.healthCheck('p').catch((e: unknown) => e);
+    expect((err2 as Error).message).toBe(
+      'Splunk recusou o pedido (a política de escalonamento, HTTP 400).',
+    );
+  });
+});
+
 describe('limite e retry', () => {
   it('espera 550 ms entre chamadas seguidas (limite de 2 por segundo)', async () => {
     const { provider, sleeps } = setup([{ status: 200, body: {} }, { status: 200, body: {} }]);

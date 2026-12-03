@@ -186,6 +186,28 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
     }
   };
 
+  /** Motivo devolvido pelo Splunk (campo message/error/detail ou texto), curto e em uma linha. */
+  const errorDetail = async (res: Response): Promise<string> => {
+    try {
+      const text = (await res.text()).trim();
+      if (!text) return '';
+      let msg = text;
+      try {
+        const data = JSON.parse(text) as Record<string, unknown>;
+        const field = [data.message, data.error, data.detail, data.description].find(
+          (v): v is string => typeof v === 'string' && v.trim() !== '',
+        );
+        if (field) msg = field;
+      } catch {
+        // corpo não é JSON: usa o texto
+      }
+      const flat = msg.replace(/\s+/g, ' ').trim();
+      return flat.length > 200 ? `${flat.slice(0, 200)}...` : flat;
+    } catch {
+      return '';
+    }
+  };
+
   const fail = async (res: Response, what: string): Promise<never> => {
     const status = res.status;
     if (status === 401) throw new ProviderError('auth', 'Splunk recusou o API ID ou a API key.', status);
@@ -193,7 +215,12 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
       throw new ProviderError('forbidden', 'A API key do Splunk não tem permissão (precisa de escrita).', status);
     }
     if (status === 404) throw new ProviderError('not_found', `Splunk: ${what} não encontrado.`, status);
-    throw new ProviderError('invalid', `Splunk recusou o pedido (${what}, HTTP ${status}).`, status);
+    const detail = await errorDetail(res);
+    throw new ProviderError(
+      'invalid',
+      `Splunk recusou o pedido (${what}, HTTP ${status})${detail ? `: ${detail}` : ''}.`,
+      status,
+    );
   };
 
   const json = async <T>(res: Response): Promise<T> => {
