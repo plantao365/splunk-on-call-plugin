@@ -1,3 +1,8 @@
+# [v1.7.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.6.0...v1.7.0) (2026-12-03)
+
+## ✨ New Features
+- [`ae62380`](https://github.com/plantao365/splunk-on-call-plugin/commit/ae62380)  feat(provider): circuit breaker, jitter, Retry-After e orçamento de tempo no sync (Issues: [`#21`](https://github.com/plantao365/splunk-on-call-plugin/issues/21))
+
 # [v1.6.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.5.1...v1.6.0) (2026-12-03)
 
 ## ✨ New Features
