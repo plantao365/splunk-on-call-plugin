@@ -88,7 +88,9 @@ export function StatusPage() {
   const [status, setStatus] = useState<SplunkStatus | null>(null);
   const [config, setConfig] = useState<SplunkConfig | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const busy = syncing || testing;
 
   const load = (signal?: AbortSignal) =>
     api
@@ -116,7 +118,7 @@ export function StatusPage() {
   }, [canConfigure]);
 
   const testConnection = async () => {
-    setBusy(true);
+    setTesting(true);
     try {
       const result = await api.post<TestResult>(apiPath('/test'), {}, { silentSuccess: true });
       if (result.ok) toast.success(result.message);
@@ -124,19 +126,19 @@ export function StatusPage() {
     } catch {
       // erro exibido pelo toast do host
     } finally {
-      setBusy(false);
+      setTesting(false);
     }
   };
 
   const syncNow = async () => {
-    setBusy(true);
+    setSyncing(true);
     try {
       await api.post<{ run: Run }>(apiPath('/sync'), {}, { successMessage: 'Sincronização concluída.' });
       await load();
     } catch {
       // erro exibido pelo toast do host
     } finally {
-      setBusy(false);
+      setSyncing(false);
     }
   };
 
@@ -152,8 +154,15 @@ export function StatusPage() {
         description="Situação da integração e o que falta para ela funcionar."
         action={
           canRun && ready ? (
-            <button type="button" className="btn primary" disabled={busy || !status?.enabled} onClick={() => void syncNow()}>
-              Sincronizar agora
+            <button
+              type="button"
+              className={`btn primary${syncing ? ' splunk-btn-loading' : ''}`}
+              disabled={busy || !status?.enabled}
+              aria-busy={syncing}
+              onClick={() => void syncNow()}
+            >
+              {syncing && <span className="splunk-spinner" aria-hidden="true" />}
+              {syncing ? 'Sincronizando…' : 'Sincronizar agora'}
             </button>
           ) : undefined
         }
@@ -201,10 +210,15 @@ export function StatusPage() {
           {status.enabled && status.nextSyncAt && (
             <p className="muted">Próxima leitura da escala: {formatDateTime(status.nextSyncAt)}</p>
           )}
+          {syncing && (
+            <p className="muted" role="status">
+              Lendo a escala e atualizando o Splunk On-Call. Isso pode levar alguns segundos.
+            </p>
+          )}
           {canRun && (
             <span className="splunk-inline">
-              <button type="button" className="btn sm" disabled={busy} onClick={() => void testConnection()}>
-                Testar conexão
+              <button type="button" className="btn sm" disabled={busy} aria-busy={testing} onClick={() => void testConnection()}>
+                {testing ? 'Testando…' : 'Testar conexão'}
               </button>
             </span>
           )}
