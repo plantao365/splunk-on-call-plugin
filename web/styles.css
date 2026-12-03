@@ -3,23 +3,23 @@
   display: inline-block;
   padding: 0 calc(var(--space) / 2);
   border-radius: var(--radius-sm);
-  background: var(--badge-bg, var(--text));
+  background: var(--plg-badge-bg, var(--text));
   color: var(--bg);
   font-size: 0.85em;
   font-weight: 600;
 }
 
 .plg-splunk-on-call .splunk-badge--success {
-  --badge-bg: var(--success);
+  --plg-badge-bg: var(--success);
 }
 
 .plg-splunk-on-call .splunk-badge--partial,
 .plg-splunk-on-call .splunk-badge--skipped {
-  --badge-bg: var(--warning);
+  --plg-badge-bg: var(--warning);
 }
 
 .plg-splunk-on-call .splunk-badge--failed {
-  --badge-bg: var(--danger);
+  --plg-badge-bg: var(--danger);
 }
 
 .plg-splunk-on-call .splunk-actions {
@@ -34,16 +34,16 @@
 }
 
 .plg-splunk-on-call .splunk-badge--link-linked {
-  --badge-bg: var(--success);
+  --plg-badge-bg: var(--success);
 }
 
 .plg-splunk-on-call .splunk-badge--link-pending,
 .plg-splunk-on-call .splunk-badge--link-not_in_team {
-  --badge-bg: var(--warning);
+  --plg-badge-bg: var(--warning);
 }
 
 .plg-splunk-on-call .splunk-badge--link-missing {
-  --badge-bg: var(--danger);
+  --plg-badge-bg: var(--danger);
 }
 
 .plg-splunk-on-call .splunk-label-row {
@@ -198,19 +198,19 @@
 }
 
 .plg-splunk-on-call .splunk-badge--step-ok {
-  --badge-bg: var(--success);
+  --plg-badge-bg: var(--success);
 }
 
 .plg-splunk-on-call .splunk-badge--step-warn {
-  --badge-bg: var(--warning);
+  --plg-badge-bg: var(--warning);
 }
 
 .plg-splunk-on-call .splunk-badge--neutral {
-  --badge-bg: var(--text);
+  --plg-badge-bg: var(--text);
 }
 
 .plg-splunk-on-call .splunk-badge--step-todo {
-  --badge-bg: var(--danger);
+  --plg-badge-bg: var(--danger);
 }
 
 @media (max-width: 720px) {
