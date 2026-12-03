@@ -197,6 +197,10 @@
   gap: 2px;
 }
 
+.plg-splunk-on-call .splunk-step .splunk-badge {
+  text-align: center;
+}
+
 .plg-splunk-on-call .splunk-badge--step-ok {
   --plg-badge-bg: var(--success);
 }
