@@ -91,6 +91,9 @@ describe('job de sincronização', () => {
       'swap.approved',
       'shifts.recalculated',
       'schedule.impact',
+      'unavailability.changed',
+      'work_hours.changed',
+      'shift_exception.changed',
     ]);
 
     vi.stubEnv('SPLUNK_PLUGIN_KEK', '');

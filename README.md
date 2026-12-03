@@ -8,7 +8,7 @@ Troca quem recebe a chamada no Splunk On-Call conforme a escala de plantão publ
 
 ## Requisitos
 
-- Plantão365 com o kernel de plugins **2.1.0 ou mais novo** (`kernelApi` `^2.1.0`): o menu **Integrações > Splunk** vem de `navGroups` no manifesto, que o kernel 2.1.0 introduz (PR [plantao365/app#130](https://github.com/plantao365/app/pull/130)). Em kernel 2.0.0 o plugin não instala.
+- Plantão365 com o kernel de plugins **2.2.0 ou mais novo** (`kernelApi` `^2.2.0`): o menu **Integrações > Splunk** vem de `navGroups` (kernel 2.1.0, PR [plantao365/app#130](https://github.com/plantao365/app/pull/130)) e a ressincronização por férias, folga e horário de trabalho usa os eventos `unavailability.changed`, `work_hours.changed` e `shift_exception.changed` (kernel 2.2.0). Em kernel anterior o plugin não instala.
 - Node 22 ou mais novo.
 - `SPLUNK_PLUGIN_KEK` no ambiente do host (veja abaixo). Sem ela o plugin sobe, mas a integração fica indisponível.
 
