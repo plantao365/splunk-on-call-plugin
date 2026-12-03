@@ -7,7 +7,7 @@ import type { PluginContext, PluginTx } from '@plantao365/plugin-sdk';
  * evento); quem sincroniza é o job, depois de um intervalo, juntando várias edições numa só
  * chamada ao Splunk.
  *
- * Payloads (contrato do kernel 2.4.0, `apps/api/src/events/types.ts` do app); todos trazem
+ * Payloads (contrato do kernel 2.5.0, `apps/api/src/events/types.ts` do app); todos trazem
  * `teamId`, inclusive `schedule.deleted`, quando a escala já não existe no banco:
  *  - schedule.published / schedule.changed / schedule.deleted: `{ teamId }`.
  * Payload fora do formato vira no-op: lançar aqui só faria o kernel repetir a entrega.

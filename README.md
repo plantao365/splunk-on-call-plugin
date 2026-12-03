@@ -8,7 +8,7 @@ Troca quem recebe a chamada no Splunk On-Call conforme a escala de plantão publ
 
 ## Requisitos
 
-- Plantão365 com o kernel de plugins **2.4.0 ou mais novo** (`kernelApi` `^2.4.0`): o menu **Integrações > Splunk** vem de `navGroups` (kernel 2.1.0, PR [plantao365/app#130](https://github.com/plantao365/app/pull/130)) e a ressincronização usa os eventos de escala `schedule.published`, `schedule.changed` e `schedule.deleted`, estes dois últimos com `teamId` (kernel 2.4.0). Em kernel anterior o plugin não instala.
+- Plantão365 com o kernel de plugins **2.5.0 ou mais novo** (`kernelApi` `^2.5.0`): o menu **Integrações > Splunk** vem de `navGroups` (kernel 2.1.0, PR [plantao365/app#130](https://github.com/plantao365/app/pull/130)) e a ressincronização usa os eventos de escala `schedule.published`, `schedule.changed` (kernel 2.5.0) e `schedule.deleted` (com `teamId`, kernel 2.4.0). Em kernel anterior o plugin não instala.
 - Node 22 ou mais novo.
 - `SPLUNK_PLUGIN_KEK` no ambiente do host (veja abaixo). Sem ela o plugin sobe, mas a integração fica indisponível.
 
