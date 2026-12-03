@@ -1,3 +1,8 @@
+# [v1.13.1](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.13.0...v1.13.1) (2026-12-03)
+
+## 🐛 Bug Fixes
+- [`6aa49b3`](https://github.com/plantao365/splunk-on-call-plugin/commit/6aa49b3)  fix(provider): inclui o motivo devolvido pelo Splunk no erro 4xx
+
 # [v1.13.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.12.1...v1.13.0) (2026-12-03)
 
 ## ✨ New Features
