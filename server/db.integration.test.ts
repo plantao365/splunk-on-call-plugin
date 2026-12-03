@@ -302,15 +302,10 @@ describe.skipIf(!url)('SQL no Postgres real', () => {
   });
 
   describe('eventos', () => {
-    it('resolve a equipe pela escala, pelo plantão e pelos recálculos no banco', async () => {
-      await withSchema(async (tx) => {
-        expect(await teamsAffected(tx, 'schedule.published', { schedule: { id: ids.schedule } })).toEqual([ids.team]);
-        expect(await teamsAffected(tx, 'shift.changed', { schedule: { id: ids.schedule } })).toEqual([ids.team]);
-        expect(await teamsAffected(tx, 'swap.approved', { swap: { requesterShift: { id: ids.shiftA } } })).toEqual([ids.team]);
-        expect(
-          await teamsAffected(tx, 'shifts.recalculated', { notices: [{ shiftId: ids.shiftA }, { shiftId: ids.shiftB }] }),
-        ).toEqual([ids.team]);
-      });
+    it('resolve a equipe pelo payload do evento da escala', () => {
+      for (const type of ['schedule.published', 'schedule.changed', 'schedule.deleted']) {
+        expect(teamsAffected(type, { teamId: ids.team })).toEqual([ids.team]);
+      }
     });
 
     it('requestSync marca só equipe com a integração ativa', async () => {
