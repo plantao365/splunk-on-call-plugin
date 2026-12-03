@@ -16,13 +16,12 @@ import {
   type SplunkConfig,
   type SplunkStatus,
 } from './types';
+import { SETUP_TEXTS as T, type StepState } from './setup-texts';
 
 interface TestResult {
   ok: boolean;
   message: string;
 }
-
-type StepState = 'ok' | 'warn' | 'todo';
 
 interface SetupStep {
   id: ConfigStep | 'activation';
@@ -32,8 +31,6 @@ interface SetupStep {
   to: string;
 }
 
-const STATE_LABEL: Record<StepState, string> = { ok: 'Concluída', warn: 'Atenção', todo: 'Pendente' };
-
 /** Etapas da preparação, na ordem em que a configuração é feita; a ativação fecha a lista. */
 export function setupSteps(config: SplunkConfig): SetupStep[] {
   const connected = config.apiUrl !== '' && config.secrets.apiId.set && config.secrets.apiKey.set;
@@ -42,47 +39,42 @@ export function setupSteps(config: SplunkConfig): SetupStep[] {
   return [
     {
       id: 'conn',
-      title: 'Conexão',
+      title: T.titles.conn,
       state: connected ? 'ok' : 'todo',
-      detail: connected ? 'Endereço, API ID e API key salvos.' : 'Informe o endereço e as credenciais da API.',
+      detail: connected ? T.details.connOk : T.details.connTodo,
       to: tabPath('config', 'conn'),
     },
     {
       id: 'team',
-      title: 'Time e política',
+      title: T.titles.team,
       state: policyReady ? 'ok' : 'todo',
-      detail: policyReady
-        ? `Política ${config.escalationPolicy} no time ${config.splunkTeamSlug}.`
-        : 'Escolha o time e o usuário base, e crie a política.',
+      detail: policyReady ? T.details.teamOk(config.escalationPolicy, config.splunkTeamSlug) : T.details.teamTodo,
       to: tabPath('config', 'team'),
     },
     {
       id: 'rot',
-      title: 'Rotação',
+      title: T.titles.rot,
       state: config.rotationSlug === '' ? 'todo' : config.rotationOutdated ? 'warn' : 'ok',
       detail:
         config.rotationSlug === ''
-          ? 'A rotação ainda não foi criada no Splunk.'
+          ? T.details.rotTodo
           : config.rotationOutdated
-            ? 'Os horários da escala mudaram: a rotação no Splunk está desatualizada.'
-            : `Rotação ${config.rotationSlug} em dia com a escala.`,
+            ? T.details.rotOutdated
+            : T.details.rotOk(config.rotationSlug),
       to: tabPath('config', 'rot'),
     },
     {
       id: 'esc',
-      title: 'Escalonamento',
+      title: T.titles.esc,
       state: fallbacks > 0 ? 'ok' : 'todo',
-      detail:
-        fallbacks > 0
-          ? `${fallbacks} ${fallbacks === 1 ? 'pessoa' : 'pessoas'} no fallback, após ${config.fallbackDelayMinutes} min.`
-          : 'Nenhuma pessoa escolhida para o fallback.',
+      detail: fallbacks > 0 ? T.details.escOk(fallbacks, config.fallbackDelayMinutes) : T.details.escTodo,
       to: tabPath('config', 'esc'),
     },
     {
       id: 'activation',
-      title: 'Ativação',
+      title: T.titles.activation,
       state: config.enabled ? 'ok' : 'todo',
-      detail: config.enabled ? 'Integração ativa para esta equipe.' : 'Ative quando as etapas acima estiverem prontas.',
+      detail: config.enabled ? T.details.activationOk : T.details.activationTodo,
       to: tabPath('config', 'conn'),
     },
   ];
@@ -219,31 +211,31 @@ export function StatusPage() {
         </FormSection>
       )}
       {canConfigure && config && (
-        <FormSection
-          title="Preparação da integração"
-          description={`${done} de ${steps.length} etapas concluídas. Cada etapa leva à tela onde ela é feita.`}
-        >
-          <ul className="splunk-steps" aria-label="Etapas da preparação">
-            {steps.map((s) => (
-              <li key={s.id} className="splunk-step">
-                <span className={`splunk-badge splunk-badge--step-${s.state}`}>{STATE_LABEL[s.state]}</span>
-                <span className="splunk-step-text">
-                  <strong>{s.title}</strong>
-                  <span className="muted">{s.detail}</span>
-                </span>
-                <Link to={s.to} className="btn sm" aria-label={`${s.state === 'ok' ? 'Abrir' : 'Resolver'} ${s.title}`}>
-                  {s.state === 'ok' ? 'Abrir' : 'Resolver'}
-                </Link>
-              </li>
-            ))}
+        <FormSection title={T.sectionTitle} description={T.sectionDescription(done, steps.length)}>
+          <ul className="splunk-steps" aria-label={T.listLabel}>
+            {steps.map((s) => {
+              const action = s.state === 'ok' ? T.actionDone : T.actionFix;
+              return (
+                <li key={s.id} className="splunk-step">
+                  <span className={`splunk-badge splunk-badge--step-${s.state}`}>{T.stateLabel[s.state]}</span>
+                  <span className="splunk-step-text">
+                    <strong>{s.title}</strong>
+                    <span className="muted">{s.detail}</span>
+                  </span>
+                  <Link to={s.to} className="btn sm" aria-label={`${action} ${s.title}`}>
+                    {action}
+                  </Link>
+                </li>
+              );
+            })}
             <li className="splunk-step">
-              <span className="splunk-badge">Opcional</span>
+              <span className="splunk-badge splunk-badge--neutral">{T.optionalLabel}</span>
               <span className="splunk-step-text">
-                <strong>Membros</strong>
-                <span className="muted">Confira quem já está vinculado ao Splunk e convide quem falta.</span>
+                <strong>{T.titles.members}</strong>
+                <span className="muted">{T.details.members}</span>
               </span>
-              <Link to={tabPath('members')} className="btn sm" aria-label="Abrir Membros">
-                Abrir
+              <Link to={tabPath('members')} className="btn sm" aria-label={`${T.actionDone} ${T.titles.members}`}>
+                {T.actionDone}
               </Link>
             </li>
           </ul>
