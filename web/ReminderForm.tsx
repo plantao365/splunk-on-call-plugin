@@ -15,9 +15,9 @@ import {
 } from './reminders';
 import {
   apiPath,
-  REMINDERS_TAB_PATH,
   REMINDER_KIND_LABEL,
   SPLUNK_PATH,
+  tabPath,
   type ReminderKind,
   type ReminderRule,
   type SplunkConfig,
@@ -53,10 +53,10 @@ export function ReminderForm() {
     return () => controller.abort();
   }, [key]);
 
-  const back = () => void navigate(REMINDERS_TAB_PATH);
+  const back = () => void navigate(tabPath('reminders'));
   const crumbs = [
     { label: 'Splunk On-Call', to: SPLUNK_PATH },
-    { label: 'Avisos', to: REMINDERS_TAB_PATH },
+    { label: 'Avisos', to: tabPath('reminders') },
     { label: isNew ? 'Novo aviso' : 'Editar aviso' },
   ];
 

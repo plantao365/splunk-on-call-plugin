@@ -139,6 +139,9 @@ describe('formulário de configuração', () => {
     expect(screen.getAllByRole('alert').map((a) => a.textContent)).toEqual([
       'Informe a API ID para ativar.',
       'Informe a API key para ativar.',
+    ]);
+    await user.click(screen.getByRole('button', { name: 'Time e política' }));
+    expect(screen.getAllByRole('alert').map((a) => a.textContent)).toEqual([
       'Escolha o usuário base para ativar; a política é criada em seguida pelo plugin.',
       'Clique em "Criar política no Splunk" (ou informe uma existente em Avançado) para ativar.',
     ]);
@@ -152,8 +155,9 @@ describe('formulário de configuração', () => {
     await user.click(await screen.findByLabelText(/Integração ativa/));
     await user.type(screen.getByLabelText('API ID'), 'id-1');
     await user.type(screen.getByLabelText('API key'), 'key-2');
+    await user.click(screen.getByRole('button', { name: 'Time e política' }));
     await user.type(screen.getByLabelText(/^Política de escalonamento/), 'pol-abc');
-    await user.click(screen.getByRole('tab', { name: 'Escalonamento' }));
+    await user.click(screen.getByRole('button', { name: 'Escalonamento' }));
     await user.click(screen.getByLabelText('Ana'));
     await user.click(screen.getByRole('button', { name: 'Salvar' }));
     await waitFor(() =>
@@ -175,7 +179,7 @@ describe('formulário de configuração', () => {
         ],
       ]),
     );
-    expect(await screen.findByText(/Quem recebe a chamada/)).toBeTruthy();
+    expect(await screen.findByText('Visão geral')).toBeTruthy();
   });
 
   it('credenciais já guardadas aparecem só como dica e em branco mantêm o valor', async () => {
@@ -187,7 +191,7 @@ describe('formulário de configuração', () => {
     expect(apiKey.type).toBe('password');
     expect(apiKey.placeholder).toContain('••••2222');
 
-    await user.click(screen.getByRole('tab', { name: 'Escalonamento' }));
+    await user.click(screen.getByRole('button', { name: 'Escalonamento' }));
     await user.clear(screen.getByLabelText(/Escalar para o fallback/));
     await user.type(screen.getByLabelText(/Escalar para o fallback/), '10');
     await user.click(screen.getByRole('button', { name: 'Salvar' }));
@@ -201,7 +205,7 @@ describe('formulário de configuração', () => {
     const host = setupHost(ADMIN, loadRoutes(CONFIGURED));
     const user = userEvent.setup();
     renderAt('/ext/splunk-on-call/config');
-    await user.click(await screen.findByRole('tab', { name: 'Escalonamento' }));
+    await user.click(await screen.findByRole('button', { name: 'Escalonamento' }));
     await user.selectOptions(await screen.findByLabelText('Momento da troca'), 'before');
     const minutes = screen.getByLabelText('Minutos de diferença');
     await user.clear(minutes);
@@ -216,7 +220,7 @@ describe('formulário de configuração', () => {
     const host = setupHost(ADMIN, loadRoutes(CONFIGURED));
     const user = userEvent.setup();
     renderAt('/ext/splunk-on-call/config');
-    await user.click(await screen.findByRole('tab', { name: 'Escalonamento' }));
+    await user.click(await screen.findByRole('button', { name: 'Escalonamento' }));
     await user.selectOptions(await screen.findByLabelText('Momento da troca'), 'after');
     const minutes = screen.getByLabelText('Minutos de diferença');
     await user.clear(minutes);
@@ -250,45 +254,32 @@ describe('formulário de configuração', () => {
     expect((screen.getByRole('button', { name: 'Salvar' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('erro ao carregar é inline, com volta para a integração', async () => {
+  it('erro ao carregar é inline, com volta para a visão geral', async () => {
     setupHost(ADMIN, { [`GET ${API}/config`]: new Error('falhou'), [`GET ${API}/members`]: {} });
     renderAt('/ext/splunk-on-call/config');
     expect(await screen.findByText('falhou')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Voltar para a integração' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Voltar para a visão geral' })).toBeTruthy();
   });
 });
 
-describe('abas da configuração', () => {
-  it('erro de validação em outra aba abre essa aba ao salvar', async () => {
+describe('etapas da configuração', () => {
+  it('erro de validação em outra etapa abre essa etapa ao salvar', async () => {
     const host = setupHost(ADMIN, loadRoutes(CONFIGURED));
     const user = userEvent.setup();
     renderAt('/ext/splunk-on-call/config');
-    await user.click(await screen.findByRole('tab', { name: 'Escalonamento' }));
+    await user.click(await screen.findByRole('button', { name: 'Escalonamento' }));
     const minutes = screen.getByLabelText('Minutos de diferença');
     await user.clear(minutes);
     await user.type(minutes, '999');
-    await user.click(screen.getByRole('tab', { name: 'Conexão' }));
+    await user.click(screen.getByRole('button', { name: 'Conexão' }));
     expect(screen.queryByLabelText('Minutos de diferença')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Salvar' }));
     expect(screen.getByText('Informe entre 0 e 720 minutos.')).toBeTruthy();
-    expect(screen.getByRole('tab', { name: 'Escalonamento', selected: true })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Escalonamento' }).getAttribute('aria-current')).toBe('step');
     expect(host.writes()).toEqual([]);
   });
 
-  it('aba Avisos lista os avisos e esconde Salvar/Cancelar', async () => {
-    setupHost(ADMIN, {
-      ...loadRoutes({ ...CONFIGURED, reminders: [{ kind: 'before', minutes: 15, assignee: true, fallback: false }] }),
-      [`GET ${API}/reminders/log`]: { entries: [] },
-    });
-    const user = userEvent.setup();
-    renderAt('/ext/splunk-on-call/config');
-    await user.click(await screen.findByRole('tab', { name: 'Avisos' }));
-    expect(screen.getByText('15 min antes do início')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Novo aviso' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Salvar' })).toBeNull();
-  });
-
-  it('Ativação fica na aba Conexão', async () => {
+  it('Ativação fica na etapa Conexão', async () => {
     setupHost(ADMIN, loadRoutes(CONFIGURED));
     renderAt('/ext/splunk-on-call/config');
     expect(await screen.findByLabelText(/Integração ativa/)).toBeTruthy();
@@ -340,7 +331,7 @@ describe('time e política no Splunk', () => {
 
   it('sem credenciais salvas mostra só o aviso', async () => {
     setupHost(ADMIN, loadRoutes(EMPTY));
-    renderAt('/ext/splunk-on-call/config');
+    renderAt('/ext/splunk-on-call/config?step=team');
     expect(await screen.findByText(/Salve a conexão/)).toBeTruthy();
     expect(screen.queryByLabelText('Usuário base da política')).toBeNull();
   });
@@ -348,7 +339,7 @@ describe('time e política no Splunk', () => {
   it('usuário base vem da lista do time e é salvo na hora', async () => {
     const host = setupHost(ADMIN, { ...loadRoutes(WITH_TEAM), ...teamRoutes, [`PUT ${API}/base-user`]: { username: 'ana' } });
     const user = userEvent.setup();
-    renderAt('/ext/splunk-on-call/config');
+    renderAt('/ext/splunk-on-call/config?step=team');
     const select = await screen.findByLabelText('Usuário base da política');
     await screen.findByRole('option', { name: 'Ana Souza (ana)' });
     await user.selectOptions(select, 'ana');
@@ -362,7 +353,7 @@ describe('time e política no Splunk', () => {
       [`POST ${API}/policy`]: { slug: 'pol-novo', created: true },
     });
     const user = userEvent.setup();
-    renderAt('/ext/splunk-on-call/config');
+    renderAt('/ext/splunk-on-call/config?step=team');
     await user.type(await screen.findByLabelText('Nome da política'), 'Minha policy');
     await user.click(screen.getByRole('button', { name: 'Criar política no Splunk' }));
     await waitFor(() =>
@@ -381,7 +372,7 @@ describe('time e política no Splunk', () => {
       [`POST ${API}/policy`]: { slug: 'pol-abc', created: false },
     });
     const user = userEvent.setup();
-    renderAt('/ext/splunk-on-call/config');
+    renderAt('/ext/splunk-on-call/config?step=team');
     await user.click(await screen.findByRole('button', { name: 'Aplicar usuário base e fallback' }));
     expect(screen.getByText(/serão substituídos/)).toBeTruthy();
     const dialog = screen.getByRole('button', { name: 'Substituir' }).closest('.ui-dialog-actions') as HTMLElement;

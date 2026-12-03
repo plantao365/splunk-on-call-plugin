@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router';
 import {
   api,
   EmptyState,
   FilterBar,
-  FormSection,
   normalizeSearch,
-  PluginPage,
+  PageHeader,
   Pagination,
   usePagination,
 } from '@plantao365/web-sdk';
-import { SplunkTeamPicker } from './SplunkTeamPicker';
-import { apiPath, LINK_LABEL, SPLUNK_PATH, type LinkStatus, type MemberLink, type SplunkConfig } from './types';
+import { apiPath, LINK_LABEL, tabPath, type LinkStatus, type MemberLink, type SplunkConfig } from './types';
 
 /** Vínculo dos membros da equipe com os usuários do Splunk (pelo e-mail), com convite. */
 export function MembersPage() {
@@ -85,33 +84,33 @@ export function MembersPage() {
   const pager = usePagination(visible, `${search}|${status}`);
 
   return (
-    <PluginPage
-      title="Membros no Splunk"
-      description="Cada membro é vinculado pelo e-mail. Quem não está no time do Splunk pode ser convidado daqui."
-      crumbs={[{ label: 'Splunk On-Call', to: SPLUNK_PATH }, { label: 'Membros' }]}
-      action={
-        pending.length > 1 ? (
-          <button type="button" className="btn primary" disabled={busy !== null} onClick={() => void inviteAll()}>
-            Convidar pendentes
-          </button>
-        ) : undefined
-      }
-    >
+    <>
+      <PageHeader
+        title="Membros no Splunk"
+        description="Cada membro é vinculado pelo e-mail. Quem não está no time do Splunk pode ser convidado daqui."
+        action={
+          pending.length > 1 ? (
+            <button type="button" className="btn primary" disabled={busy !== null} onClick={() => void inviteAll()}>
+              Convidar pendentes
+            </button>
+          ) : undefined
+        }
+      />
       {error && (
         <p className="alert" role="alert">
           {error}
         </p>
       )}
-      {config && (
-        <FormSection title="Time do Splunk" description="Os membros são consultados e convidados neste time.">
-          <SplunkTeamPicker
-            current={config.splunkTeamSlug}
-            onSaved={(slug) => {
-              setConfig({ ...config, splunkTeamSlug: slug });
-              void loadMembers();
-            }}
-          />
-        </FormSection>
+      {config && !config.splunkTeamSlug && (
+        <EmptyState
+          action={
+            <Link to={tabPath('config', 'team')} className="btn primary">
+              Escolher o time
+            </Link>
+          }
+        >
+          Escolha o time do Splunk para consultar e convidar os membros.
+        </EmptyState>
       )}
       {config?.splunkTeamSlug && members === null && !error && (
         <p className="status" role="status">
@@ -206,6 +205,6 @@ export function MembersPage() {
           </p>
         </>
       )}
-    </PluginPage>
+    </>
   );
 }

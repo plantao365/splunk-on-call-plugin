@@ -5,15 +5,14 @@ import {
   EmptyState,
   FilterBar,
   normalizeSearch,
+  PageHeader,
   Pagination,
-  PluginPage,
   usePagination,
 } from '@plantao365/web-sdk';
 import {
   apiPath,
   formatDateTime,
   runPath,
-  SPLUNK_PATH,
   STATUS_LABEL,
   TRIGGER_LABEL,
   type Run,
@@ -54,14 +53,13 @@ export function HistoryPage() {
     );
   }, [runs, status, search]);
   const pager = usePagination(visible, `${status}|${search}`);
-  const crumbs = [{ label: 'Splunk On-Call', to: SPLUNK_PATH }, { label: 'Histórico' }];
 
   return (
-    <PluginPage
-      title="Histórico de sincronizações"
-      description="Cada tentativa de trocar quem recebe a chamada, com o resultado."
-      crumbs={crumbs}
-    >
+    <>
+      <PageHeader
+        title="Histórico de sincronizações"
+        description="Cada tentativa de trocar quem recebe a chamada, com o resultado."
+      />
       {error && (
         <p className="alert" role="alert">
           {error}
@@ -153,6 +151,6 @@ export function HistoryPage() {
           />
         </>
       )}
-    </PluginPage>
+    </>
   );
 }

@@ -4,10 +4,10 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { registerWebSdk, type PermissionRequirement } from '@plantao365/web-sdk';
+import { ConfigForm } from './ConfigForm';
 import { MembersPage } from './MembersPage';
 import { ReminderForm } from './ReminderForm';
 import { RemindersList } from './RemindersList';
-import { RotationPage } from './RotationPage';
 import { PERMISSION, type SplunkConfig } from './types';
 
 const API = '/api/extensions/splunk-on-call';
@@ -41,7 +41,7 @@ function setupHost(routes: Record<string, unknown>) {
   const reply = <T,>(method: string, path: string, body?: unknown): Promise<T> => {
     calls.push([method, path, body]);
     const key = `${method} ${path}`;
-    const value = key in routes ? routes[key] : {};
+    const value = key in routes ? routes[key] : key === `GET ${API}/members` ? { members: [] } : {};
     return value instanceof Error ? Promise.reject(value) : Promise.resolve(value as T);
   };
   registerWebSdk({
@@ -67,7 +67,7 @@ const renderPage = (path: string, element: React.ReactElement) =>
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/ext/splunk-on-call" element={<p>Status</p>} />
-        <Route path={path} element={element} />
+        <Route path={path.split('?')[0]} element={element} />
       </Routes>
     </MemoryRouter>,
   );
@@ -116,13 +116,13 @@ describe('MembersPage', () => {
     expect(screen.getByText('Vinculado: ana')).toBeTruthy();
   });
 
-  it('sem time do Splunk escolhido pede a escolha e não consulta os membros', async () => {
+  it('sem time do Splunk escolhido leva para a etapa Time e política e não consulta os membros', async () => {
     const host = setupHost({
       [`GET ${API}/config`]: { available: true, config: { ...CONFIG, splunkTeamSlug: '' } },
-      [`GET ${API}/policy/teams`]: { teams: [{ slug: 'team-a', name: 'SRE Central' }] },
     });
     renderPage('/ext/splunk-on-call/members', <MembersPage />);
-    expect(await screen.findByRole('button', { name: 'Usar este time' })).toBeTruthy();
+    const link = await screen.findByRole('link', { name: 'Escolher o time' });
+    expect(link.getAttribute('href')).toBe('/ext/splunk-on-call?tab=config&step=team');
     expect(host.calls.some(([, p]) => p.endsWith('/splunk/members'))).toBe(false);
   });
 
@@ -136,10 +136,12 @@ describe('MembersPage', () => {
   });
 });
 
-describe('RotationPage', () => {
+const renderRotation = () => renderPage('/ext/splunk-on-call/config?step=rot', <ConfigForm />);
+
+describe('etapa Rotação', () => {
   it('mostra os horários vindos da escala, somente leitura, com link para editá-los', async () => {
     setupHost({ [`GET ${API}/config`]: { available: true, config: CONFIG } });
-    renderPage('/ext/splunk-on-call/rotation', <RotationPage />);
+    renderRotation();
     const table = await screen.findByRole('table', { name: 'Horários de cobertura' });
     expect(table.textContent).toContain('Seg, Ter, Qua, Qui, Sex');
     expect(table.textContent).toContain('18:00');
@@ -155,7 +157,7 @@ describe('RotationPage', () => {
       [`POST ${API}/rotation`]: { slug: 'rtg-1', created: true },
     });
     const user = userEvent.setup();
-    renderPage('/ext/splunk-on-call/rotation', <RotationPage />);
+    renderRotation();
     await user.click(await screen.findByRole('button', { name: 'Criar rotação no Splunk' }));
     expect(await screen.findByText(/Rotação criada \(rtg-1\)/)).toBeTruthy();
     expect(host.writes()[0]![1]).toBe(`${API}/rotation`);
@@ -165,8 +167,8 @@ describe('RotationPage', () => {
     const noKey = { ...CONFIG, secrets: { ...CONFIG.secrets, routingKey: { set: false, hint: null } } };
     const host = setupHost({ [`GET ${API}/config`]: { available: true, config: noKey } });
     const user = userEvent.setup();
-    renderPage('/ext/splunk-on-call/rotation', <RotationPage />);
-    const button = (await screen.findByRole('button', { name: 'Ligar routing key à política' })) as HTMLButtonElement;
+    renderRotation();
+    const button = (await screen.findByRole('button', { name: 'Ligar à política' })) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     await user.type(screen.getByLabelText('Routing key'), 'plantao365');
     await user.click(button);
@@ -181,13 +183,13 @@ describe('RotationPage', () => {
         config: { ...CONFIG, rotationSlug: 'rtg-1', rotationOutdated: true },
       },
     });
-    renderPage('/ext/splunk-on-call/rotation', <RotationPage />);
+    renderRotation();
     expect((await screen.findByRole('alert')).textContent).toContain('Teams > Rotations');
   });
 
   it('feriado e exceções são explicados como override, não como turno da rotação', async () => {
     setupHost({ [`GET ${API}/config`]: { available: true, config: CONFIG } });
-    renderPage('/ext/splunk-on-call/rotation', <RotationPage />);
+    renderRotation();
     expect(await screen.findByText(/Feriados e exceções por data não cabem na rotação/)).toBeTruthy();
   });
 });
@@ -201,7 +203,7 @@ function renderForm(path: string) {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
-        <Route path="/ext/splunk-on-call/config" element={<p>Configuração</p>} />
+        <Route path="/ext/splunk-on-call" element={<p>Aba Avisos</p>} />
         <Route path="/ext/splunk-on-call/reminders/new" element={<ReminderForm />} />
         <Route path="/ext/splunk-on-call/reminders/:key" element={<ReminderForm />} />
       </Routes>
@@ -290,7 +292,7 @@ describe('ReminderForm', () => {
       ...RULES,
       { kind: 'before', minutes: 15, assignee: true, fallback: true },
     ]);
-    expect(await screen.findByText('Configuração')).toBeTruthy();
+    expect(await screen.findByText('Aba Avisos')).toBeTruthy();
   });
 
   it('bloqueia aviso repetido e sem destinatário', async () => {
