@@ -8,7 +8,7 @@ Troca quem recebe a chamada no Splunk On-Call conforme a escala de plantão publ
 
 ## Requisitos
 
-- Plantão365 com o kernel de plugins **2.4.0 ou mais novo** (`kernelApi` `^2.4.0`): o menu **Integrações > Splunk** vem de `navGroups` (kernel 2.1.0, PR [plantao365/app#130](https://github.com/plantao365/app/pull/130)) e a ressincronização por férias, folga e horário de trabalho usa os eventos `unavailability.changed`, `work_hours.changed` e `shift_exception.changed` (kernel 2.2.0), e a exclusão de escala publicada usa `schedule.deleted` com `teamId` (kernel 2.4.0). Em kernel anterior o plugin não instala.
+- Plantão365 com o kernel de plugins **2.4.0 ou mais novo** (`kernelApi` `^2.4.0`): o menu **Integrações > Splunk** vem de `navGroups` (kernel 2.1.0, PR [plantao365/app#130](https://github.com/plantao365/app/pull/130)) e a ressincronização usa os eventos de escala `schedule.published`, `schedule.changed` e `schedule.deleted`, estes dois últimos com `teamId` (kernel 2.4.0). Em kernel anterior o plugin não instala.
 - Node 22 ou mais novo.
 - `SPLUNK_PLUGIN_KEK` no ambiente do host (veja abaixo). Sem ela o plugin sobe, mas a integração fica indisponível.
 
@@ -23,7 +23,7 @@ O Splunk On-Call não tem "definir quem está de plantão". O plugin usa **overr
 
 Limites do Splunk: 2 chamadas por segundo (o plugin espera 550 ms entre chamadas e refaz 429/5xx) e override só com mais de 30 minutos de antecedência (turno que já começou sem cobertura vira "ignorado" e a execução, "parcial").
 
-**Mudanças na escala:** publicar uma escala, editar um plantão, aprovar uma troca, recalcular por feriado ou férias e qualquer impacto em escala publicada (`schedule.published`, `shift.changed`, `swap.approved`, `shifts.recalculated`, `schedule.impact`) marcam a equipe para ressincronizar. O job (a cada 1 minuto) espera 2 minutos depois do último evento, para juntar várias edições, e sincroniza só as equipes com a integração ativa. Se essa execução falhar ou ficar parcial, tenta de novo em cerca de 1 hora.
+**Mudanças na escala:** o plugin ouve só os eventos da própria escala: publicada, alterada (edição de plantão, troca aprovada ou recálculo de feriado) e excluída (`schedule.published`, `schedule.changed`, `schedule.deleted`). Férias, exceções, feriados e horários não são ouvidos: o Plantão365 gera as críticas na escala e, quando ela muda, publica `schedule.changed`; a jornada do dia é reavaliada pelo job de 1 minuto. Cada evento marca a equipe para ressincronizar. O job (a cada 1 minuto) espera 2 minutos depois do último evento, para juntar várias edições, e sincroniza só as equipes com a integração ativa. Se essa execução falhar ou ficar parcial, tenta de novo em cerca de 1 hora.
 
 **Fallback:** quando a sincronização falha ou fica parcial, os membros escolhidos como fallback recebem e-mail (uma vez por dia por pessoa). O fallback de chamada no próprio Splunk é o passo 2 da policy gerenciada pelo plugin (cada usuário de fallback precisa ter conta no Splunk, achada pelo e-mail). Aplicar numa policy existente **substitui todos os passos**: a tela sempre pede confirmação antes e a API recusa (sem `confirmReplace`) quando a policy tem rotação, webhook, e-mail ou outra policy.
 

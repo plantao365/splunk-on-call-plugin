@@ -87,13 +87,7 @@ describe('job de sincronização', () => {
 
     expect(withKey.subscribe.mock.calls.map(([type]) => type)).toEqual([
       'schedule.published',
-      'shift.changed',
-      'swap.approved',
-      'shifts.recalculated',
-      'schedule.impact',
-      'unavailability.changed',
-      'work_hours.changed',
-      'shift_exception.changed',
+      'schedule.changed',
       'schedule.deleted',
     ]);
 

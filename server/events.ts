@@ -1,20 +1,15 @@
 import type { PluginContext, PluginTx } from '@plantao365/plugin-sdk';
 
 /*
- * Eventos do core que mudam quem está de plantão numa escala publicada. O handler só marca
- * `sync_requested_at` da(s) equipe(s) (barato e atômico com o evento); quem sincroniza é o job,
- * depois de um intervalo, juntando várias edições numa só chamada ao Splunk.
+ * O plugin só ouve eventos da própria escala. Férias, exceções, feriados e horários são tratados
+ * pelo Plantão365 (críticas na escala); só chegam aqui quando de fato mudam a escala, como
+ * `schedule.changed`. O handler só marca `sync_requested_at` da equipe (barato e atômico com o
+ * evento); quem sincroniza é o job, depois de um intervalo, juntando várias edições numa só
+ * chamada ao Splunk.
  *
- * Payloads (contrato do kernel 2.0.0, `apps/api/src/events/types.ts` do app):
- *  - schedule.published / shift.changed: `{ schedule: { id } }` (a equipe vem da escala);
- *  - swap.approved: `{ swap: { requesterShift: { id } } }` (a equipe vem do plantão);
- *  - shifts.recalculated: `{ notices: [{ shiftId }] }`;
- *  - schedule.impact: `{ teams: [{ teamId }] }`;
- *  - unavailability.changed (kernel 2.2.0): `{ userId, teamId, ... }`; exceção de membro tem `teamId` nulo
- *    (vale para as equipes dele), férias coletiva tem `userId` nulo e `teamId` (nulo = legada, todas);
- *  - work_hours.changed e shift_exception.changed (kernel 2.2.0): `{ teamId }`;
- *  - schedule.deleted (kernel 2.4.0): `{ wasPublished, teamId }`; a escala já foi apagada, então a equipe
- *    vem do próprio payload; rascunho (`wasPublished` falso) é no-op.
+ * Payloads (contrato do kernel 2.4.0, `apps/api/src/events/types.ts` do app); todos trazem
+ * `teamId`, inclusive `schedule.deleted`, quando a escala já não existe no banco:
+ *  - schedule.published / schedule.changed / schedule.deleted: `{ teamId }`.
  * Payload fora do formato vira no-op: lançar aqui só faria o kernel repetir a entrega.
  */
 
@@ -36,86 +31,18 @@ export async function requestSync(tx: PluginTx, teamIds: string[]): Promise<numb
   return rows.length;
 }
 
-const teamsOfSchedule = async (tx: PluginTx, scheduleId: unknown): Promise<string[]> => {
-  const [id] = ids([scheduleId]);
-  if (!id) return [];
-  const rows = await tx<{ team_id: string }[]>`select team_id::text as team_id from schedules where id = ${id}`;
-  return rows.map((r) => r.team_id);
-};
+export const SYNC_EVENTS = ['schedule.published', 'schedule.changed', 'schedule.deleted'] as const;
 
-const teamsOfShifts = async (tx: PluginTx, shiftIds: unknown[]): Promise<string[]> => {
-  const shifts = ids(shiftIds);
-  if (shifts.length === 0) return [];
-  const rows = await tx<{ team_id: string }[]>`
-    select distinct sc.team_id::text as team_id
-    from shifts s join schedules sc on sc.id = s.schedule_id
-    where s.id = any(${shifts}::uuid[])`;
-  return rows.map((r) => r.team_id);
-};
-
-const teamsOfUser = async (tx: PluginTx, userId: string): Promise<string[]> =>
-  (
-    await tx<{ team_id: string }[]>`
-      select team_id::text as team_id from team_members where user_id = ${userId} and status = 'accepted'`
-  ).map((r) => r.team_id);
-
-const allEnabledTeams = async (tx: PluginTx): Promise<string[]> =>
-  (await tx<{ team_id: string }[]>`select team_id::text as team_id from team_config where enabled`).map(
-    (r) => r.team_id,
-  );
-
-export const SYNC_EVENTS = [
-  'schedule.published',
-  'shift.changed',
-  'swap.approved',
-  'shifts.recalculated',
-  'schedule.impact',
-  'unavailability.changed',
-  'work_hours.changed',
-  'shift_exception.changed',
-  'schedule.deleted',
-] as const;
-
-/** Descobre as equipes afetadas por um evento; vazio quando o payload não tem o esperado. */
-export async function teamsAffected(tx: PluginTx, type: string, payload: unknown): Promise<string[]> {
-  if (!isObject(payload)) return [];
-  switch (type) {
-    case 'schedule.published':
-    case 'shift.changed':
-      return teamsOfSchedule(tx, isObject(payload.schedule) ? payload.schedule.id : undefined);
-    case 'swap.approved': {
-      const swap = payload.swap;
-      const shift = isObject(swap) && isObject(swap.requesterShift) ? swap.requesterShift.id : undefined;
-      return teamsOfShifts(tx, [shift]);
-    }
-    case 'shifts.recalculated':
-      return teamsOfShifts(
-        tx,
-        Array.isArray(payload.notices) ? payload.notices.map((n) => (isObject(n) ? n.shiftId : undefined)) : [],
-      );
-    case 'schedule.impact':
-      return ids(Array.isArray(payload.teams) ? payload.teams.map((t) => (isObject(t) ? t.teamId : undefined)) : []);
-    case 'unavailability.changed': {
-      const { userId, teamId } = payload;
-      if (typeof teamId === 'string') return ids([teamId]);
-      if (typeof userId === 'string') return ids([userId]).length ? teamsOfUser(tx, userId) : [];
-      return userId === null && teamId === null ? allEnabledTeams(tx) : [];
-    }
-    case 'work_hours.changed':
-    case 'shift_exception.changed':
-      return ids([payload.teamId]);
-    case 'schedule.deleted':
-      return payload.wasPublished === true ? ids([payload.teamId]) : [];
-    default:
-      return [];
-  }
+/** Equipe afetada por um evento da escala; vazio quando o payload não tem o esperado. */
+export function teamsAffected(type: string, payload: unknown): string[] {
+  if (!(SYNC_EVENTS as readonly string[]).includes(type) || !isObject(payload)) return [];
+  return ids([payload.teamId]);
 }
 
 export function registerSyncEvents(ctx: Pick<PluginContext, 'events' | 'logger'>): void {
   for (const type of SYNC_EVENTS) {
     ctx.events.subscribe(type, async (tx, event) => {
-      const teams = await teamsAffected(tx, type, event.payload);
-      const marked = await requestSync(tx, teams);
+      const marked = await requestSync(tx, teamsAffected(type, event.payload));
       if (marked > 0) ctx.logger.info({ type, teams: marked }, 'Ressincronização do Splunk solicitada');
     });
   }
