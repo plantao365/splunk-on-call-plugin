@@ -11,6 +11,9 @@ export const extraProviderFakes = (): Pick<
   | 'listRotations'
   | 'createRotation'
   | 'createRoutingKey'
+  | 'listRoutingKeys'
+  | 'listOverrides'
+  | 'listPolicies'
 > => ({
   findUserByEmail: vi.fn(async (email: string) => ({ username: email.split('@')[0]!, verified: true })),
   inviteUser: vi.fn(async () => undefined),
@@ -19,4 +22,7 @@ export const extraProviderFakes = (): Pick<
   listRotations: vi.fn(async () => []),
   createRotation: vi.fn(async () => 'rtg-novo'),
   createRoutingKey: vi.fn(async () => undefined),
+  listRoutingKeys: vi.fn(async () => []),
+  listOverrides: vi.fn(async () => []),
+  listPolicies: vi.fn(async () => []),
 });

@@ -221,3 +221,43 @@ describe('limite e retry', () => {
     expect(calls).toHaveLength(1);
   });
 });
+
+describe('idempotência', () => {
+  it('POST de criação não é repetido em 5xx/rede (o Splunk pode já ter criado); 429 repete', async () => {
+    const a = setup([{ status: 503 }]);
+    await expect(a.provider.createRoutingKey('rk', 'pol')).rejects.toMatchObject({ code: 'unavailable' });
+    expect(a.calls).toHaveLength(1);
+    const b = setup([new Error('timeout')]);
+    await expect(b.provider.createOverride({ username: 'u', start: 's', end: 'e' })).rejects.toMatchObject({ code: 'unavailable' });
+    expect(b.calls).toHaveLength(1);
+    const c = setup([{ status: 429 }, { status: 200, body: {} }]);
+    await c.provider.createRoutingKey('rk', 'pol');
+    expect(c.calls).toHaveLength(2);
+  });
+
+  it('PUT e GET continuam com retry', async () => {
+    const { provider, calls } = setup([{ status: 503 }, { status: 200, body: {} }]);
+    await provider.updatePolicySteps('p', []);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('já ser membro do time (409) conta como sucesso', async () => {
+    const { provider } = setup([{ status: 409 }]);
+    await expect(provider.addTeamMember('t', 'ana')).resolves.toBeUndefined();
+  });
+
+  it('lista overrides, policies e routing keys no formato do Splunk', async () => {
+    const o = setup([{ status: 200, body: { overrides: [
+      { publicId: 'ovr-1', user: { username: 'base' }, start: '2026-12-03T09:00:00Z', end: '2026-12-03T21:00:00Z',
+        assignments: [{ policy: 'pol', user: 'ana', assigned: true }, { policy: 'pol2', user: 'bia', assigned: false }] },
+      { publicId: 'sem-usuario' },
+    ] } }]);
+    expect(await o.provider.listOverrides()).toEqual([
+      { publicId: 'ovr-1', username: 'base', start: '2026-12-03T09:00:00Z', end: '2026-12-03T21:00:00Z', assignments: [{ policySlug: 'pol', username: 'ana' }] },
+    ]);
+    const p = setup([{ status: 200, body: { policies: [{ policy: { name: 'P', slug: 'pol' }, team: { slug: 'tm' } }] } }]);
+    expect(await p.provider.listPolicies()).toEqual([{ slug: 'pol', name: 'P', teamSlug: 'tm' }]);
+    const r = setup([{ status: 200, body: { routingKeys: [{ routingKey: 'rk', targets: [{ policySlug: 'pol' }] }] } }]);
+    expect(await r.provider.listRoutingKeys()).toEqual([{ routingKey: 'rk', policySlugs: ['pol'] }]);
+  });
+});

@@ -4,7 +4,7 @@ import type { PluginEmail, PluginSql } from '@plantao365/plugin-sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { createSecretCipher, parseKeyring } from './crypto.js';
 import { ProviderError, type OnCallProvider } from './provider/types.js';
-import { reconcile, syncTeam, type Desired, type Managed, type Shift, type SyncDeps } from './sync.js';
+import { adoptable, reconcile, syncTeam, type Desired, type Managed, type Shift, type SyncDeps } from './sync.js';
 
 const cipher = createSecretCipher(parseKeyring(`1:${randomBytes(32).toString('base64')}`));
 const NOW = new Date('2026-12-02T15:00:00Z'); // 12:00 em São Paulo
@@ -392,5 +392,47 @@ describe('syncTeam', () => {
     expect((await syncTeam(off.deps, 't1', 'manual')).status).toBe('skipped');
     expect(off.createProvider).not.toHaveBeenCalled();
     expect(off.writes.some((w) => w.sql.includes('set sync_lock_until = null'))).toBe(true);
+  });
+});
+
+describe('idempotência do sync', () => {
+  const remote = (id: string, over: Record<string, unknown> = {}) => ({
+    publicId: id,
+    username: 'plantao365-base',
+    start: FUTURE.startsAt.toISOString(),
+    end: FUTURE.endsAt.toISOString(),
+    assignments: [{ policySlug: 'pol-abc', username: 'ana' }],
+    ...over,
+  });
+
+  it('adoptable: só adota o que bate com base, policy, janela e plantonista pedidos', () => {
+    const d = [desired(FUTURE)];
+    expect(adoptable([remote('o1')], [], d, 'plantao365-base', 'pol-abc').map((m) => m.publicId)).toEqual(['o1']);
+    expect(adoptable([remote('o1')], [managed('o1', FUTURE.startsAt.toISOString(), FUTURE.endsAt.toISOString())], d, 'plantao365-base', 'pol-abc')).toEqual([]);
+    expect(adoptable([remote('o2', { username: 'outro' })], [], d, 'plantao365-base', 'pol-abc')).toEqual([]);
+    expect(adoptable([remote('o3', { assignments: [{ policySlug: 'outra', username: 'ana' }] })], [], d, 'plantao365-base', 'pol-abc')).toEqual([]);
+    expect(adoptable([remote('o4', { assignments: [{ policySlug: 'pol-abc', username: 'bia' }] })], [], d, 'plantao365-base', 'pol-abc')).toEqual([]);
+  });
+
+  it('override órfão no Splunk (queda antes de gravar): adota, não recria', async () => {
+    const t = setup(
+      { config: configRow(), shifts: [ROW_ANA] },
+      { listOverrides: vi.fn(async () => [remote('ovr-orfao')]) },
+    );
+    const result = await syncTeam(t.deps, 't1', 'manual');
+    expect(t.provider.createOverride).not.toHaveBeenCalled();
+    expect(t.writes.some((w) => w.sql.includes('insert into managed_overrides') && w.params.includes('ovr-orfao'))).toBe(true);
+    expect(result.assignments.map((a) => a.action)).toEqual(['kept']);
+  });
+
+  it('duplicata idêntica no Splunk: mantém uma e remove a outra', async () => {
+    const t = setup(
+      { config: configRow(), shifts: [ROW_ANA] },
+      { listOverrides: vi.fn(async () => [remote('ovr-a'), remote('ovr-b')]) },
+    );
+    await syncTeam(t.deps, 't1', 'manual');
+    expect(t.provider.createOverride).not.toHaveBeenCalled();
+    expect(t.provider.deleteOverride).toHaveBeenCalledTimes(1);
+    expect(t.provider.deleteOverride).toHaveBeenCalledWith('ovr-b');
   });
 });

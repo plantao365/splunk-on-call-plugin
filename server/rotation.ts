@@ -1,3 +1,4 @@
+import { withProvisionLock } from './locks.js';
 import { connect, failure, fromProviderError, type Failure, type IntegrationDeps } from './members.js';
 import { ProviderError, type RotationShiftInput } from './provider/types.js';
 import { TIME_ZONE } from './refresh.js';
@@ -44,11 +45,13 @@ export type RotationResult = { ok: true; slug: string; created: boolean; outdate
  * e os horários mudaram, devolve `outdated`: não há atualização de rotation na API pública que
  * tenhamos confirmado, então quem ajusta é a pessoa, no Splunk.
  */
-export async function applyRotation(
+export const applyRotation = (
   deps: IntegrationDeps,
   teamId: string,
   now: Date = new Date(),
-): Promise<RotationResult> {
+): Promise<RotationResult> => withProvisionLock(deps, teamId, 'rotation', () => doApplyRotation(deps, teamId, now));
+
+async function doApplyRotation(deps: IntegrationDeps, teamId: string, now: Date): Promise<RotationResult> {
   const connected = await connect(deps, teamId, { needTeam: true });
   if (!connected.ok) return connected;
   const { provider, config } = connected.conn;
@@ -73,7 +76,16 @@ export async function applyRotation(
       const outdated = isRotationOutdated(applied, coverage, config.baseUsername);
       return { ok: true, slug: existing.slug, created: false, outdated };
     }
-    const slug = await provider.createRotation({ teamSlug: config.splunkTeamSlug, label, shifts });
+    let slug: string;
+    try {
+      slug = await provider.createRotation({ teamSlug: config.splunkTeamSlug, label, shifts });
+    } catch (err) {
+      // Resultado ambíguo (timeout após o Splunk criar): se a rotation apareceu, adota em vez de falhar.
+      if (!(err instanceof ProviderError) || err.code !== 'unavailable') throw err;
+      const created = (await provider.listRotations(config.splunkTeamSlug).catch(() => [])).find((r) => r.label === label);
+      if (!created) throw err;
+      slug = created.slug;
+    }
     try {
       await deps.withSchema((tx) =>
         saveRotationSlug(tx, teamId, slug, rotationSnapshot(coverage, config.baseUsername)),
@@ -91,10 +103,16 @@ export async function applyRotation(
 }
 
 /** Liga a routing key à policy do plugin; `routingKey` novo é salvo (cifrado) antes de ligar. */
-export async function linkRoutingKey(
+export const linkRoutingKey = (
   deps: IntegrationDeps,
   teamId: string,
   options: { routingKey?: string; actorId?: string } = {},
+): Promise<{ ok: true } | Failure> => withProvisionLock(deps, teamId, 'routing-key', () => doLinkRoutingKey(deps, teamId, options));
+
+async function doLinkRoutingKey(
+  deps: IntegrationDeps,
+  teamId: string,
+  options: { routingKey?: string; actorId?: string },
 ): Promise<{ ok: true } | Failure> {
   if (options.routingKey && options.actorId) {
     const { routingKey, actorId } = options;
@@ -106,6 +124,17 @@ export async function linkRoutingKey(
   if (!config.escalationPolicy) return failure(422, 'config_incomplete', 'Crie a política antes de ligar a routing key.');
   if (!routingKey) return failure(422, 'routing_key_missing', 'Salve a routing key na configuração antes de ligá-la à política.');
   try {
+    // Reprocessar não pode falhar nem sobrescrever: a chave já ligada a esta policy é sucesso;
+    // ligada a outra é conflito explícito.
+    const existing = (await provider.listRoutingKeys()).find((k) => k.routingKey.toLowerCase() === routingKey.toLowerCase());
+    if (existing) {
+      if (existing.policySlugs.includes(config.escalationPolicy)) return { ok: true };
+      return failure(
+        409,
+        'routing_key_conflict',
+        'A routing key já existe no Splunk apontando para outra política. Ajuste-a no Splunk ou use outra chave.',
+      );
+    }
     await provider.createRoutingKey(routingKey, config.escalationPolicy);
     return { ok: true };
   } catch (err) {

@@ -31,6 +31,7 @@ function setup(configOver: Record<string, unknown> = {}, providerOver: Partial<O
   };
   const tx = ((strings: TemplateStringsArray) => {
     const sql = strings.join('?');
+    if (sql.includes('integration_locks') && sql.includes('returning')) return Promise.resolve([{ team_id: 't1' }]);
     if (sql.includes('from team_config')) return Promise.resolve([row]);
     if (sql.includes('from team_members')) {
       return Promise.resolve([
@@ -232,5 +233,39 @@ describe('linkRoutingKey', () => {
     expect(await linkRoutingKey(refused.deps, 't1')).toMatchObject({ ok: false, error: 'routing_key_rejected' });
     expect(await linkRoutingKey(setup({ routing_key_enc: null }).deps, 't1')).toMatchObject({ ok: false, error: 'routing_key_missing' });
     expect(await linkRoutingKey(setup({ escalation_policy: '' }).deps, 't1')).toMatchObject({ ok: false, error: 'config_incomplete' });
+  });
+});
+
+describe('reprocessamento idempotente', () => {
+  it('convite repetido (409 porque o Splunk já criou): adota o usuário, sem username com sufixo', async () => {
+    const findUserByEmail = vi.fn().mockResolvedValueOnce(null).mockResolvedValue({ username: 'carla', verified: false });
+    const inviteUser = vi.fn(async () => { throw new ProviderError('invalid', 'já existe', 409); });
+    const t = setup({}, { findUserByEmail, inviteUser });
+    expect(await inviteMember(t.deps, 't1', 'u3')).toEqual({ ok: true, username: 'carla', invited: false, addedToTeam: true });
+    expect(inviteUser).toHaveBeenCalledTimes(1);
+  });
+
+  it('rotation: timeout ambíguo na criação, mas ela apareceu no Splunk: adota o slug', async () => {
+    const listRotations = vi.fn().mockResolvedValueOnce([]).mockResolvedValue([{ slug: 'rtg-9', label: 'Plantão365 - Infra' }]);
+    const createRotation = vi.fn(async () => { throw new ProviderError('unavailable', 'timeout', 500); });
+    const t = setup({}, { listRotations, createRotation });
+    expect(await applyRotation(t.deps, 't1', new Date('2026-12-02T15:00:00Z'))).toMatchObject({ ok: true, slug: 'rtg-9', created: true });
+  });
+
+  it('rotation: falha ambígua e nada no Splunk: o erro continua', async () => {
+    const createRotation = vi.fn(async () => { throw new ProviderError('unavailable', 'timeout', 500); });
+    const t = setup({}, { createRotation });
+    expect(await applyRotation(t.deps, 't1', new Date('2026-12-02T15:00:00Z'))).toMatchObject({ ok: false, status: 502, error: 'splunk_unavailable' });
+  });
+
+  it('routing key já ligada à policy: sucesso sem criar; ligada a outra: conflito sem sobrescrever', async () => {
+    const same = setup({}, { listRoutingKeys: vi.fn(async () => [{ routingKey: 'RK', policySlugs: ['pol-abc'] }]) });
+    expect(await linkRoutingKey(same.deps, 't1')).toEqual({ ok: true });
+    expect(await linkRoutingKey(same.deps, 't1')).toEqual({ ok: true });
+    expect(same.provider.createRoutingKey).not.toHaveBeenCalled();
+
+    const other = setup({}, { listRoutingKeys: vi.fn(async () => [{ routingKey: 'rk', policySlugs: ['pol-outra'] }]) });
+    expect(await linkRoutingKey(other.deps, 't1')).toMatchObject({ ok: false, status: 409, error: 'routing_key_conflict' });
+    expect(other.provider.createRoutingKey).not.toHaveBeenCalled();
   });
 });

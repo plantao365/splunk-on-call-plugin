@@ -42,6 +42,26 @@ export interface PolicyInfo {
   }[];
 }
 
+/** Override agendado como o Splunk lista: janela, usuário coberto e a quem foi atribuído em cada policy. */
+export interface OverrideInfo {
+  publicId: string;
+  username: string;
+  start: string;
+  end: string;
+  assignments: { policySlug: string; username: string }[];
+}
+
+export interface PolicySummary {
+  slug: string;
+  name: string;
+  teamSlug: string;
+}
+
+export interface RoutingKeyInfo {
+  routingKey: string;
+  policySlugs: string[];
+}
+
 export interface SplunkTeam {
   slug: string;
   name: string;
@@ -98,6 +118,8 @@ export interface OnCallProvider {
   createOverride(window: OverrideWindow): Promise<string>;
   /** Faz `username` assumir o plantão do override na policy. */
   assignOverride(publicId: string, policySlug: string, username: string): Promise<void>;
+  /** Overrides agendados da organização (para adotar o que já existe antes de criar). */
+  listOverrides(): Promise<OverrideInfo[]>;
   /** Remove o override; 404 conta como já removido. */
   deleteOverride(publicId: string): Promise<void>;
   /** Usuário pelo e-mail, inclusive convite pendente (não verificado), ou null. */
@@ -109,10 +131,14 @@ export interface OnCallProvider {
   listRotations(teamSlug: string): Promise<RotationInfo[]>;
   /** Cria a rotation com os turnos e devolve o slug (`rtg-...`). */
   createRotation(input: { teamSlug: string; label: string; shifts: RotationShiftInput[] }): Promise<string>;
+  /** Routing keys da organização e as policies para onde apontam. */
+  listRoutingKeys(): Promise<RoutingKeyInfo[]>;
   /** Cria a routing key apontando para a policy. */
   createRoutingKey(routingKey: string, policySlug: string): Promise<void>;
   /** Times do Splunk (a policy nasce dentro de um). */
   listTeams(): Promise<SplunkTeam[]>;
+  /** Policies da organização com o time de cada uma. */
+  listPolicies(): Promise<PolicySummary[]>;
   getPolicy(policySlug: string): Promise<PolicyInfo>;
   /** Cria a policy e devolve o slug. */
   createPolicy(input: { name: string; teamSlug: string; steps: PolicyStep[] }): Promise<string>;

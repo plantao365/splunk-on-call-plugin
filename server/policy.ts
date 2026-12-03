@@ -1,4 +1,5 @@
 import type { PluginLogger, PluginSql } from '@plantao365/plugin-sdk';
+import { withProvisionLock } from './locks.js';
 import { getConfig, readSecrets } from './config.js';
 import type { SecretCipher } from './crypto.js';
 import {
@@ -35,7 +36,7 @@ export interface ApplyPolicyInput {
 }
 
 export type ApplyPolicyResult =
-  | { ok: true; slug: string; created: boolean; steps: PolicyStep[] }
+  | { ok: true; slug: string; created: boolean; steps: PolicyStep[]; unchanged?: boolean }
   | { ok: false; status: 409 | 422 | 502; error: string; message: string };
 
 export function buildSteps(
@@ -63,6 +64,20 @@ export const hasCustomEntries = (policy: PolicyInfo, ownRotationSlug = ''): bool
     ),
   );
 
+/** Assinatura de um passo, independente da ordem dos usuários. */
+const signature = (timeoutMinutes: number, entries: string[]) => `${timeoutMinutes}:${[...entries].sort().join(',')}`;
+
+/** A policy do Splunk já tem exatamente estes passos? Então o PUT seria só ruído (e risco). */
+export const sameSteps = (existing: PolicyInfo, steps: PolicyStep[]): boolean => {
+  const have = existing.steps.map((s) =>
+    signature(s.timeoutMinutes, s.entries.map((e) => (e.type === 'user' ? `u:${e.username}` : `r:${e.rotationSlug ?? e.type}`))),
+  );
+  const want = steps.map((s) =>
+    signature(s.timeoutMinutes, s.rotationSlug ? [`r:${s.rotationSlug}`] : s.usernames.map((u) => `u:${u}`)),
+  );
+  return have.length === want.length && have.every((h, i) => h === want[i]);
+};
+
 const fail = (status: 409 | 422 | 502, error: string, message: string): ApplyPolicyResult => ({
   ok: false,
   status,
@@ -89,11 +104,10 @@ interface Loaded {
   rotationSlug: string;
 }
 
-export async function applyPolicy(
-  deps: PolicyDeps,
-  teamId: string,
-  input: ApplyPolicyInput,
-): Promise<ApplyPolicyResult> {
+export const applyPolicy = (deps: PolicyDeps, teamId: string, input: ApplyPolicyInput): Promise<ApplyPolicyResult> =>
+  withProvisionLock(deps, teamId, 'policy', () => doApplyPolicy(deps, teamId, input));
+
+async function doApplyPolicy(deps: PolicyDeps, teamId: string, input: ApplyPolicyInput): Promise<ApplyPolicyResult> {
   const loaded = await deps.withSchema(async (tx): Promise<Loaded | null> => {
     const config = await getConfig(tx, teamId);
     const secrets = await readSecrets(tx, deps.cipher, teamId).catch(() => null);
@@ -123,7 +137,8 @@ export async function applyPolicy(
     return fail(422, 'config_incomplete', 'Salve o usuário base antes de gerenciar a política.');
   }
 
-  const creating = !loaded.policySlug;
+  let policySlug = loaded.policySlug;
+  let creating = !policySlug;
   const teamSlug = input.teamSlug?.trim() || loaded.splunkTeamSlug;
   const name = (input.name?.trim() || `Plantão365 - ${loaded.teamName}`).slice(0, 100);
   if (creating) {
@@ -151,6 +166,21 @@ export async function applyPolicy(
     }
     const steps = buildSteps(loaded.baseUsername, fallbackUsernames, loaded.delay, loaded.rotationSlug);
 
+    // Já existe uma policy com esse nome no time (criada numa execução que caiu antes de salvar o slug)?
+    // Adota em vez de criar outra.
+    if (creating) {
+      const found = (await provider.listPolicies()).find((p) => p.name === name && p.teamSlug === teamSlug);
+      if (found) {
+        await deps.withSchema(
+          (tx) => tx`update team_config set escalation_policy = ${found.slug}, splunk_team_slug = ${teamSlug},
+            updated_at = now() where team_id = ${teamId}`,
+        );
+        policySlug = found.slug;
+        creating = false;
+        deps.logger.info({ teamId, slug: found.slug }, 'Política do Splunk já existia: adotada');
+      }
+    }
+
     if (creating) {
       const slug = await provider.createPolicy({ name, teamSlug, steps });
       try {
@@ -170,7 +200,7 @@ export async function applyPolicy(
       return { ok: true, slug, created: true, steps };
     }
 
-    const existing = await provider.getPolicy(loaded.policySlug);
+    const existing = await provider.getPolicy(policySlug);
     if (hasCustomEntries(existing, loaded.rotationSlug) && !input.confirmReplace) {
       return fail(
         409,
@@ -178,9 +208,10 @@ export async function applyPolicy(
         'A política tem passos que não foram criados pelo plugin (rotação, webhook, e-mail ou outra política). Confirme para substituí-los.',
       );
     }
-    await provider.updatePolicySteps(loaded.policySlug, steps);
-    deps.logger.info({ teamId, slug: loaded.policySlug }, 'Passos da política do Splunk atualizados');
-    return { ok: true, slug: loaded.policySlug, created: false, steps };
+    if (sameSteps(existing, steps)) return { ok: true, slug: policySlug, created: false, steps, unchanged: true };
+    await provider.updatePolicySteps(policySlug, steps);
+    deps.logger.info({ teamId, slug: policySlug }, 'Passos da política do Splunk atualizados');
+    return { ok: true, slug: policySlug, created: false, steps };
   } catch (err) {
     if (err instanceof ProviderError) return fromProvider(err);
     throw err;

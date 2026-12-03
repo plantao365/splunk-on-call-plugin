@@ -5,6 +5,7 @@ import type { SecretCipher } from './crypto.js';
 import {
   ProviderError,
   type OnCallProvider,
+  type OverrideInfo,
   type ProviderErrorCode,
 } from './provider/types.js';
 
@@ -70,7 +71,11 @@ export interface Plan {
 
 /** Compara o que a escala pede com o que o plugin já criou. Função pura. */
 export function reconcile(desired: Desired[], managed: Managed[], now: Date): Plan {
-  const byKey = new Map(managed.map((m) => [keyOf(m.startsAt, m.endsAt, m.assignedUsername), m]));
+  const byKey = new Map<string, Managed>();
+  for (const m of managed) {
+    const key = keyOf(m.startsAt, m.endsAt, m.assignedUsername);
+    if (!byKey.has(key)) byKey.set(key, m); // duplicata idêntica não é mantida: cai em `remove`
+  }
   const used = new Set<string>();
   const plan: Plan = { create: [], keep: [], remove: [], tooSoon: [] };
   const earliest = now.getTime() + MIN_LEAD_MS;
@@ -90,8 +95,9 @@ export function reconcile(desired: Desired[], managed: Managed[], now: Date): Pl
     }
   }
   // Remove só o que ainda não começou (e dá para apagar com segurança).
+  const kept = new Set(plan.keep.map((k) => k.managed.publicId));
   for (const m of managed) {
-    if (!used.has(keyOf(m.startsAt, m.endsAt, m.assignedUsername)) && m.startsAt.getTime() >= earliest) {
+    if (!kept.has(m.publicId) && m.startsAt.getTime() >= earliest) {
       plan.remove.push(m);
     }
   }
@@ -172,6 +178,35 @@ const loadManaged = async (tx: PluginTx, teamId: string, policy: string): Promis
     assignedUsername: r.assigned_username,
   }));
 
+/**
+ * Overrides que já existem no Splunk com a mesma janela, usuário base e atribuição que a escala pede,
+ * mas que o plugin não registrou (queda entre criar no Splunk e gravar `managed_overrides`, retry
+ * ambíguo). São adotados em vez de recriados; duplicatas idênticas caem em `plan.remove`.
+ */
+export function adoptable(
+  remote: OverrideInfo[],
+  known: Managed[],
+  desired: Desired[],
+  baseUsername: string,
+  policySlug: string,
+): Managed[] {
+  const wanted = new Set(desired.map((d) => keyOf(d.shift.startsAt, d.shift.endsAt, d.username)));
+  const ids = new Set(known.map((m) => m.publicId));
+  const adopted: Managed[] = [];
+  for (const o of remote) {
+    if (ids.has(o.publicId) || o.username !== baseUsername) continue;
+    const start = new Date(o.start);
+    const end = new Date(o.end);
+    for (const a of o.assignments) {
+      if (a.policySlug === policySlug && wanted.has(keyOf(start, end, a.username))) {
+        adopted.push({ publicId: o.publicId, startsAt: start, endsAt: end, assignedUsername: a.username });
+        break;
+      }
+    }
+  }
+  return adopted;
+}
+
 /** Sincroniza uma equipe. Nunca lança: o resultado (inclusive falha) vai para o histórico. */
 export async function syncTeam(
   deps: SyncDeps,
@@ -245,7 +280,26 @@ export async function syncTeam(
       }
     }
 
-    const plan = reconcile(desired, loaded.managed, startedAt);
+    // Reconcilia com o Splunk antes de criar: o que lá já está certo é adotado, não duplicado.
+    const adopted = adoptable(
+      await provider.listOverrides(),
+      loaded.managed,
+      desired,
+      config.baseUsername,
+      config.escalationPolicy,
+    );
+    for (const a of adopted) {
+      await deps.withSchema(
+        (tx) => tx`
+          insert into managed_overrides
+            (public_id, team_id, policy_slug, base_username, assigned_username, starts_at, ends_at)
+          values (${a.publicId}, ${teamId}, ${config.escalationPolicy}, ${config.baseUsername},
+                  ${a.assignedUsername}, ${a.startsAt}, ${a.endsAt})
+          on conflict (public_id) do nothing`,
+      );
+    }
+
+    const plan = reconcile(desired, [...loaded.managed, ...adopted], startedAt);
     for (const { desired: d } of plan.keep) results.push({ ...describe(d.shift, d.username), action: 'kept' });
     for (const d of plan.tooSoon) {
       results.push({
@@ -269,7 +323,8 @@ export async function syncTeam(
             insert into managed_overrides
               (public_id, team_id, policy_slug, base_username, assigned_username, starts_at, ends_at)
             values (${publicId!}, ${teamId}, ${config.escalationPolicy}, ${config.baseUsername},
-                    ${d.username}, ${d.shift.startsAt}, ${d.shift.endsAt})`,
+                    ${d.username}, ${d.shift.startsAt}, ${d.shift.endsAt})
+            on conflict (public_id) do nothing`,
         );
         changed = true;
         results.push({ ...describe(d.shift, d.username), action: 'created' });
