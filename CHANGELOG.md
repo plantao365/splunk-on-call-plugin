@@ -1,3 +1,8 @@
+# [v1.6.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.5.1...v1.6.0) (2026-12-03)
+
+## ✨ New Features
+- [`380516d`](https://github.com/plantao365/splunk-on-call-plugin/commit/380516d)  feat(sync): torna idempotente o fluxo de integração com o Splunk (Issues: [`#17`](https://github.com/plantao365/splunk-on-call-plugin/issues/17))
+
 # [v1.5.1](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.5.0...v1.5.1) (2026-12-02)
 
 ## 🐛 Bug Fixes
