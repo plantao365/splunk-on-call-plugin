@@ -1,3 +1,11 @@
+# [v1.10.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.9.1...v1.10.0) (2026-12-03)
+
+## ✨ New Features
+- [`314293d`](https://github.com/plantao365/splunk-on-call-plugin/commit/314293d)  feat(web): move avisos enviados para tela própria com paginação 
+
+## 🐛 Bug Fixes
+- [`7fac3bd`](https://github.com/plantao365/splunk-on-call-plugin/commit/7fac3bd)  fix(web): spinner sem cor fixa para passar no lint de estilo
+
 # [v1.9.1](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.9.0...v1.9.1) (2026-12-03)
 
 ## 🐛 Bug Fixes
