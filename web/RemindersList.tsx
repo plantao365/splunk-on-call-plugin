@@ -74,10 +74,10 @@ export function RemindersList({ rules, onChange }: { rules: ReminderRule[]; onCh
         description="E-mails para quem assume o plantão e para o fallback, antes do início, no início e depois do fim."
         action={
           rules.length > 0 ? (
-            <>
+            <span className="splunk-inline">
               {sent}
               {cta}
-            </>
+            </span>
           ) : (
             sent
           )
