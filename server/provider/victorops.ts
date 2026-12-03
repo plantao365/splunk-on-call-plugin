@@ -82,6 +82,7 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
   const fetchImpl = options.fetchImpl ?? fetch;
   const sleep = options.sleep ?? defaultSleep;
   const now = options.now ?? Date.now;
+  const stats = { calls: 0, retries: 0, rateLimited: 0, serverErrors: 0, networkErrors: 0, totalMs: 0 };
   const random = options.random ?? Math.random;
   const breaker = options.breaker ?? breakerFor(options.baseUrl, options.apiId, options.apiKey);
   const base = options.baseUrl.replace(/\/+$/, '');
@@ -139,11 +140,18 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
     }
     for (let attempt = 0; ; attempt++) {
       let res: Response | null = null;
+      const t0 = now();
+      stats.calls++;
+      if (attempt > 0) stats.retries++;
       try {
         res = await throttled(() => once(method, path, body));
       } catch {
         res = null;
       }
+      stats.totalMs += now() - t0;
+      if (res === null) stats.networkErrors++;
+      else if (res.status === 429) stats.rateLimited++;
+      else if (res.status >= 500) stats.serverErrors++;
       const ambiguous = res === null || res.status >= 500;
       const retryable = res === null || res.status === 429 || res.status >= 500;
       if (!retryable) {
@@ -197,6 +205,8 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
   };
 
   return {
+    stats: () => ({ ...stats }),
+
     async healthCheck(policySlug) {
       const res = await request('GET', `/api-public/v1/policies/${encodeURIComponent(policySlug)}`);
       if (!res.ok) await fail(res, 'a política de escalonamento');

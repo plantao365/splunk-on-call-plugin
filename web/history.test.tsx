@@ -95,6 +95,19 @@ const activeStatus = (lastRun: Run | null) => ({
 beforeEach(() => vi.clearAllMocks());
 afterEach(cleanup);
 
+describe('frescor da sincronização', () => {
+  it('mostra o último sucesso; defasado vira alerta', async () => {
+    setupHost(ADMIN, { [`GET ${API}/status`]: { ...activeStatus(OK)[`GET ${API}/status`], lastSuccessAt: '2026-12-02T09:00:00.000Z', stale: false } });
+    renderAt('/ext/splunk-on-call');
+    expect(await screen.findByText(/Última sincronização com sucesso/)).toBeTruthy();
+    expect(screen.queryByText(/Sem sincronização com sucesso há mais de 12 horas/)).toBeNull();
+    cleanup();
+    setupHost(ADMIN, { [`GET ${API}/status`]: { ...activeStatus(OK)[`GET ${API}/status`], lastSuccessAt: '2026-12-01T01:00:00.000Z', stale: true } });
+    renderAt('/ext/splunk-on-call');
+    expect(await screen.findByText(/Sem sincronização com sucesso há mais de 12 horas/)).toBeTruthy();
+  });
+});
+
 describe('status com resultado da troca', () => {
   it('sucesso: diz que a troca foi aplicada e mostra o próximo ciclo', async () => {
     setupHost(ADMIN, activeStatus(OK));

@@ -80,6 +80,10 @@ export interface SplunkStatus {
   handoffOffsetMinutes?: number;
   lastRun: Run | null;
   nextSyncAt: string | null;
+  /** Último sync com sucesso (null = nunca). */
+  lastSuccessAt?: string | null;
+  /** Sem sucesso há mais de 12 h com a integração ativa. */
+  stale?: boolean;
 }
 
 export const formatDateTime = (iso: string) =>

@@ -109,8 +109,20 @@ export interface RotationInfo {
   label: string;
 }
 
+/** Contadores das chamadas feitas por esta instância do provider (para o log do sync). */
+export interface ProviderStats {
+  calls: number;
+  retries: number;
+  rateLimited: number;
+  serverErrors: number;
+  networkErrors: number;
+  totalMs: number;
+}
+
 /** Contrato com o on-call externo; o Splunk On-Call é a única implementação por ora. */
 export interface OnCallProvider {
+  /** Contadores acumulados (opcional: os fakes de teste não têm). */
+  stats?(): ProviderStats;
   /** Confere credenciais e se a policy existe. */
   healthCheck(policySlug: string): Promise<void>;
   /** Usuário do Splunk com esse e-mail (verificado), ou null. */

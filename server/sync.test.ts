@@ -485,3 +485,36 @@ describe('orçamento de tempo e heartbeat', () => {
     expect(result.message).toBe('pausado');
   });
 });
+
+describe('poda de deriva e métricas', () => {
+  const old = new Date(NOW.getTime() - 60 * 60_000);
+  const young = new Date(NOW.getTime() - 60_000);
+  const mrow = (createdAt: Date) => ({
+    public_id: 'ovr-sumiu', starts_at: FUTURE.startsAt, ends_at: FUTURE.endsAt, assigned_username: 'ana', created_at: createdAt,
+  });
+
+  it('override que sumiu do Splunk (apagado à mão): esquece o registro e recria', async () => {
+    const t = setup({ config: configRow(), shifts: [ROW_ANA], managed: [mrow(old)] });
+    const result = await syncTeam(t.deps, 't1', 'manual');
+    expect(t.writes.some((w) => w.sql.includes('delete from managed_overrides') && w.params.includes('ovr-sumiu'))).toBe(true);
+    expect(t.provider.createOverride).toHaveBeenCalledTimes(1);
+    expect(result.assignments.map((a) => a.action)).toEqual(['created']);
+  });
+
+  it('registro recém-criado ausente da listagem (defasada) não é podado', async () => {
+    const t = setup({ config: configRow(), shifts: [ROW_ANA], managed: [mrow(young)] });
+    await syncTeam(t.deps, 't1', 'manual');
+    expect(t.provider.createOverride).not.toHaveBeenCalled();
+    expect(t.writes.some((w) => w.sql.includes('delete from managed_overrides'))).toBe(false);
+  });
+
+  it('log final leva correlationId, duração, contagens e contadores do provider', async () => {
+    const stats = { calls: 4, retries: 1, rateLimited: 0, serverErrors: 1, networkErrors: 0, totalMs: 900 };
+    const t = setup({ config: configRow(), shifts: [ROW_ANA] }, { stats: () => stats });
+    await syncTeam(t.deps, 't1', 'manual');
+    expect(t.deps.logger.info).toHaveBeenCalledWith(
+      expect.objectContaining({ teamId: 't1', correlationId: expect.any(String), created: 1, durationMs: 0, splunk: stats }),
+      'Sincronização com o Splunk concluída',
+    );
+  });
+});
