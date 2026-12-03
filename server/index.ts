@@ -5,6 +5,7 @@ import { getConfig, listTeamMembers, normalizeApiUrl, parseConfigInput, readSecr
 import { createSecretCipher, parseKeyring, SecretConfigError, type SecretCipher } from './crypto.js';
 import { registerSyncEvents } from './events.js';
 import { JOB_INTERVAL_MS, runDueTeams } from './job.js';
+import { alertStaleTeams, isStale } from './staleness.js';
 import { createVictorOpsProvider } from './provider/victorops.js';
 import { applyPolicy } from './policy.js';
 import { inviteMember, listMemberLinks, listTeamUsers } from './members.js';
@@ -92,6 +93,8 @@ export default definePlugin({
         handoffOffsetMinutes: config.handoffOffsetMinutes,
         lastRun: last,
         nextSyncAt: nextSync,
+        lastSuccessAt: success ? success.toISOString() : null,
+        stale: config.enabled && configured && isStale(new Date(), success, config.updatedAt ? new Date(config.updatedAt) : new Date()),
       });
     });
 
@@ -460,7 +463,19 @@ export default definePlugin({
     if (cipher) {
       registerSyncEvents(ctx);
       const deps = syncDeps(cipher);
-      ctx.jobs.register({ name: 'sync', intervalMs: JOB_INTERVAL_MS, run: async () => void (await runDueTeams(deps)) });
+      let lastStaleCheck = 0;
+      ctx.jobs.register({
+        name: 'sync',
+        intervalMs: JOB_INTERVAL_MS,
+        run: async () => {
+          await runDueTeams(deps);
+          // Verificação de integração parada/defasada: a cada 15 min basta (e-mail é deduplicado por dia).
+          if (Date.now() - lastStaleCheck >= 15 * 60_000) {
+            lastStaleCheck = Date.now();
+            await alertStaleTeams(deps);
+          }
+        },
+      });
     }
   },
 });

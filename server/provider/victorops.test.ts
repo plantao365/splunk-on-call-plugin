@@ -317,3 +317,12 @@ describe('backoff e circuit breaker', () => {
     expect(t.breaker.pausedFor(0)).toBe(0);
   });
 });
+
+describe('contadores', () => {
+  it('conta chamadas, retries, 429, 5xx e erros de rede', async () => {
+    const t = setup([{ status: 429 }, { status: 503 }, new Error('x'), { status: 200, body: {} }], { random: () => 0 });
+    // 4 respostas: retry em 429 (1s), 503 (3s) e rede -> sem mais tentativas; usa 2 chamadas separadas
+    await expect(t.provider.healthCheck('p')).rejects.toBeInstanceOf(ProviderError);
+    expect(t.provider.stats?.()).toMatchObject({ calls: 3, retries: 2, rateLimited: 1, serverErrors: 1, networkErrors: 1 });
+  });
+});

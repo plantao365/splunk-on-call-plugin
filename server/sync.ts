@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { PluginEmail, PluginLogger, PluginSql, PluginTx } from '@plantao365/plugin-sdk';
 import { horizonEnd, localDateString, MAX_OFFSET_MINUTES } from './refresh.js';
 import { getConfig, readSecrets, type ConfigDto } from './config.js';
@@ -27,6 +28,8 @@ const LOCK_MINUTES = 15;
 export const RUN_BUDGET_MS = 10 * 60_000;
 /** Renova a trava a cada tanto de trabalho, para a execução longa não perdê-la. */
 const HEARTBEAT_MS = 5 * 60_000;
+/** Idade mínima do registro local para ser podado quando não aparece mais no Splunk. */
+const PRUNE_MIN_AGE_MS = 10 * 60_000;
 
 export type SyncTrigger = 'scheduled' | 'manual' | 'schedule-impact';
 export type RunStatus = 'success' | 'partial' | 'failed' | 'skipped';
@@ -46,6 +49,8 @@ export interface Managed {
   startsAt: Date;
   endsAt: Date;
   assignedUsername: string;
+  /** Quando o plugin registrou o override (ausente = idade desconhecida). */
+  createdAt?: Date;
 }
 
 export interface Desired {
@@ -138,7 +143,7 @@ interface Loaded {
 }
 
 /** Turnos publicados que podem cair na janela [now, to) depois de deslocados por `offsetMinutes`. */
-async function loadShifts(
+export async function loadShifts(
   tx: PluginTx,
   teamId: string,
   now: Date,
@@ -170,10 +175,10 @@ async function loadShifts(
     .filter((s) => s.endsAt > now && s.startsAt < to);
 }
 
-const loadManaged = async (tx: PluginTx, teamId: string, policy: string): Promise<Managed[]> =>
+export const loadManaged = async (tx: PluginTx, teamId: string, policy: string): Promise<Managed[]> =>
   (
-    await tx<{ public_id: string; starts_at: Date; ends_at: Date; assigned_username: string }[]>`
-      select public_id, starts_at, ends_at, assigned_username from managed_overrides
+    await tx<{ public_id: string; starts_at: Date; ends_at: Date; assigned_username: string; created_at: Date }[]>`
+      select public_id, starts_at, ends_at, assigned_username, created_at from managed_overrides
       where team_id = ${teamId} and policy_slug = ${policy} and ends_at > now()
       order by starts_at`
   ).map((r) => ({
@@ -181,6 +186,7 @@ const loadManaged = async (tx: PluginTx, teamId: string, policy: string): Promis
     startsAt: r.starts_at,
     endsAt: r.ends_at,
     assignedUsername: r.assigned_username,
+    createdAt: r.created_at,
   }));
 
 /**
@@ -219,6 +225,7 @@ export async function syncTeam(
   trigger: SyncTrigger,
 ): Promise<RunSummary> {
   const startedAt = deps.now();
+  const correlationId = randomUUID();
 
   // Fase A: trava a equipe e carrega o que a sincronização precisa (transação curta).
   const loaded = await deps.withSchema(async (tx): Promise<Loaded | RunSummary> => {
@@ -261,6 +268,7 @@ export async function syncTeam(
   let errorMessage: string | null = null;
   let changed = false;
   let deferred = 0;
+  let provider: OnCallProvider | undefined;
   let lastBeat = startedAt.getTime();
   let status: RunStatus = 'success';
 
@@ -278,7 +286,7 @@ export async function syncTeam(
   };
 
   try {
-    const provider = deps.createProvider({
+    provider = deps.createProvider({
       baseUrl: config.apiUrl,
       apiId: loaded.secrets.apiId,
       apiKey: loaded.secrets.apiKey,
@@ -301,8 +309,9 @@ export async function syncTeam(
     }
 
     // Reconcilia com o Splunk antes de criar: o que lá já está certo é adotado, não duplicado.
+    const remote = await provider.listOverrides();
     const adopted = adoptable(
-      await provider.listOverrides(),
+      remote,
       loaded.managed,
       desired,
       config.baseUsername,
@@ -319,7 +328,26 @@ export async function syncTeam(
       );
     }
 
-    const plan = reconcile(desired, [...loaded.managed, ...adopted], startedAt);
+    // Override que o plugin criou e sumiu do Splunk (apagado à mão): esquece o registro para recriar.
+    // Só vale para registro com mais de 10 min, para a listagem ainda defasada não gerar duplicata.
+    const remoteIds = new Set(remote.map((o) => o.publicId));
+    const vanished = loaded.managed.filter(
+      (m) =>
+        !remoteIds.has(m.publicId) &&
+        m.startsAt > startedAt &&
+        m.createdAt !== undefined &&
+        startedAt.getTime() - m.createdAt.getTime() > PRUNE_MIN_AGE_MS,
+    );
+    for (const m of vanished) {
+      await deps.withSchema((tx) => tx`delete from managed_overrides where public_id = ${m.publicId}`);
+    }
+    const vanishedIds = new Set(vanished.map((m) => m.publicId));
+
+    const plan = reconcile(
+      desired,
+      [...loaded.managed.filter((m) => !vanishedIds.has(m.publicId)), ...adopted],
+      startedAt,
+    );
     for (const { desired: d } of plan.keep) results.push({ ...describe(d.shift, d.username), action: 'kept' });
     for (const d of plan.tooSoon) {
       results.push({
@@ -444,7 +472,24 @@ export async function syncTeam(
     } else {
       await tx`update team_config set sync_lock_until = null where team_id = ${teamId}`;
     }
-    deps.logger.info({ teamId, status, changed, trigger }, 'Sincronização com o Splunk concluída');
+    const count = (a: AssignmentAction) => results.filter((r) => r.action === a).length;
+    deps.logger.info(
+      {
+        teamId,
+        correlationId,
+        status,
+        changed,
+        trigger,
+        durationMs: finishedAt.getTime() - startedAt.getTime(),
+        created: count('created'),
+        kept: count('kept'),
+        removed: count('removed'),
+        failed: count('failed'),
+        deferred,
+        splunk: provider?.stats?.(),
+      },
+      'Sincronização com o Splunk concluída',
+    );
     return {
       id: run!.id,
       status,

@@ -196,6 +196,16 @@ export function StatusPage() {
               ? `Integração ativa${status.handoffOffsetMinutes === undefined ? '' : `: a chamada troca ${handoffText(status.handoffOffsetMinutes)}`}.`
               : 'Credenciais configuradas, mas a integração está desativada.'}
           </p>
+          {status.enabled && status.stale && (
+            <p className="alert" role="alert">
+              Sem sincronização com sucesso há mais de 12 horas
+              {status.lastSuccessAt ? ` (última: ${formatDateTime(status.lastSuccessAt)})` : ''}. A chamada pode estar indo para a
+              pessoa errada: confira o histórico.
+            </p>
+          )}
+          {status.enabled && !status.stale && status.lastSuccessAt && (
+            <p className="muted">Última sincronização com sucesso: {formatDateTime(status.lastSuccessAt)}</p>
+          )}
           {status.enabled && status.nextSyncAt && (
             <p className="muted">Próxima leitura da escala: {formatDateTime(status.nextSyncAt)}</p>
           )}
