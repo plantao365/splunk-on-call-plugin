@@ -50,7 +50,7 @@ Na aba **Avisos**, listagem de regras (até 10) por equipe, com cadastro em tela
 - Rodam no job de 1 minuto e dependem só da escala publicada, não do Splunk nem de credenciais.
 - Cada aviso sai uma vez por turno, regra e pessoa (`reminder_log`, mais `dedupeKey` na outbox do kernel). Editar o turno ou o job rodar de novo não repete e-mail já enviado.
 - Só envia o que venceu nas últimas 2 horas: ativar uma regra não dispara e-mail de plantão antigo; "antes" não sai depois de o turno começar.
-- **Avisos enviados** lista os 100 mais recentes na própria tela.
+- **Avisos enviados** (botão na aba Avisos) abre uma listagem própria, com busca, filtro por destinatário e paginação, dos 100 mais recentes.
 
 ## Credenciais e criptografia
 

@@ -1,24 +1,22 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import {
   api,
   EmptyState,
   FilterBar,
-  FormSection,
   normalizeSearch,
   PageHeader,
   Pagination,
   usePagination,
 } from '@plantao365/web-sdk';
-import { logLabel, recipientsText, ruleKey, whenText } from './reminders';
+import { recipientsText, ruleKey, whenText } from './reminders';
 import {
   apiPath,
-  formatDateTime,
   REMINDER_NEW_PATH,
+  REMINDER_SENT_PATH,
   reminderPath,
   SUGGESTED_REMINDERS,
   type ReminderKind,
-  type ReminderLogEntry,
   type ReminderRule,
 } from './types';
 
@@ -29,17 +27,7 @@ export function RemindersList({ rules, onChange }: { rules: ReminderRule[]; onCh
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [kind, setKind] = useState<KindFilter>('');
-  const [log, setLog] = useState<ReminderLogEntry[]>([]);
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    api
-      .get<{ entries: ReminderLogEntry[] }>(apiPath('/reminders/log'), controller.signal)
-      .then((r) => setLog(r.entries ?? []))
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, []);
 
   const visible = useMemo(() => {
     const term = normalizeSearch(search);
@@ -73,13 +61,27 @@ export function RemindersList({ rules, onChange }: { rules: ReminderRule[]; onCh
       Novo aviso
     </Link>
   );
+  const sent = (
+    <Link to={REMINDER_SENT_PATH} className="btn">
+      Avisos enviados
+    </Link>
+  );
 
   return (
     <>
       <PageHeader
         title="Avisos da troca da escala"
         description="E-mails para quem assume o plantão e para o fallback, antes do início, no início e depois do fim."
-        action={rules.length > 0 ? cta : undefined}
+        action={
+          rules.length > 0 ? (
+            <>
+              {sent}
+              {cta}
+            </>
+          ) : (
+            sent
+          )
+        }
       />
       {rules.length === 0 ? (
         <EmptyState action={cta}>
@@ -154,38 +156,6 @@ export function RemindersList({ rules, onChange }: { rules: ReminderRule[]; onCh
           />
         </>
       )}
-      <FormSection title="Avisos enviados" description="Os 100 mais recentes.">
-        {log.length === 0 ? (
-          <p className="muted">Nenhum aviso enviado ainda.</p>
-        ) : (
-          <div className="ui-table-wrap">
-            <table className="ui-table" aria-label="Avisos enviados">
-              <thead>
-                <tr>
-                  <th>Enviado</th>
-                  <th>Aviso</th>
-                  <th>Para</th>
-                  <th>Plantão</th>
-                </tr>
-              </thead>
-              <tbody>
-                {log.map((e) => (
-                  <tr key={e.id}>
-                    <td>{formatDateTime(e.sentAt)}</td>
-                    <td>{logLabel(e)}</td>
-                    <td>
-                      {e.recipientName} ({e.role === 'assignee' ? 'plantonista' : 'fallback'})
-                    </td>
-                    <td>
-                      {formatDateTime(e.shiftStartsAt)} a {formatDateTime(e.shiftEndsAt)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </FormSection>
     </>
   );
 }

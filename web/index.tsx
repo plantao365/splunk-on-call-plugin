@@ -1,6 +1,7 @@
 import { definePluginWeb, type PluginNavItem } from '@plantao365/web-sdk';
 import { ReminderForm } from './ReminderForm';
 import { RunDetailPage } from './RunDetailPage';
+import { SentRemindersPage } from './SentRemindersPage';
 import { SplunkPage } from './SplunkPage';
 import { Navigate } from 'react-router';
 import { PERMISSION, tabPath } from './types';
@@ -13,6 +14,7 @@ export default definePluginWeb({
   routes: [
     { path: '', component: SplunkPage, permission: PERMISSION.viewHistory },
     { path: 'reminders/new', component: ReminderForm, permission: PERMISSION.manageConfig },
+    { path: 'reminders/sent', component: SentRemindersPage, permission: PERMISSION.viewHistory },
     { path: 'reminders/:key', component: ReminderForm, permission: PERMISSION.manageConfig },
     { path: 'history/:id', component: RunDetailPage, permission: PERMISSION.viewHistory },
     { path: 'config', component: redirectTo(tabPath('config')), permission: PERMISSION.manageConfig },
