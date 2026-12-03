@@ -26,7 +26,7 @@ export const PERMISSION = {
 
 export type RunStatus = 'success' | 'partial' | 'failed' | 'skipped';
 export type RunTrigger = 'scheduled' | 'manual' | 'schedule-impact';
-export type AssignmentAction = 'created' | 'kept' | 'removed' | 'failed' | 'skipped';
+export type AssignmentAction = 'created' | 'kept' | 'removed' | 'failed' | 'skipped' | 'deferred';
 
 export const STATUS_LABEL: Record<RunStatus, string> = {
   success: 'Sucesso',
@@ -45,6 +45,7 @@ export const ACTION_LABEL: Record<AssignmentAction, string> = {
   removed: 'Removido',
   failed: 'Falhou',
   skipped: 'Ignorado',
+  deferred: 'Adiado',
 };
 
 export interface RunCounts {
@@ -53,6 +54,7 @@ export interface RunCounts {
   removed: number;
   failed: number;
   skipped: number;
+  deferred?: number;
 }
 
 export interface Run {
@@ -97,12 +99,13 @@ export const formatDateTime = (iso: string) =>
 
 /** Frase curta com o resultado, para o cartão de status. */
 export const runSummary = (run: Run): string => {
-  const { created, removed, failed, skipped } = run.counts;
+  const { created, removed, failed, skipped, deferred = 0 } = run.counts;
   if (run.status === 'failed') return run.errorMessage ?? 'Não foi possível trocar quem recebe a chamada.';
   if (run.status === 'skipped') return run.errorMessage ?? 'Nada a fazer.';
   const parts = [`${created} criado(s)`, `${removed} removido(s)`];
   if (failed + skipped > 0) parts.push(`${failed + skipped} com problema`);
-  return run.changed ? parts.join(', ') : 'Nada mudou: o Splunk já estava correto.';
+  if (deferred > 0) parts.push(`${deferred} adiado(s) para a próxima execução`);
+  return run.changed || deferred > 0 ? parts.join(', ') : 'Nada mudou: o Splunk já estava correto.';
 };
 
 /** Maior deslocamento da troca da chamada (12 h), igual ao da API. */

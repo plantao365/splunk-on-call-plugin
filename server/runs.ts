@@ -9,6 +9,7 @@ export interface RunCounts {
   removed: number;
   failed: number;
   skipped: number;
+  deferred: number;
 }
 
 export interface RunDto {
@@ -50,7 +51,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isRunId = (id: string) => UUID.test(id);
 
 const countOf = (assignments: AssignmentResult[]): RunCounts => {
-  const counts: RunCounts = { created: 0, kept: 0, removed: 0, failed: 0, skipped: 0 };
+  const counts: RunCounts = { created: 0, kept: 0, removed: 0, failed: 0, skipped: 0, deferred: 0 };
   for (const a of assignments) counts[a.action]++;
   return counts;
 };
