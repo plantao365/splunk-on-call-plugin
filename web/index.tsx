@@ -1,29 +1,25 @@
 import { definePluginWeb, type PluginNavItem } from '@plantao365/web-sdk';
-import { ConfigForm } from './ConfigForm';
-import { HistoryPage } from './HistoryPage';
-import { MembersPage } from './MembersPage';
 import { ReminderForm } from './ReminderForm';
-import { RotationPage } from './RotationPage';
 import { RunDetailPage } from './RunDetailPage';
-import { StatusPage } from './StatusPage';
+import { SplunkPage } from './SplunkPage';
 import { Navigate } from 'react-router';
-import { PERMISSION, REMINDERS_TAB_PATH } from './types';
+import { PERMISSION, tabPath } from './types';
 import './styles.css';
 
-/** Rota antiga dos avisos: agora é a aba Avisos da configuração. */
-const RemindersRedirect = () => <Navigate to={REMINDERS_TAB_PATH} replace />;
+/** Rotas antigas (links de e-mail e favoritos): cada uma vira a aba ou etapa equivalente. */
+const redirectTo = (to: string) => () => <Navigate to={to} replace />;
 
 export default definePluginWeb({
   routes: [
-    { path: '', component: StatusPage, permission: PERMISSION.viewHistory },
-    { path: 'config', component: ConfigForm, permission: PERMISSION.manageConfig },
-    { path: 'members', component: MembersPage, permission: PERMISSION.manageConfig },
-    { path: 'rotation', component: RotationPage, permission: PERMISSION.manageConfig },
-    { path: 'reminders', component: RemindersRedirect, permission: PERMISSION.manageConfig },
+    { path: '', component: SplunkPage, permission: PERMISSION.viewHistory },
     { path: 'reminders/new', component: ReminderForm, permission: PERMISSION.manageConfig },
     { path: 'reminders/:key', component: ReminderForm, permission: PERMISSION.manageConfig },
-    { path: 'history', component: HistoryPage, permission: PERMISSION.viewHistory },
     { path: 'history/:id', component: RunDetailPage, permission: PERMISSION.viewHistory },
+    { path: 'config', component: redirectTo(tabPath('config')), permission: PERMISSION.manageConfig },
+    { path: 'members', component: redirectTo(tabPath('members')), permission: PERMISSION.manageConfig },
+    { path: 'rotation', component: redirectTo(tabPath('config', 'rot')), permission: PERMISSION.manageConfig },
+    { path: 'reminders', component: redirectTo(tabPath('reminders')), permission: PERMISSION.manageConfig },
+    { path: 'history', component: redirectTo(tabPath('history')), permission: PERMISSION.viewHistory },
   ],
   nav: [
     {

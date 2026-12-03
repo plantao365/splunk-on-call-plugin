@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: Splunk On-Call com um único item de menu</title>
+<style>
+:root{--surface-0:#f5f4ee;--surface-2:#fff;--bg-neutral:#f0efe9;--text-primary:#1a1a1a;--text-secondary:#5c5c5a;--text-muted:#85847f;--border:#e3e1d8;--border-strong:#c9c7bc;--fill-ghost-selected:#e8e6dc;--fill-primary:#191919;--on-primary:#fff;--bg-success:#e6f2d8;--text-success:#27500a;--bg-warning:#faeeda;--text-warning:#633806;--border-warning:#efc07a;--bg-danger:#fcebeb;--text-danger:#791f1f;--bg-accent:#e6f1fb;--text-accent:#0c447c}
+@media (prefers-color-scheme:dark){:root{--surface-0:#1b1b1a;--surface-2:#242423;--bg-neutral:#2c2c2a;--text-primary:#efefec;--text-secondary:#b4b2a9;--text-muted:#888780;--border:#3a3a38;--border-strong:#55554f;--fill-ghost-selected:#3a3a37;--fill-primary:#efefec;--on-primary:#191919;--bg-success:#27500a;--text-success:#c0dd97;--bg-warning:#633806;--text-warning:#fac775;--border-warning:#854f0b;--bg-danger:#791f1f;--text-danger:#f7c1c1;--bg-accent:#0c447c;--text-accent:#b5d4f4}}
+body{margin:0;padding:24px;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--surface-0);color:var(--text-primary)}
+.wrap{max-width:900px;margin:0 auto}
+h1{font-size:18px;font-weight:500;margin:0 0 4px}
+.lead{color:var(--text-secondary);font-size:13px;margin:0 0 16px}
+.mk{display:grid;grid-template-columns:128px minmax(0,1fr);border:0.5px solid var(--border);border-radius:12px;overflow:hidden;background:var(--surface-2);font-size:13px;color:var(--text-primary)}
+.mk-side{background:var(--surface-0);border-right:0.5px solid var(--border);padding:12px 8px}
+.mk-grp{font-size:11px;color:var(--text-muted);padding:10px 8px 4px}
+.mk-it{padding:6px 8px;border-radius:6px;color:var(--text-secondary);display:flex;gap:6px;align-items:center}
+.mk-it.on{background:var(--fill-ghost-selected);color:var(--text-primary);font-weight:500}
+.mk-main{padding:14px 16px;min-width:0}
+.mk-crumb{font-size:11px;color:var(--text-muted);margin:0 0 4px}
+.mk-h{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin:0 0 10px}
+.mk-h b{font-size:17px;font-weight:500;display:block}
+.mk-h span{color:var(--text-secondary);font-size:12px}
+.mk-b{border:0.5px solid var(--border-strong);border-radius:6px;padding:4px 10px;font-size:12px;background:transparent;color:var(--text-primary);cursor:default;white-space:nowrap}
+.mk-b.p{background:var(--fill-primary);color:var(--on-primary);border-color:transparent}
+.mk-b.s{padding:2px 8px;font-size:11px}
+.mk-tabs{display:flex;gap:2px;border-bottom:0.5px solid var(--border);margin:0 0 12px;flex-wrap:wrap}
+.mk-tab{padding:6px 10px;font-size:12px;color:var(--text-secondary);cursor:pointer;border:0;background:transparent;border-bottom:2px solid transparent;border-radius:0;font-family:inherit}
+.mk-tab.on{color:var(--text-primary);border-bottom-color:var(--text-primary);font-weight:500}
+.mk-card{border:0.5px solid var(--border);border-radius:8px;padding:10px 12px;margin:0 0 10px}
+.mk-t{font-weight:500;margin:0 0 2px}
+.mk-m{color:var(--text-secondary);font-size:12px;margin:0}
+.mk-row{display:flex;align-items:center;gap:8px;padding:7px 0;border-top:0.5px solid var(--border)}
+.mk-row:first-of-type{border-top:0}
+.mk-row .g{flex:1;min-width:0}
+.mk-dot{width:18px;height:18px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;flex:none}
+.d-ok{background:var(--bg-success);color:var(--text-success)}
+.d-wait{background:var(--bg-warning);color:var(--text-warning)}
+.d-off{background:var(--bg-neutral);color:var(--text-muted)}
+.bd{display:inline-block;padding:0 6px;border-radius:4px;font-size:11px;line-height:18px}
+.bd.ok{background:var(--bg-success);color:var(--text-success)}
+.bd.wr{background:var(--bg-warning);color:var(--text-warning)}
+.bd.er{background:var(--bg-danger);color:var(--text-danger)}
+.mk-tb{width:100%;border-collapse:collapse;font-size:12px}
+.mk-tb th{text-align:left;font-weight:500;color:var(--text-secondary);padding:5px 6px;border-bottom:0.5px solid var(--border)}
+.mk-tb td{padding:6px;border-bottom:0.5px solid var(--border)}
+.mk-fb{display:flex;gap:6px;margin:0 0 8px}
+.mk-in{flex:1;border:0.5px solid var(--border-strong);border-radius:6px;padding:4px 8px;font-size:12px;color:var(--text-muted)}
+.mk-sub{display:grid;grid-template-columns:120px minmax(0,1fr);gap:12px}
+.mk-subn div{padding:5px 8px;border-radius:6px;color:var(--text-secondary);font-size:12px;display:flex;gap:6px;align-items:center}
+.mk-subn div.on{background:var(--fill-ghost-selected);color:var(--text-primary);font-weight:500}
+.mk-note{margin:12px 0 0;padding:8px 10px;background:var(--bg-accent);color:var(--text-accent);border-radius:8px;font-size:12px}
+.mk-pg{display:flex;justify-content:space-between;color:var(--text-secondary);font-size:11px;margin-top:6px}
+.mk-fa{display:flex;justify-content:flex-end;gap:6px;border-top:0.5px solid var(--border);padding-top:8px;margin-top:10px}
+.mk-fld{margin:0 0 8px}
+.mk-fld label{display:block;font-size:12px;color:var(--text-secondary);margin:0 0 2px}
+.foot{color:var(--text-muted);font-size:12px;margin-top:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Splunk On-Call: um único item de menu</h1>
+  <p class="lead">Mockup aprovado da issue #19. Clique nas abas e nas etapas da Configuração. Ilustrativo: não é a tela real.</p>
+  <div class="mk">
+    <div class="mk-side">
+      <div class="mk-grp">Plantão</div>
+      <div class="mk-it">Plantão</div>
+      <div class="mk-it">Calendário</div>
+      <div class="mk-grp">Gestão</div>
+      <div class="mk-it">Escala</div>
+      <div class="mk-it">Membros</div>
+      <div class="mk-grp">Integrações</div>
+      <div class="mk-it on">Splunk</div>
+    </div>
+    <div class="mk-main">
+      <p class="mk-crumb">Integrações / Splunk On-Call</p>
+      <div id="mk-head"></div>
+      <div class="mk-tabs" role="tablist" id="mk-tabs"></div>
+      <div id="mk-body"></div>
+    </div>
+  </div>
+  <p class="foot">Diferença conhecida para a implementação: na visão geral real, a etapa Membros é informativa (o vínculo exige uma consulta por membro ao Splunk) e o cabeçalho de cada aba fica abaixo das abas.</p>
+</div>
+<script>
+var TABS=[['over','Visão geral'],['cfg','Configuração'],['mem','Membros'],['rem','Avisos'],['his','Histórico']];
+var cur='over', sub='team';
+var HEAD={
+ over:['Splunk On-Call','Quem recebe a chamada conforme a escala de plantão.','<button class="mk-b p">Sincronizar agora</button>'],
+ cfg:['Configuração','Conexão, time, rotação e escalonamento da equipe ativa.',''],
+ mem:['Membros no Splunk','Cada membro é vinculado pelo e-mail.','<button class="mk-b p">Convidar pendentes</button>'],
+ rem:['Avisos da troca','E-mails antes, no início e depois do plantão.','<button class="mk-b p">Novo aviso</button>'],
+ his:['Histórico de sincronizações','Cada tentativa de trocar quem recebe a chamada.','']
+};
+var NOTE={
+ over:'Um CTA só. Navegação some do cabeçalho: o painel de preparação leva direto à etapa pendente.',
+ cfg:'Todo o setup num lugar, na ordem real: conexão, time e política, rotação, escalonamento. Cada ação remota é uma linha com botão pequeno, não um CTA solto.',
+ mem:'Listagem no padrão do app. Vira aba, sai da rota solta e do botão no hub.',
+ rem:'Listagem pura, sem Salvar. Novo aviso e Editar abrem formulário próprio (/reminders/new, /reminders/:key) e voltam para esta aba.',
+ his:'Mesma listagem de hoje, agora como aba. Ver abre /history/:id com breadcrumb até aqui.'
+};
+function step(s,t,m,a){var c=s=='ok'?'d-ok':s=='wait'?'d-wait':'d-off';var i=s=='ok'?'&#10003;':s=='wait'?'!':'&middot;';return '<div class="mk-row"><span class="mk-dot '+c+'">'+i+'</span><div class="g"><div style="font-weight:500">'+t+'</div><p class="mk-m">'+m+'</p></div>'+(a?'<button class="mk-b s">'+a+'</button>':'')+'</div>'}
+var V={
+over:function(){return '<div class="mk-card"><div class="mk-row" style="padding-top:0"><span class="bd ok">Ativa</span><div class="g mk-m">A chamada troca no início do plantão. Próxima leitura: hoje, 18:00.</div></div>'+
+'<div class="mk-row"><span class="bd wr">Parcial</span><div class="g"><div style="font-weight:500">Última sincronização, hoje 12:00</div><p class="mk-m">1 criado, 0 removidos, 1 com problema.</p></div><button class="mk-b s">Ver</button></div></div>'+
+'<div class="mk-card"><p class="mk-t">Preparação da integração</p><p class="mk-m" style="margin-bottom:4px">4 de 6 etapas concluídas</p>'+
+step('ok','Conexão','API ID e key salvas.','Abrir')+step('ok','Time e política','Time devops, política pol-a1b2.','Abrir')+step('wait','Rotação','Horários da escala mudaram. A rotação no Splunk está desatualizada.','Resolver')+step('ok','Escalonamento','Fallback em 15 min, 2 pessoas.','Abrir')+step('wait','Membros','2 pessoas sem vínculo no Splunk.','Convidar')+step('off','Ativação','Disponível quando as etapas acima estiverem ok.','')+'</div>'},
+cfg:function(){
+ var n=[['conn','Conexão'],['team','Time e política'],['rot','Rotação'],['esc','Escalonamento']];
+ var nav='<div class="mk-subn">'+n.map(function(x){return '<div class="'+(x[0]==sub?'on':'')+'" data-sub="'+x[0]+'" style="cursor:pointer">'+x[1]+'</div>'}).join('')+'</div>';
+ var body='';
+ if(sub=='conn')body='<p class="mk-t">Conexão</p><p class="mk-m" style="margin-bottom:8px">Endereço e credenciais da API.</p><div class="mk-fld"><label>Endereço da API</label><div class="mk-in">https://api.victorops.com</div></div><div class="mk-fld"><label>API ID</label><div class="mk-in">••••a91c (em branco mantém)</div></div><div class="mk-fld"><label>API key</label><div class="mk-in">••••77f0 (em branco mantém)</div></div><div class="mk-fa"><button class="mk-b">Testar conexão</button><button class="mk-b">Cancelar</button><button class="mk-b p">Salvar</button></div>';
+ if(sub=='team')body='<p class="mk-t">Time e política</p><p class="mk-m" style="margin-bottom:6px">Escolhido uma vez; as outras etapas só leem.</p>'+step('ok','Time do Splunk','devops','Trocar')+step('ok','Usuário base','maria.souza','Trocar')+step('ok','Política','pol-a1b2c3 · criada pelo plugin','Reaplicar')+'<p class="mk-m" style="margin-top:6px">Reaplicar substitui os passos da política e pede confirmação.</p><details style="margin-top:6px"><summary class="mk-m" style="cursor:pointer">Usar uma política que já existe</summary></details><div class="mk-fa"><button class="mk-b">Cancelar</button><button class="mk-b p">Salvar</button></div>';
+ if(sub=='rot')body='<p class="mk-t">Rotação</p><p class="mk-m" style="margin-bottom:6px">Horários vêm do cadastro de escala.</p><div class="mk-card" style="background:var(--bg-warning);border-color:var(--border-warning)"><span class="mk-m" style="color:var(--text-warning)">Os horários mudaram depois que a rotação foi criada. Ajuste em Teams &gt; Rotations no Splunk, ou exclua lá e recrie aqui.</span></div><table class="mk-tb"><tr><th>Dias</th><th>Início</th><th>Fim</th></tr><tr><td>Seg a sex</td><td>18:00</td><td>08:00</td></tr><tr><td>Sáb e dom</td><td>00:00</td><td>23:59</td></tr></table>'+step('wait','Rotação no Splunk','rot-91ab · desatualizada','Verificar')+step('ok','Routing key','••••c2e1','Ligar à política');
+ if(sub=='esc')body='<p class="mk-t">Escalonamento</p><p class="mk-m" style="margin-bottom:8px">Se o plantonista não atender, escala para o fallback.</p><div class="mk-fld"><label>Escalar após (minutos)</label><div class="mk-in" style="max-width:120px">15</div></div><div class="mk-fld"><label>Membros do fallback</label><div class="mk-in">Ana Lima, Bruno Reis</div></div><details style="margin-top:6px"><summary class="mk-m" style="cursor:pointer">Ajustar horário da troca</summary></details><div class="mk-fa"><button class="mk-b">Cancelar</button><button class="mk-b p">Salvar</button></div>';
+ return '<div class="mk-sub">'+nav+'<div>'+body+'</div></div>'},
+mem:function(){return '<div class="mk-fb"><div class="mk-in">Buscar por nome, e-mail ou usuário</div><div class="mk-in" style="flex:none;width:130px">Todas as situações</div></div><table class="mk-tb"><tr><th>Membro</th><th>E-mail</th><th>No Splunk</th><th></th></tr><tr><td>Ana Lima</td><td>ana@acme.com</td><td><span class="bd ok">Vinculado</span></td><td></td></tr><tr><td>Bruno Reis</td><td>bruno@acme.com</td><td><span class="bd wr">Fora do time</span></td><td><button class="mk-b s">Adicionar ao time</button></td></tr><tr><td>Carla Dias</td><td>carla@acme.com</td><td><span class="bd er">Não encontrado</span></td><td><button class="mk-b s">Convidar</button></td></tr></table><div class="mk-pg"><span>3 de 3 membros</span><span>25 por página</span></div>'},
+rem:function(){return '<div class="mk-fb"><div class="mk-in">Buscar por momento ou destinatário</div><div class="mk-in" style="flex:none;width:130px">Qualquer momento</div></div><table class="mk-tb"><tr><th>Quando</th><th>Destinatários</th><th></th></tr><tr><td>1 dia antes do início</td><td>Plantonista e fallback</td><td><button class="mk-b s">Editar</button></td></tr><tr><td>1 h antes do início</td><td>Plantonista e fallback</td><td><button class="mk-b s">Editar</button></td></tr><tr><td>No início</td><td>Plantonista</td><td><button class="mk-b s">Editar</button></td></tr></table><div class="mk-pg"><span>3 de 3 registros</span><span>25 por página</span></div><p class="mk-t" style="margin-top:12px">Avisos enviados</p><p class="mk-m">Os 100 mais recentes.</p>'},
+his:function(){return '<div class="mk-fb"><div class="mk-in">Buscar por origem, data ou mensagem</div><div class="mk-in" style="flex:none;width:130px">Todos os resultados</div></div><table class="mk-tb"><tr><th>Quando</th><th>Origem</th><th>Resultado</th><th>Detalhe</th><th></th></tr><tr><td>03/12 12:00</td><td>Agendada</td><td><span class="bd wr">Parcial</span></td><td>1 criado, 1 com problema</td><td><button class="mk-b s">Ver</button></td></tr><tr><td>03/12 06:00</td><td>Agendada</td><td><span class="bd ok">Sucesso</span></td><td>Nada mudou</td><td><button class="mk-b s">Ver</button></td></tr><tr><td>02/12 18:00</td><td>Manual</td><td><span class="bd er">Falhou</span></td><td>Credencial recusada</td><td><button class="mk-b s">Ver</button></td></tr></table><div class="mk-pg"><span>3 de 48 registros</span><span>25 por página</span></div>'}
+};
+function render(){
+ var h=HEAD[cur];
+ document.getElementById('mk-head').innerHTML='<div class="mk-h"><div><b>'+h[0]+'</b><span>'+h[1]+'</span></div>'+h[2]+'</div>';
+ document.getElementById('mk-tabs').innerHTML=TABS.map(function(t){return '<button class="mk-tab'+(t[0]==cur?' on':'')+'" role="tab" aria-selected="'+(t[0]==cur)+'" data-tab="'+t[0]+'">'+t[1]+'</button>'}).join('');
+ document.getElementById('mk-body').innerHTML=V[cur]()+'<div class="mk-note">'+NOTE[cur]+'</div>';
+}
+document.querySelector('.mk').addEventListener('click',function(e){
+ var t=e.target.closest('[data-tab]');if(t){cur=t.getAttribute('data-tab');render();return}
+ var s=e.target.closest('[data-sub]');if(s){sub=s.getAttribute('data-sub');render()}
+});
+render();
+</script>
+</body>
+</html>

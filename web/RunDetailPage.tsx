@@ -5,9 +5,9 @@ import {
   ACTION_LABEL,
   apiPath,
   formatDateTime,
-  HISTORY_PATH,
   runSummary,
   SPLUNK_PATH,
+  tabPath,
   STATUS_LABEL,
   TRIGGER_LABEL,
   type RunDetail,
@@ -33,7 +33,7 @@ export function RunDetailPage() {
 
   const crumbs = [
     { label: 'Splunk On-Call', to: SPLUNK_PATH },
-    { label: 'Histórico', to: HISTORY_PATH },
+    { label: 'Histórico', to: tabPath('history') },
     { label: 'Execução' },
   ];
 
@@ -43,7 +43,7 @@ export function RunDetailPage() {
         <p className="alert" role="alert">
           {error}
         </p>
-        <Link to={HISTORY_PATH} className="btn">
+        <Link to={tabPath('history')} className="btn">
           Voltar para o histórico
         </Link>
       </PluginPage>

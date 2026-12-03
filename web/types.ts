@@ -3,19 +3,7 @@ import { pluginApi } from '@plantao365/web-sdk';
 export const PLUGIN_ID = 'splunk-on-call';
 export const apiPath = pluginApi(PLUGIN_ID);
 
-/** Telas do plugin em /ext/splunk-on-call (rotas declaradas em index.tsx). */
-export const SPLUNK_PATH = `/ext/${PLUGIN_ID}`;
-export const CONFIG_PATH = `${SPLUNK_PATH}/config`;
-export const HISTORY_PATH = `${SPLUNK_PATH}/history`;
-export const MEMBERS_PATH = `${SPLUNK_PATH}/members`;
-/** Aba de horários do plantão no cadastro de escala do Plantão365. */
-export const SCHEDULE_TIMES_PATH = '/schedule-admin?tab=times';
-export const ROTATION_PATH = `${SPLUNK_PATH}/rotation`;
-export const REMINDERS_PATH = `${SPLUNK_PATH}/reminders`;
-export const REMINDERS_TAB_PATH = `${CONFIG_PATH}?tab=reminders`;
-export const REMINDER_NEW_PATH = `${REMINDERS_PATH}/new`;
-export const reminderPath = (key: string) => `${REMINDERS_PATH}/${key}`;
-export const runPath = (id: string) => `${HISTORY_PATH}/${id}`;
+export * from './paths';
 
 /** Permissões declaradas em plantao365.plugin.json (o kernel prefixa com o id do plugin). */
 export const PERMISSION = {

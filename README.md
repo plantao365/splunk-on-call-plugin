@@ -31,7 +31,7 @@ Limites do Splunk: 2 chamadas por segundo (o plugin espera 550 ms entre chamadas
 
 ## Fluxo completo de configuração
 
-Pela tela **Splunk**, em ordem (nada precisa ser cadastrado à mão no Splunk On-Call):
+Num único item do menu (**Integrações > Splunk On-Call**), em abas (**Visão geral**, **Configuração**, **Membros**, **Avisos**, **Histórico**). A Visão geral mostra a *Preparação da integração*, com as etapas na ordem abaixo e um link para a tela de cada uma. Em ordem (nada precisa ser cadastrado à mão no Splunk On-Call):
 
 1. **Configurar:** endereço da API, API ID e API key (obrigatórios; vêm de Integrations > API no Splunk) e escolha o time do Splunk e o usuário base (lista do time). A routing key é informada na tela Rotação.
 2. **Membros:** mostra cada membro da equipe como *Vinculado*, *Fora do time*, *Convite pendente* ou *Não encontrado* (sempre pelo e-mail). **Convidar** cria o usuário no Splunk (`POST /api-public/v1/user`, o Splunk envia o convite; o username vem do e-mail) e o adiciona ao time (`POST /api-public/v1/team/{team}/members`); quem já tem conta só é adicionado ao time.
@@ -45,7 +45,7 @@ A rotation só define a janela de cobertura; quem atende em cada plantão contin
 
 ## Avisos por e-mail do plantão
 
-Em **Splunk > Configurar > aba Avisos**, listagem de regras (até 10) por equipe, com cadastro em tela própria (**Novo aviso**): *antes de o plantão começar* (de 1 minuto a 7 dias), *no início* e *depois que termina* (0 = no fim, até 7 dias), cada uma para o **plantonista** e/ou o **fallback** (o mesmo definido na aba Escalonamento). Há uma sugestão (24 h e 1 h antes e no início). Sem regras, nada é enviado.
+Na aba **Avisos**, listagem de regras (até 10) por equipe, com cadastro em tela própria (**Novo aviso**): *antes de o plantão começar* (de 1 minuto a 7 dias), *no início* e *depois que termina* (0 = no fim, até 7 dias), cada uma para o **plantonista** e/ou o **fallback** (o mesmo definido na etapa Escalonamento da Configuração). Há uma sugestão (24 h e 1 h antes e no início). Sem regras, nada é enviado.
 
 - Rodam no job de 1 minuto e dependem só da escala publicada, não do Splunk nem de credenciais.
 - Cada aviso sai uma vez por turno, regra e pessoa (`reminder_log`, mais `dedupeKey` na outbox do kernel). Editar o turno ou o job rodar de novo não repete e-mail já enviado.
@@ -54,7 +54,7 @@ Em **Splunk > Configurar > aba Avisos**, listagem de regras (até 10) por equipe
 
 ## Credenciais e criptografia
 
-A configuração fica em **Splunk > Configurar** (permissão `splunk-on-call.config:manage`, por equipe). API ID e API key (e a routing key, opcional) são configuradas na tela do plugin e guardadas cifradas (AES-256-GCM, envelope DEK/KEK, AAD por equipe e campo). A API nunca devolve o valor; a tela mostra só os últimos 4 caracteres.
+A configuração fica na aba **Configuração** (etapas Conexão, Time e política, Rotação e Escalonamento) (permissão `splunk-on-call.config:manage`, por equipe). API ID e API key (e a routing key, opcional) são configuradas na tela do plugin e guardadas cifradas (AES-256-GCM, envelope DEK/KEK, AAD por equipe e campo). A API nunca devolve o valor; a tela mostra só os últimos 4 caracteres.
 
 Gere a chave mestra e guarde-a como secret do host (nunca no repositório):
 
