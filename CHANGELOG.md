@@ -1,3 +1,8 @@
+# [v1.13.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.12.1...v1.13.0) (2026-12-03)
+
+## ✨ New Features
+- [`6558a8c`](https://github.com/plantao365/splunk-on-call-plugin/commit/6558a8c)  feat(events): plugin ouve só os eventos da escala (Issues: [`#35`](https://github.com/plantao365/splunk-on-call-plugin/issues/35))
+
 # [v1.12.1](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.12.0...v1.12.1) (2026-12-03)
 
 ## 🐛 Bug Fixes
