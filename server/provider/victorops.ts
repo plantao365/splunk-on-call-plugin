@@ -25,6 +25,7 @@ import {
  *  - GET|POST /api-public/v1/team/{team}/members                   (membros; adiciona {username})
  *  - GET|POST /api-public/v1/teams/{team}/rotations                (rotations; cria com turnos)
  *  - POST /api-public/v1/org/routing-keys {routingKey,targets}     (routing key -> policy)
+ *  - GET  /api-public/v1/overrides | /policies | /org/routing-keys (reconciliação antes de criar)
  */
 
 const MIN_INTERVAL_MS = 550;
@@ -108,7 +109,12 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
     }
   };
 
-  /** Faz a chamada com retry em 429/5xx/rede; a mensagem de erro nunca leva credencial. */
+  /**
+   * Faz a chamada com retry em 429/5xx/rede; a mensagem de erro nunca leva credencial.
+   * POST cria recurso: depois de 5xx/rede/timeout o Splunk pode já ter criado, então repetir duplicaria.
+   * Nesse caso só o 429 (recusado antes de processar) repete; o resto falha e a próxima execução
+   * reconcilia com o que existe no Splunk.
+   */
   const request = async (method: string, path: string, body?: unknown): Promise<Response> => {
     for (let attempt = 0; ; attempt++) {
       let res: Response | null = null;
@@ -117,7 +123,15 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
       } catch {
         res = null;
       }
+      const ambiguous = res === null || res.status >= 500;
       const retryable = res === null || res.status === 429 || res.status >= 500;
+      if (method === 'POST' && ambiguous) {
+        throw new ProviderError(
+          'unavailable',
+          res ? `Splunk indisponível (HTTP ${res.status}); o recurso pode ter sido criado.` : 'Splunk inacessível (rede ou tempo esgotado); o recurso pode ter sido criado.',
+          res?.status,
+        );
+      }
       if (!retryable) return res!;
       const delay = RETRY_DELAYS_MS[attempt];
       if (delay === undefined) {
@@ -192,6 +206,31 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
       if (!res.ok) await fail(res, 'a atribuição');
     },
 
+    async listOverrides() {
+      const res = await request('GET', '/api-public/v1/overrides');
+      if (!res.ok) await fail(res, 'os overrides');
+      const data = await json<{
+        overrides?: {
+          publicId?: string;
+          user?: { username?: string };
+          start?: string;
+          end?: string;
+          assignments?: { policy?: string; user?: string; assigned?: boolean }[];
+        }[];
+      }>(res);
+      return (data.overrides ?? [])
+        .filter((o) => o.publicId && o.user?.username && o.start && o.end)
+        .map((o) => ({
+          publicId: o.publicId!,
+          username: o.user!.username!,
+          start: o.start!,
+          end: o.end!,
+          assignments: (o.assignments ?? [])
+            .filter((a) => a.assigned !== false && a.policy && a.user)
+            .map((a) => ({ policySlug: a.policy!, username: a.user! })),
+        }));
+    },
+
     async deleteOverride(publicId) {
       const res = await request('DELETE', `/api-public/v1/overrides/${encodeURIComponent(publicId)}`);
       if (res.status === 404) return;
@@ -243,6 +282,8 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
       const res = await request('POST', `/api-public/v1/team/${encodeURIComponent(teamSlug)}/members`, {
         username,
       });
+      // Já ser membro (corrida entre duas execuções) é o resultado desejado.
+      if (res.status === 409) return;
       if (!res.ok) await fail(res, 'o time');
     },
 
@@ -276,6 +317,18 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
       return slug;
     },
 
+    async listRoutingKeys() {
+      const res = await request('GET', '/api-public/v1/org/routing-keys');
+      if (!res.ok) await fail(res, 'as routing keys');
+      const data = await json<{ routingKeys?: { routingKey?: string; targets?: { policySlug?: string }[] }[] }>(res);
+      return (data.routingKeys ?? [])
+        .filter((k): k is { routingKey: string; targets?: { policySlug?: string }[] } => Boolean(k.routingKey))
+        .map((k) => ({
+          routingKey: k.routingKey,
+          policySlugs: (k.targets ?? []).map((t) => t.policySlug).filter((s): s is string => Boolean(s)),
+        }));
+    },
+
     async createRoutingKey(routingKey, policySlug) {
       const res = await request('POST', '/api-public/v1/org/routing-keys', { routingKey, targets: [policySlug] });
       if (!res.ok) await fail(res, 'a routing key');
@@ -288,6 +341,17 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
       return (Array.isArray(teams) ? teams : [])
         .filter((t): t is { slug: string; name: string } => Boolean(t.slug && t.name))
         .map((t) => ({ slug: t.slug, name: t.name }));
+    },
+
+    async listPolicies() {
+      const res = await request('GET', '/api-public/v1/policies');
+      if (!res.ok) await fail(res, 'as políticas');
+      const data = await json<{
+        policies?: { policy?: { name?: string; slug?: string }; team?: { slug?: string } }[];
+      }>(res);
+      return (data.policies ?? [])
+        .filter((p) => p.policy?.slug && p.policy.name)
+        .map((p) => ({ slug: p.policy!.slug!, name: p.policy!.name!, teamSlug: p.team?.slug ?? '' }));
     },
 
     async getPolicy(policySlug): Promise<PolicyInfo> {

@@ -1,6 +1,7 @@
 import type { PluginLogger, PluginSql } from '@plantao365/plugin-sdk';
 import { getConfig, readSecrets, type ConfigDto } from './config.js';
 import type { SecretCipher } from './crypto.js';
+import { withProvisionLock } from './locks.js';
 import { ProviderError, type OnCallProvider, type SplunkUser } from './provider/types.js';
 
 /*
@@ -149,7 +150,10 @@ export type InviteResult =
   | Failure;
 
 /** Convida o membro (se não tiver conta) e o coloca no time do Splunk. */
-export async function inviteMember(deps: IntegrationDeps, teamId: string, userId: string): Promise<InviteResult> {
+export const inviteMember = (deps: IntegrationDeps, teamId: string, userId: string): Promise<InviteResult> =>
+  withProvisionLock(deps, teamId, `invite:${userId}`, () => doInviteMember(deps, teamId, userId));
+
+async function doInviteMember(deps: IntegrationDeps, teamId: string, userId: string): Promise<InviteResult> {
   const connected = await connect(deps, teamId, { needTeam: true });
   if (!connected.ok) return connected;
   const { provider, config } = connected.conn;
@@ -169,11 +173,19 @@ export async function inviteMember(deps: IntegrationDeps, teamId: string, userId
           invited = true;
           break;
         } catch (err) {
-          if (err instanceof ProviderError && err.status === 409) continue;
+          if (err instanceof ProviderError && err.status === 409) {
+            // 409 também vem de um convite anterior que o Splunk já aceitou (retry, outra aba): adota o usuário.
+            const already = await provider.findUserByEmail(person.email);
+            if (already) {
+              username = already.username;
+              break;
+            }
+            continue;
+          }
           throw err;
         }
       }
-      if (!invited) {
+      if (!username) {
         return failure(
           422,
           'username_taken',

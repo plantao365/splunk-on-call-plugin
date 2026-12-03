@@ -38,6 +38,7 @@ function setup(
   const writes: { sql: string; params: unknown[] }[] = [];
   const tx = ((strings: TemplateStringsArray, ...params: unknown[]) => {
     const sql = strings.join('?');
+    if (sql.includes('integration_locks') && sql.includes('returning')) return Promise.resolve([{ team_id: 't1' }]);
     if (sql.includes('from team_config')) return Promise.resolve([configRow(configOver)]);
     if (sql.includes('from users')) return Promise.resolve(fallbackRows);
     if (sql.includes('from teams')) return Promise.resolve([{ name: 'Infra' }]);
@@ -127,16 +128,11 @@ describe('applyPolicy: criar', () => {
 
   it('se o slug não puder ser salvo, avisa com o slug e não perde a informação', async () => {
     const t = setup();
-    let first = true;
+    let calls = 0;
     const deps: PolicyDeps = {
       ...t.deps,
-      withSchema: (fn) => {
-        if (first) {
-          first = false;
-          return t.deps.withSchema(fn);
-        }
-        return Promise.reject(new Error('banco fora'));
-      },
+      // 1ª: trava; 2ª: carga da config; depois o banco "cai" (gravação do slug).
+      withSchema: (fn) => (++calls <= 2 ? t.deps.withSchema(fn) : Promise.reject(new Error('banco fora'))),
     };
     const result = await applyPolicy(deps, 't1', { teamSlug: 'team-abc' });
     expect(result).toMatchObject({ ok: false, status: 502, error: 'slug_not_saved' });
@@ -228,5 +224,41 @@ describe('policy com a rotation do plugin', () => {
     expect(hasCustomEntries(policy, 'rtg-1')).toBe(false);
     expect(hasCustomEntries(policy, 'rtg-2')).toBe(true);
     expect(hasCustomEntries(policy)).toBe(true);
+  });
+});
+
+describe('applyPolicy: reprocessamento idempotente', () => {
+  it('policy com o mesmo nome no time (slug nunca salvo): adota em vez de criar outra', async () => {
+    const t = setup({}, { listPolicies: vi.fn(async () => [{ slug: 'pol-ja', name: 'Plantão365 - Infra', teamSlug: 'team-abc' }]) });
+    const result = await applyPolicy(t.deps, 't1', { teamSlug: 'team-abc' });
+    expect(result).toMatchObject({ ok: true, slug: 'pol-ja', created: false });
+    expect(t.provider.createPolicy).not.toHaveBeenCalled();
+    expect(t.writes.some((w) => w.sql.includes('set escalation_policy') && w.params.includes('pol-ja'))).toBe(true);
+  });
+
+  it('policy de outro time com o mesmo nome não é adotada', async () => {
+    const t = setup({}, { listPolicies: vi.fn(async () => [{ slug: 'pol-x', name: 'Plantão365 - Infra', teamSlug: 'outro' }]) });
+    expect(await applyPolicy(t.deps, 't1', { teamSlug: 'team-abc' })).toMatchObject({ ok: true, slug: 'pol-novo', created: true });
+  });
+
+  it('passos já iguais no Splunk: não chama PUT (aplicar duas vezes dá no mesmo)', async () => {
+    const t = setup(
+      { escalation_policy: 'pol-abc', fallback_user_ids: [] },
+      { getPolicy: vi.fn(async () => ({ slug: 'pol-abc', steps: [{ timeoutMinutes: 0, entries: [{ type: 'user', username: 'plantao365-base' }] }] })) },
+      [],
+    );
+    expect(await applyPolicy(t.deps, 't1', {})).toMatchObject({ ok: true, slug: 'pol-abc', unchanged: true });
+    expect(t.provider.updatePolicySteps).not.toHaveBeenCalled();
+  });
+
+  it('operação igual em andamento: 409 sem chamar o Splunk', async () => {
+    const t = setup();
+    const busy: PolicyDeps = {
+      ...t.deps,
+      withSchema: (fn) => t.deps.withSchema((tx) => fn(((s: TemplateStringsArray, ...p: unknown[]) =>
+        s.join('?').includes('integration_locks') && s.join('?').includes('returning') ? Promise.resolve([]) : tx(s, ...(p as never[]))) as unknown as PluginSql)),
+    };
+    expect(await applyPolicy(busy, 't1', { teamSlug: 'team-abc' })).toMatchObject({ ok: false, status: 409, error: 'operation_in_progress' });
+    expect(t.provider.createPolicy).not.toHaveBeenCalled();
   });
 });
