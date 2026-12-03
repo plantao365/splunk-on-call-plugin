@@ -1,7 +1,7 @@
 {
   "id": "splunk-on-call",
   "name": "Splunk On-Call",
-  "version": "1.12.0",
+  "version": "1.12.1",
   "description": "Troca quem recebe a chamada no Splunk On-Call conforme a escala de plantão, com fallback.",
   "kernelApi": "^2.3.0",
   "navGroups": [

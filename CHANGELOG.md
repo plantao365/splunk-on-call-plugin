@@ -1,3 +1,8 @@
+# [v1.12.1](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.12.0...v1.12.1) (2026-12-03)
+
+## 🐛 Bug Fixes
+- [`1f58308`](https://github.com/plantao365/splunk-on-call-plugin/commit/1f58308)  fix(events): ressincroniza o Splunk quando escala publicada é excluída
+
 # [v1.12.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.11.0...v1.12.0) (2026-12-03)
 
 ## ✨ New Features
