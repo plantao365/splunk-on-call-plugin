@@ -258,14 +258,39 @@ describe('reprocessamento idempotente', () => {
     expect(await applyRotation(t.deps, 't1', new Date('2026-12-02T15:00:00Z'))).toMatchObject({ ok: false, status: 502, error: 'splunk_unavailable' });
   });
 
-  it('routing key já ligada à policy: sucesso sem criar; ligada a outra: conflito sem sobrescrever', async () => {
+  it('routing key já ligada à policy: sucesso sem criar nem atualizar', async () => {
     const same = setup({}, { listRoutingKeys: vi.fn(async () => [{ routingKey: 'RK', policySlugs: ['pol-abc'] }]) });
     expect(await linkRoutingKey(same.deps, 't1')).toEqual({ ok: true });
     expect(await linkRoutingKey(same.deps, 't1')).toEqual({ ok: true });
     expect(same.provider.createRoutingKey).not.toHaveBeenCalled();
+    expect(same.provider.updateRoutingKey).not.toHaveBeenCalled();
+  });
 
-    const other = setup({}, { listRoutingKeys: vi.fn(async () => [{ routingKey: 'rk', policySlugs: ['pol-outra'] }]) });
-    expect(await linkRoutingKey(other.deps, 't1')).toMatchObject({ ok: false, status: 409, error: 'routing_key_conflict' });
+  it('routing key ligada a outra policy: atualiza acrescentando a policy e preservando os targets', async () => {
+    const other = setup({}, {
+      listRoutingKeys: vi.fn(async () => [{ routingKey: 'RK', policySlugs: ['pol-outra'], isMultiResponder: true }]),
+    });
+    expect(await linkRoutingKey(other.deps, 't1')).toEqual({ ok: true });
+    expect(other.provider.updateRoutingKey).toHaveBeenCalledWith('RK', ['pol-outra', 'pol-abc'], true);
     expect(other.provider.createRoutingKey).not.toHaveBeenCalled();
+  });
+
+  it('routing key criada em paralelo: a criação colide, relista e atualiza sem erro', async () => {
+    const listRoutingKeys = vi
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ routingKey: 'rk', policySlugs: ['pol-outra'] }]);
+    const createRoutingKey = vi.fn(async () => { throw new ProviderError('invalid', 'x', 400); });
+    const t = setup({}, { listRoutingKeys, createRoutingKey });
+    expect(await linkRoutingKey(t.deps, 't1')).toEqual({ ok: true });
+    expect(t.provider.updateRoutingKey).toHaveBeenCalledWith('rk', ['pol-outra', 'pol-abc'], undefined);
+  });
+
+  it('update recusado pelo Splunk (ex.: chave padrão): routing_key_rejected', async () => {
+    const t = setup({}, {
+      listRoutingKeys: vi.fn(async () => [{ routingKey: 'rk', policySlugs: ['pol-outra'] }]),
+      updateRoutingKey: vi.fn(async () => { throw new ProviderError('invalid', 'x', 400); }),
+    });
+    expect(await linkRoutingKey(t.deps, 't1')).toMatchObject({ ok: false, status: 422, error: 'routing_key_rejected' });
   });
 });

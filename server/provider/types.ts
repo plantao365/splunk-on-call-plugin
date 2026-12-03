@@ -61,6 +61,7 @@ export interface PolicySummary {
 export interface RoutingKeyInfo {
   routingKey: string;
   policySlugs: string[];
+  isMultiResponder?: boolean;
 }
 
 export interface SplunkTeam {
@@ -148,6 +149,8 @@ export interface OnCallProvider {
   listRoutingKeys(): Promise<RoutingKeyInfo[]>;
   /** Cria a routing key apontando para a policy. */
   createRoutingKey(routingKey: string, policySlug: string): Promise<void>;
+  /** Atualiza a routing key existente: `policySlugs` substitui os targets (o chamador mescla). */
+  updateRoutingKey(routingKey: string, policySlugs: string[], isMultiResponder?: boolean): Promise<void>;
   /** Times do Splunk (a policy nasce dentro de um). */
   listTeams(): Promise<SplunkTeam[]>;
   /** Policies da organização com o time de cada uma. */

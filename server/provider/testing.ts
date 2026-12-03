@@ -11,6 +11,7 @@ export const extraProviderFakes = (): Pick<
   | 'listRotations'
   | 'createRotation'
   | 'createRoutingKey'
+  | 'updateRoutingKey'
   | 'listRoutingKeys'
   | 'listOverrides'
   | 'listPolicies'
@@ -22,6 +23,7 @@ export const extraProviderFakes = (): Pick<
   listRotations: vi.fn(async () => []),
   createRotation: vi.fn(async () => 'rtg-novo'),
   createRoutingKey: vi.fn(async () => undefined),
+  updateRoutingKey: vi.fn(async () => undefined),
   listRoutingKeys: vi.fn(async () => []),
   listOverrides: vi.fn(async () => []),
   listPolicies: vi.fn(async () => []),

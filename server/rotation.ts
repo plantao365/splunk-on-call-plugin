@@ -123,24 +123,30 @@ async function doLinkRoutingKey(
   const { provider, config, routingKey } = connected.conn;
   if (!config.escalationPolicy) return failure(422, 'config_incomplete', 'Crie a política antes de ligar a routing key.');
   if (!routingKey) return failure(422, 'routing_key_missing', 'Salve a routing key na configuração antes de ligá-la à política.');
+  const policy = config.escalationPolicy;
+  const find = async () =>
+    (await provider.listRoutingKeys()).find((k) => k.routingKey.toLowerCase() === routingKey.toLowerCase());
   try {
-    // Reprocessar não pode falhar nem sobrescrever: a chave já ligada a esta policy é sucesso;
-    // ligada a outra é conflito explícito.
-    const existing = (await provider.listRoutingKeys()).find((k) => k.routingKey.toLowerCase() === routingKey.toLowerCase());
-    if (existing) {
-      if (existing.policySlugs.includes(config.escalationPolicy)) return { ok: true };
-      return failure(
-        409,
-        'routing_key_conflict',
-        'A routing key já existe no Splunk apontando para outra política. Ajuste-a no Splunk ou use outra chave.',
-      );
+    // Idempotente: ligada à policy = sucesso; existente em outra(s) = acrescenta a policy sem
+    // remover os targets atuais; inexistente = cria (e, se a criação colidir com uma chave criada
+    // em paralelo, relista e atualiza).
+    const link = async (existing: Awaited<ReturnType<typeof find>>): Promise<void> => {
+      if (!existing) return provider.createRoutingKey(routingKey, policy);
+      if (existing.policySlugs.includes(policy)) return;
+      await provider.updateRoutingKey(existing.routingKey, [...existing.policySlugs, policy], existing.isMultiResponder);
+    };
+    const existing = await find();
+    try {
+      await link(existing);
+    } catch (err) {
+      if (existing || !(err instanceof ProviderError) || err.code !== 'invalid') throw err;
+      await link(await find());
     }
-    await provider.createRoutingKey(routingKey, config.escalationPolicy);
     return { ok: true };
   } catch (err) {
     if (err instanceof ProviderError) {
       return err.code === 'invalid'
-        ? failure(422, 'routing_key_rejected', 'O Splunk recusou a routing key (talvez já exista). Aponte-a para a política no Splunk.')
+        ? failure(422, 'routing_key_rejected', 'O Splunk recusou a routing key (a chave padrão não pode ser alterada). Aponte-a para a política no Splunk.')
         : fromProviderError(err);
     }
     throw err;
