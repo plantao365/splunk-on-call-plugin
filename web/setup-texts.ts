@@ -28,6 +28,8 @@ export const SETUP_TEXTS = {
     connOk: 'Endereço, API ID e API key salvos.',
     connTodo: 'Informe o endereço e as credenciais da API.',
     teamOk: (policy: string, team: string) => `Política ${policy} no time ${team}.`,
+    teamNoKey: (policy: string, team: string) =>
+      `Política ${policy} no time ${team}, sem routing key: só recebe incidentes escalados por outra política.`,
     teamTodo: 'Escolha o time e o usuário base, e crie a política.',
     rotTodo: 'A rotação ainda não foi criada no Splunk.',
     rotOutdated: 'Os horários da escala mudaram: a rotação no Splunk está desatualizada.',

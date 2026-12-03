@@ -226,6 +226,7 @@ export default definePlugin({
           name: typeof body?.name === 'string' ? body.name : undefined,
           teamSlug: typeof body?.teamSlug === 'string' ? body.teamSlug : undefined,
           confirmReplace: body?.confirmReplace === true,
+          actorId: c.get('user')!.id,
         },
       );
       if (!result.ok) {
@@ -243,6 +244,8 @@ export default definePlugin({
       return c.json({
         slug: result.slug,
         created: result.created,
+        routingKey: result.routingKey ?? null,
+        ...(result.routingKeyWarning ? { routingKeyWarning: result.routingKeyWarning } : {}),
         message: result.created ? 'Política criada no Splunk.' : 'Política do Splunk atualizada.',
       });
     });

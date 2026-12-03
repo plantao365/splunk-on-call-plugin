@@ -1,6 +1,7 @@
 import type { PluginLogger, PluginSql } from '@plantao365/plugin-sdk';
 import { withProvisionLock } from './locks.js';
-import { getConfig, readSecrets } from './config.js';
+import { getConfig, readSecrets, saveRoutingKey } from './config.js';
+import { defaultRoutingKey, ensureRoutingKey } from './routing-key.js';
 import type { SecretCipher } from './crypto.js';
 import {
   ProviderError,
@@ -33,10 +34,21 @@ export interface ApplyPolicyInput {
   teamSlug?: string;
   /** Confirma substituir passos existentes que o plugin não criou. */
   confirmReplace?: boolean;
+  /** Quem pediu; necessário para salvar a routing key padrão gerada. */
+  actorId?: string;
 }
 
 export type ApplyPolicyResult =
-  | { ok: true; slug: string; created: boolean; steps: PolicyStep[]; unchanged?: boolean }
+  | {
+      ok: true;
+      slug: string;
+      created: boolean;
+      steps: PolicyStep[];
+      unchanged?: boolean;
+      /** Routing key ligada à policy na criação; `null` quando não foi possível (ver `routingKeyWarning`). */
+      routingKey?: string | null;
+      routingKeyWarning?: string;
+    }
   | { ok: false; status: 409 | 422 | 502; error: string; message: string };
 
 export function buildSteps(
@@ -78,6 +90,48 @@ export const sameSteps = (existing: PolicyInfo, steps: PolicyStep[]): boolean =>
   return have.length === want.length && have.every((h, i) => h === want[i]);
 };
 
+type RoutingKeyOutcome = { routingKey: string | null; routingKeyWarning?: string };
+
+/**
+ * Policy sem routing key só recebe incidente escalado por outra policy (aviso do Splunk). Por isso
+ * a key nasce junto com a policy: a salva na configuração ou `plantao365-<equipe>`. Falha aqui não
+ * desfaz a policy: vira aviso, e o botão "Ligar routing key à política" repete a operação.
+ */
+async function linkRoutingKeyOnCreate(
+  deps: PolicyDeps,
+  provider: OnCallProvider,
+  teamId: string,
+  loaded: Loaded,
+  policySlug: string,
+  actorId: string | undefined,
+): Promise<RoutingKeyOutcome> {
+  const saved = loaded.secrets.routingKey;
+  const key = saved ?? defaultRoutingKey(loaded.teamName);
+  try {
+    const result = await ensureRoutingKey(provider, key, policySlug, { appendToExisting: saved !== null });
+    if (result === 'conflict') {
+      deps.logger.warn({ teamId, policySlug }, 'Routing key padrão já aponta para outra policy: não alterada');
+      return {
+        routingKey: null,
+        routingKeyWarning: `A routing key "${key}" já existe no Splunk apontando para outra política. Informe outra na tela Rotação.`,
+      };
+    }
+    if (saved === null && actorId) {
+      await deps.withSchema((tx) => saveRoutingKey(tx, deps.cipher, teamId, key, actorId)).catch(() => {
+        deps.logger.warn({ teamId }, 'Routing key ligada, mas não foi possível salvá-la na configuração');
+      });
+    }
+    deps.logger.info({ teamId, policySlug, result }, 'Routing key da policy garantida');
+    return { routingKey: key };
+  } catch (err) {
+    deps.logger.warn({ teamId, policySlug, err }, 'Falha ao ligar a routing key à policy criada');
+    return {
+      routingKey: null,
+      routingKeyWarning: 'Política criada, mas não foi possível ligar a routing key. Use "Ligar routing key à política" na tela Rotação.',
+    };
+  }
+}
+
 const fail = (status: 409 | 422 | 502, error: string, message: string): ApplyPolicyResult => ({
   ok: false,
   status,
@@ -93,7 +147,7 @@ const fromProvider = (err: ProviderError): ApplyPolicyResult =>
   );
 
 interface Loaded {
-  secrets: { apiId: string; apiKey: string };
+  secrets: { apiId: string; apiKey: string; routingKey: string | null };
   apiUrl: string;
   baseUsername: string;
   policySlug: string;
@@ -146,6 +200,7 @@ async function doApplyPolicy(deps: PolicyDeps, teamId: string, input: ApplyPolic
 
   let policySlug = loaded.policySlug;
   let creating = !policySlug;
+  let adopted = false;
   const teamSlug = input.teamSlug?.trim() || loaded.splunkTeamSlug;
   const name = (input.name?.trim() || `Plantão365 - ${loaded.teamName}`).slice(0, 100);
   if (creating) {
@@ -184,6 +239,7 @@ async function doApplyPolicy(deps: PolicyDeps, teamId: string, input: ApplyPolic
         );
         policySlug = found.slug;
         creating = false;
+        adopted = true;
         deps.logger.info({ teamId, slug: found.slug }, 'Política do Splunk já existia: adotada');
       }
     }
@@ -204,7 +260,8 @@ async function doApplyPolicy(deps: PolicyDeps, teamId: string, input: ApplyPolic
         );
       }
       deps.logger.info({ teamId, slug }, 'Política do Splunk criada');
-      return { ok: true, slug, created: true, steps };
+      const rk = await linkRoutingKeyOnCreate(deps, provider, teamId, loaded, slug, input.actorId);
+      return { ok: true, slug, created: true, steps, ...rk };
     }
 
     const existing = await provider.getPolicy(policySlug);
@@ -215,10 +272,11 @@ async function doApplyPolicy(deps: PolicyDeps, teamId: string, input: ApplyPolic
         'A política tem passos que não foram criados pelo plugin (rotação, webhook, e-mail ou outra política). Confirme para substituí-los.',
       );
     }
-    if (sameSteps(existing, steps)) return { ok: true, slug: policySlug, created: false, steps, unchanged: true };
+    const rk = adopted ? await linkRoutingKeyOnCreate(deps, provider, teamId, loaded, policySlug, input.actorId) : {};
+    if (sameSteps(existing, steps)) return { ok: true, slug: policySlug, created: false, steps, unchanged: true, ...rk };
     await provider.updatePolicySteps(policySlug, steps);
     deps.logger.info({ teamId, slug: policySlug }, 'Passos da política do Splunk atualizados');
-    return { ok: true, slug: policySlug, created: false, steps };
+    return { ok: true, slug: policySlug, created: false, steps, ...rk };
   } catch (err) {
     if (err instanceof ProviderError) return fromProvider(err);
     throw err;
