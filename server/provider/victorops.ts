@@ -362,17 +362,27 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
     async listRoutingKeys() {
       const res = await request('GET', '/api-public/v1/org/routing-keys');
       if (!res.ok) await fail(res, 'as routing keys');
-      const data = await json<{ routingKeys?: { routingKey?: string; targets?: { policySlug?: string }[] }[] }>(res);
+      const data = await json<{ routingKeys?: { routingKey?: string; isMultiResponder?: boolean; targets?: { policySlug?: string }[] }[] }>(res);
       return (data.routingKeys ?? [])
-        .filter((k): k is { routingKey: string; targets?: { policySlug?: string }[] } => Boolean(k.routingKey))
+        .filter((k): k is { routingKey: string; isMultiResponder?: boolean; targets?: { policySlug?: string }[] } => Boolean(k.routingKey))
         .map((k) => ({
           routingKey: k.routingKey,
           policySlugs: (k.targets ?? []).map((t) => t.policySlug).filter((s): s is string => Boolean(s)),
+          ...(typeof k.isMultiResponder === 'boolean' ? { isMultiResponder: k.isMultiResponder } : {}),
         }));
     },
 
     async createRoutingKey(routingKey, policySlug) {
       const res = await request('POST', '/api-public/v1/org/routing-keys', { routingKey, targets: [policySlug] });
+      if (!res.ok) await fail(res, 'a routing key');
+    },
+
+    async updateRoutingKey(routingKey, policySlugs, isMultiResponder) {
+      const res = await request('PUT', `/api-public/v1/org/routing-keys/${encodeURIComponent(routingKey)}`, {
+        routingKey,
+        targets: policySlugs,
+        ...(isMultiResponder === undefined ? {} : { isMultiResponder }),
+      });
       if (!res.ok) await fail(res, 'a routing key');
     },
 

@@ -241,6 +241,14 @@ describe('idempotência', () => {
     expect(c.calls).toHaveLength(2);
   });
 
+  it('updateRoutingKey faz PUT no path da chave existente com os targets (PUT é idempotente: retry)', async () => {
+    const { provider, calls } = setup([{ status: 503 }, { status: 200, body: {} }]);
+    await provider.updateRoutingKey('rk 1', ['pol-a', 'pol-b'], true);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.init.method).toBe('PUT');
+    expect(calls[1]!.url).toMatch(/\/org\/routing-keys\/rk%201$/);
+  });
+
   it('PUT e GET continuam com retry', async () => {
     const { provider, calls } = setup([{ status: 503 }, { status: 200, body: {} }]);
     await provider.updatePolicySteps('p', []);
