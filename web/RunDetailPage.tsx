@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { api, FormSection, PluginPage } from '@plantao365/web-sdk';
+import { api, FormSection, Pagination, PluginPage, usePagination } from '@plantao365/web-sdk';
 import {
   ACTION_LABEL,
   apiPath,
@@ -18,6 +18,8 @@ export function RunDetailPage() {
   const { id } = useParams<{ id: string }>();
   const [run, setRun] = useState<RunDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const pager = usePagination(run?.assignments ?? [], String(id));
 
   useEffect(() => {
     const controller = new AbortController();
@@ -95,7 +97,7 @@ export function RunDetailPage() {
               </tr>
             </thead>
             <tbody>
-              {run.assignments.map((a, i) => (
+              {pager.slice.map((a, i) => (
                 <tr key={`${a.start}-${i}`}>
                   <td>{formatDateTime(a.start)}</td>
                   <td>{formatDateTime(a.end)}</td>
@@ -109,8 +111,25 @@ export function RunDetailPage() {
           </table>
         </div>
       )}
+      {run.assignments.length > 0 && (
+        <Pagination
+          total={run.assignments.length}
+          filtered={run.assignments.length}
+          page={pager.page}
+          pages={pager.pages}
+          pageSize={pager.pageSize}
+          onPage={pager.setPage}
+          onPageSize={pager.setPageSize}
+        />
+      )}
       </div>
 </FormSection>
+      <div className="ui-actions">
+        <span className="ui-actions-spacer" />
+        <Link to={tabPath('history')} className="btn">
+          Voltar
+        </Link>
+      </div>
     </PluginPage>
   );
 }
