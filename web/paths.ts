@@ -16,5 +16,6 @@ export const tabPath = (tab: TabId, step?: ConfigStep): string => {
 };
 
 export const REMINDER_NEW_PATH = `${SPLUNK_PATH}/reminders/new`;
-export const reminderPath = (key: string) => `${SPLUNK_PATH}/reminders/${key}`;
+export const REMINDER_SENT_PATH = `${SPLUNK_PATH}/reminders/sent`;
+export const reminderPath =(key: string) => `${SPLUNK_PATH}/reminders/${key}`;
 export const runPath = (id: string) => `${SPLUNK_PATH}/history/${id}`;

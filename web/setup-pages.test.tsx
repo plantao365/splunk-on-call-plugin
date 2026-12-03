@@ -8,6 +8,7 @@ import { ConfigForm } from './ConfigForm';
 import { MembersPage } from './MembersPage';
 import { ReminderForm } from './ReminderForm';
 import { RemindersList } from './RemindersList';
+import { SentRemindersPage } from './SentRemindersPage';
 import { PERMISSION, type SplunkConfig } from './types';
 
 const API = '/api/extensions/splunk-on-call';
@@ -250,25 +251,95 @@ describe('RemindersList', () => {
     expect(screen.getByText('Nenhum registro encontrado para os filtros aplicados.')).toBeTruthy();
   });
 
-  it('lista os avisos já enviados', async () => {
-    setupHost({
-      [`GET ${API}/reminders/log`]: {
-        entries: [
-          {
-            id: 'l1',
-            kind: 'before',
-            minutes: 60,
-            role: 'fallback',
-            recipientName: 'Bruno',
-            shiftStartsAt: '2026-12-05T21:00:00Z',
-            shiftEndsAt: '2026-12-06T11:00:00Z',
-            sentAt: '2026-12-05T20:00:00Z',
-          },
-        ],
-      },
-    });
+  it('tem o botão para a tela de avisos enviados e não lista o log na aba', () => {
+    setupHost({});
     renderList([...RULES]);
+    expect(screen.getByRole('link', { name: 'Avisos enviados' }).getAttribute('href')).toBe(
+      '/ext/splunk-on-call/reminders/sent',
+    );
+    expect(screen.queryByRole('table', { name: 'Avisos enviados' })).toBeNull();
+  });
+
+  it('sem avisos cadastrados o botão de avisos enviados continua disponível', () => {
+    setupHost({});
+    renderList([]);
+    expect(screen.getByRole('link', { name: 'Avisos enviados' })).toBeTruthy();
+  });
+});
+
+const entry = (n: number, over: Record<string, unknown> = {}) => ({
+  id: `l${n}`,
+  kind: 'before',
+  minutes: 60,
+  role: 'assignee',
+  recipientName: `Pessoa ${n}`,
+  shiftStartsAt: '2026-12-05T21:00:00Z',
+  shiftEndsAt: '2026-12-06T11:00:00Z',
+  sentAt: '2026-12-05T20:00:00Z',
+  ...over,
+});
+
+describe('SentRemindersPage', () => {
+  const renderSent = () =>
+    render(
+      <MemoryRouter initialEntries={['/ext/splunk-on-call/reminders/sent']}>
+        <Routes>
+          <Route path="/ext/splunk-on-call/reminders/sent" element={<SentRemindersPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+  it('lista os avisos enviados com contagem e breadcrumb para a aba', async () => {
+    setupHost({
+      [`GET ${API}/reminders/log`]: { entries: [entry(1, { role: 'fallback', recipientName: 'Bruno' }), entry(2)] },
+    });
+    renderSent();
     expect(await screen.findByText('Bruno (fallback)')).toBeTruthy();
+    expect(screen.getByText('Pessoa 2 (plantonista)')).toBeTruthy();
+    expect(screen.getByText('2 de 2 registros')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Avisos' }).getAttribute('href')).toBe('/ext/splunk-on-call?tab=reminders');
+  });
+
+  it('busca, filtra por destinatário e limpa os filtros', async () => {
+    setupHost({
+      [`GET ${API}/reminders/log`]: { entries: [entry(1, { role: 'fallback', recipientName: 'Bruno' }), entry(2)] },
+    });
+    const user = userEvent.setup();
+    renderSent();
+    await screen.findByText('Bruno (fallback)');
+    await user.selectOptions(screen.getByLabelText('Destinatário'), 'fallback');
+    expect(screen.queryByText('Pessoa 2 (plantonista)')).toBeNull();
+    expect(screen.getByText('1 de 2 registros')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+    expect(screen.getByText('Pessoa 2 (plantonista)')).toBeTruthy();
+    await user.type(screen.getByLabelText('Buscar por aviso, destinatário ou data'), 'zzz');
+    expect(screen.getByText('Nenhum registro encontrado para os filtros aplicados.')).toBeTruthy();
+  });
+
+  it('pagina em 25 por página', async () => {
+    setupHost({
+      [`GET ${API}/reminders/log`]: { entries: Array.from({ length: 30 }, (_, i) => entry(i + 1)) },
+    });
+    const user = userEvent.setup();
+    renderSent();
+    await screen.findByText('Pessoa 1 (plantonista)');
+    expect(screen.queryByText('Pessoa 26 (plantonista)')).toBeNull();
+    expect(screen.getByText('1 de 2 páginas')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: /próxima/i }));
+    expect(await screen.findByText('Pessoa 26 (plantonista)')).toBeTruthy();
+  });
+
+  it('sem avisos enviados mostra o estado vazio', async () => {
+    setupHost({ [`GET ${API}/reminders/log`]: { entries: [] } });
+    renderSent();
+    expect(await screen.findByText('Nenhum aviso enviado ainda.')).toBeTruthy();
+    expect(screen.queryByLabelText('Destinatário')).toBeNull();
+  });
+
+  it('erro de carregamento é inline', async () => {
+    setupHost({ [`GET ${API}/reminders/log`]: new Error('falhou') });
+    renderSent();
+    expect((await screen.findByRole('alert')).textContent).toContain('falhou');
   });
 });
 
