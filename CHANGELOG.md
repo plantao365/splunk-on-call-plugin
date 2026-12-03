@@ -1,3 +1,8 @@
+# [v1.9.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.8.0...v1.9.0) (2026-12-03)
+
+## ✨ New Features
+- [`a60e4e7`](https://github.com/plantao365/splunk-on-call-plugin/commit/a60e4e7)  feat(routing-key): cria ou atualiza a routing key de forma idempotente
+
 # [v1.8.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.7.0...v1.8.0) (2026-12-03)
 
 ## ✨ New Features
