@@ -244,3 +244,37 @@
     justify-self: start;
   }
 }
+
+.plg-splunk-on-call .splunk-btn-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 9.5rem;
+  justify-content: center;
+}
+
+.plg-splunk-on-call .splunk-btn-loading:disabled {
+  opacity: 1;
+  cursor: progress;
+}
+
+.plg-splunk-on-call .splunk-spinner {
+  width: 0.9rem;
+  height: 0.9rem;
+  border: 2px solid currentColor;
+  border-right-width: 0;
+  border-radius: 50%;
+  animation: splunk-spin 0.7s linear infinite;
+}
+
+@keyframes splunk-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plg-splunk-on-call .splunk-spinner {
+    animation-duration: 2s;
+  }
+}
