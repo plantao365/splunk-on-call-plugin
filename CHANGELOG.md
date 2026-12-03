@@ -1,3 +1,8 @@
+# [v1.12.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.11.0...v1.12.0) (2026-12-03)
+
+## ✨ New Features
+- [`21d7141`](https://github.com/plantao365/splunk-on-call-plugin/commit/21d7141)  feat(policy): cria e liga a routing key ao criar a policy
+
 # [v1.11.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.10.0...v1.11.0) (2026-12-03)
 
 ## ✨ New Features
