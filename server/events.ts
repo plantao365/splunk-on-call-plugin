@@ -13,8 +13,8 @@ import type { PluginContext, PluginTx } from '@plantao365/plugin-sdk';
  *  - unavailability.changed (kernel 2.2.0): `{ userId, teamId, ... }`; exceção de membro tem `teamId` nulo
  *    (vale para as equipes dele), férias coletiva tem `userId` nulo e `teamId` (nulo = legada, todas);
  *  - work_hours.changed e shift_exception.changed (kernel 2.2.0): `{ teamId }`;
- *  - schedule.deleted (kernel 2.3.0): `{ schedule, shifts, wasPublished }`; a escala já foi apagada e o
- *    payload não traz a equipe, então ela vem dos membros escalados (`shifts[].userId`); rascunho é no-op.
+ *  - schedule.deleted (kernel 2.4.0): `{ wasPublished, teamId }`; a escala já foi apagada, então a equipe
+ *    vem do próprio payload; rascunho (`wasPublished` falso) é no-op.
  * Payload fora do formato vira no-op: lançar aqui só faria o kernel repetir a entrega.
  */
 
@@ -58,15 +58,6 @@ const teamsOfUser = async (tx: PluginTx, userId: string): Promise<string[]> =>
     await tx<{ team_id: string }[]>`
       select team_id::text as team_id from team_members where user_id = ${userId} and status = 'accepted'`
   ).map((r) => r.team_id);
-
-const teamsOfUsers = async (tx: PluginTx, userIds: unknown[]): Promise<string[]> => {
-  const users = ids(userIds);
-  if (users.length === 0) return [];
-  const rows = await tx<{ team_id: string }[]>`
-    select distinct team_id::text as team_id from team_members
-    where user_id = any(${users}::uuid[]) and status = 'accepted'`;
-  return rows.map((r) => r.team_id);
-};
 
 const allEnabledTeams = async (tx: PluginTx): Promise<string[]> =>
   (await tx<{ team_id: string }[]>`select team_id::text as team_id from team_config where enabled`).map(
@@ -114,8 +105,7 @@ export async function teamsAffected(tx: PluginTx, type: string, payload: unknown
     case 'shift_exception.changed':
       return ids([payload.teamId]);
     case 'schedule.deleted':
-      if (payload.wasPublished !== true || !Array.isArray(payload.shifts)) return [];
-      return teamsOfUsers(tx, payload.shifts.map((sh) => (isObject(sh) ? sh.userId : undefined)));
+      return payload.wasPublished === true ? ids([payload.teamId]) : [];
     default:
       return [];
   }
