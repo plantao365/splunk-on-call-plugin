@@ -134,7 +134,7 @@ export function isRotationOutdated(applied: unknown, coverage: CoverageGroup[], 
   return JSON.stringify(applied.windows) !== JSON.stringify(now.windows) || applied.baseUsername !== baseUsername;
 }
 
-export async function saveRotationSlug(tx: PluginTx, teamId: string, slug: string, snapshot?: RotationSnapshot) {
+export async function saveRotationSlug(tx: PluginTx, teamId: string, slug: string, snapshot?: object) {
   await tx`
     update team_config set rotation_slug = ${slug},
       rotation_applied = coalesce(${snapshot ? JSON.stringify(snapshot) : null}::text::jsonb, rotation_applied),

@@ -24,6 +24,7 @@ const CONFIG: SplunkConfig = {
   splunkTeamName: 'Time A',
   rotationSlug: 'rtg-1',
   rotationOutdated: false,
+  peopleRotation: false,
   rotation: [],
   reminders: [],
   secrets: {
