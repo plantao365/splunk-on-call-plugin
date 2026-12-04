@@ -88,10 +88,14 @@ export async function desiredMode(tx: PluginTx, teamId: string, now: Date): Prom
       and start_date <= ${date}::date and end_date >= ${date}::date limit 1`;
   if (collective.length > 0) return { mode: 'normal' };
 
+  // Parâmetro da equipe no core: com includePendingMembers, convite pendente também conta (recusado nunca).
+  const [parameters] = await tx<{ include_pending: boolean }[]>`
+    select include_pending_members as include_pending from team_parameters where team_id = ${teamId}`;
+  const statuses = parameters?.include_pending ? ['accepted', 'pending'] : ['accepted'];
   const members = await tx<Person[]>`
     select u.id::text as id, u.name, u.email from team_members tm
     join users u on u.id = tm.user_id
-    where tm.team_id = ${teamId} and tm.status = 'accepted' and u.active
+    where tm.team_id = ${teamId} and tm.status = any(${statuses}) and u.active
       and not exists (
         select 1 from unavailabilities a
         where a.user_id = u.id and a.start_date <= ${date}::date and a.end_date >= ${date}::date)

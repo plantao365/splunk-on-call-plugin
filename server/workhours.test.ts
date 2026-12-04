@@ -71,6 +71,7 @@ interface World {
   fallbackIds?: string[];
   teams?: string[];
   released?: boolean;
+  includePending?: boolean;
   fallbackPeople?: { id: string; name: string; email: string }[];
 }
 
@@ -116,6 +117,7 @@ function makeTx(w: World = {}) {
     }
     if (sql.includes('from holidays')) return Promise.resolve(w.holiday ? [{ one: 1 }] : []);
     if (sql.includes('user_id is null')) return Promise.resolve(w.collective ? [{ one: 1 }] : []);
+    if (sql.includes('from team_parameters')) return Promise.resolve([{ include_pending: w.includePending === true }]);
     if (sql.includes('from team_members')) return Promise.resolve(w.members ?? PEOPLE);
     if (sql.includes('from users')) return Promise.resolve(w.fallbackPeople ?? []);
     writes.push({ sql, params });
@@ -146,6 +148,17 @@ describe('desiredMode', () => {
     expect((await desiredMode(makeTx(world).tx, 't1', NIGHT)).mode).toBe('workday');
   });
 
+  it('lê o parâmetro includePendingMembers da equipe para filtrar o status do convite', async () => {
+    const seen: unknown[][] = [];
+    const { tx } = makeTx({ includePending: true });
+    const spy = ((s: TemplateStringsArray, ...p: unknown[]) => {
+      if (s.join('?').includes('from team_members')) seen.push(p);
+      return (tx as unknown as (...a: unknown[]) => unknown)(s, ...p);
+    }) as unknown as PluginSql;
+    await desiredMode(spy, 't1', INSIDE);
+    expect(seen[0]).toContainEqual(['accepted', 'pending']);
+  });
+
   it('a consulta de membros exclui quem tem afastamento no dia', async () => {
     const calls: string[] = [];
     const { tx } = makeTx();
@@ -155,7 +168,7 @@ describe('desiredMode', () => {
     }) as unknown as PluginSql;
     await desiredMode(spy, 't1', INSIDE);
     const members = calls.find((c) => c.includes('from team_members'))!;
-    expect(members).toContain("tm.status = 'accepted'");
+    expect(members).toContain('tm.status = any(?)');
     expect(members).toContain('not exists');
     expect(members).toContain('a.user_id = u.id');
   });
