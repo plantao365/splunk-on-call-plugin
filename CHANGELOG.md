@@ -1,3 +1,12 @@
+# [v1.19.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.18.0...v1.19.0) (2026-12-04)
+
+## ✨ New Features
+- [`920a6b9`](https://github.com/plantao365/splunk-on-call-plugin/commit/920a6b9)  feat(status): alerta de sem plantão hoje e apagar rotation em melhor esforço 
+
+## 🐛 Bug Fixes
+- [`a21bf06`](https://github.com/plantao365/splunk-on-call-plugin/commit/a21bf06)  fix(rotation): lê o id do grupo em groupId e repete a exclusão da rotation órfã 
+- [`4ddbcee`](https://github.com/plantao365/splunk-on-call-plugin/commit/4ddbcee)  fix(rotation): esvazia só quem já teve turno e confere turnos da rotation pela listagem
+
 # [v1.18.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.17.2...v1.18.0) (2026-12-04)
 
 ## ✨ New Features
