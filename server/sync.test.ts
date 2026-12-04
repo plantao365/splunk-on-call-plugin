@@ -438,6 +438,17 @@ describe('syncTeam', () => {
     expect(t.writes.some((w) => w.sql.includes("rotation_slug = ''"))).toBe(false);
   });
 
+  it('já esvaziada com rotation órfã: tenta apagar a rotation de novo sem mexer na policy', async () => {
+    const t = setup(
+      { config: configRow({ coverage_released: true, rotation_slug: 'rtg-1', splunk_team_slug: 'team-1' }), shifts: [] },
+      { listRotations: vi.fn(async () => [{ slug: 'rtg-1', label: 'Plantão365 - Infra', id: 167883 }]) },
+    );
+    await syncTeam(t.deps, 't1', 'scheduled');
+    expect(t.provider.deleteRotation).toHaveBeenCalledWith('team-1', { slug: 'rtg-1', label: 'Plantão365 - Infra', id: 167883 });
+    expect(t.provider.updatePolicySteps).not.toHaveBeenCalled();
+    expect(t.writes.some((w) => w.sql.includes("rotation_slug = ''"))).toBe(true);
+  });
+
   it('política com passos que o plugin não criou: não esvazia', async () => {
     const t = setup(
       { config: configRow(), shifts: [] },
