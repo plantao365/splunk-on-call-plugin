@@ -9,6 +9,7 @@ export const extraProviderFakes = (): Pick<
   | 'listTeamMembers'
   | 'addTeamMember'
   | 'listRotations'
+  | 'deleteRotation'
   | 'createRotation'
   | 'createRoutingKey'
   | 'updateRoutingKey'
@@ -21,6 +22,7 @@ export const extraProviderFakes = (): Pick<
   listTeamMembers: vi.fn(async () => []),
   addTeamMember: vi.fn(async () => undefined),
   listRotations: vi.fn(async () => []),
+  deleteRotation: vi.fn(async () => undefined),
   createRotation: vi.fn(async () => 'rtg-novo'),
   createRoutingKey: vi.fn(async () => undefined),
   updateRoutingKey: vi.fn(async () => undefined),

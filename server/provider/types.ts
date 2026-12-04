@@ -108,6 +108,10 @@ export interface RotationShiftInput {
 export interface RotationInfo {
   slug: string;
   label: string;
+  /** Id numérico do grupo, quando a listagem o traz (o DELETE da API usa o id). */
+  id?: number;
+  /** Quantidade de turnos, quando a listagem a traz; indefinida se o Splunk não informar. */
+  shiftCount?: number;
 }
 
 /** Contadores das chamadas feitas por esta instância do provider (para o log do sync). */
@@ -143,6 +147,8 @@ export interface OnCallProvider {
   listTeamMembers(teamSlug: string): Promise<SplunkTeamMember[]>;
   addTeamMember(teamSlug: string, username: string): Promise<void>;
   listRotations(teamSlug: string): Promise<RotationInfo[]>;
+  /** Remove a rotation; 404 conta como já removida. */
+  deleteRotation(teamSlug: string, rotation: Pick<RotationInfo, 'slug' | 'id'>): Promise<void>;
   /** Cria a rotation com os turnos e devolve o slug (`rtg-...`). */
   createRotation(input: { teamSlug: string; label: string; shifts: RotationShiftInput[] }): Promise<string>;
   /** Routing keys da organização e as policies para onde apontam. */

@@ -359,10 +359,22 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
     async listRotations(teamSlug) {
       const res = await request('GET', `/api-public/v1/teams/${encodeURIComponent(teamSlug)}/rotations`);
       if (!res.ok) await fail(res, 'as rotações');
-      const data = await json<{ rotationGroups?: { slug?: string; label?: string }[] }>(res);
+      const data = await json<{ rotationGroups?: { id?: number; slug?: string; label?: string; shifts?: unknown }[] }>(res);
       return (data.rotationGroups ?? [])
-        .filter((g): g is { slug: string; label?: string } => Boolean(g.slug))
-        .map((g) => ({ slug: g.slug, label: g.label ?? '' }));
+        .filter((g): g is { id?: number; slug: string; label?: string; shifts?: unknown } => Boolean(g.slug))
+        .map((g) => ({
+          slug: g.slug,
+          label: g.label ?? '',
+          ...(typeof g.id === 'number' ? { id: g.id } : {}),
+          ...(Array.isArray(g.shifts) ? { shiftCount: g.shifts.length } : {}),
+        }));
+    },
+
+    async deleteRotation(teamSlug, rotation) {
+      const ref = rotation.id ?? rotation.slug;
+      const res = await request('DELETE', `/api-public/v1/teams/${encodeURIComponent(teamSlug)}/rotations/${encodeURIComponent(String(ref))}`);
+      if (res.status === 404) return;
+      if (!res.ok) await fail(res, 'a rotação');
     },
 
     async createRotation(input) {

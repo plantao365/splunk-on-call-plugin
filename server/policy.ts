@@ -179,8 +179,7 @@ export const applyPolicy = (deps: PolicyDeps, teamId: string, input: ApplyPolicy
  * criação da rotation lê o time da configuração.
  */
 async function ensureOwnRotation(deps: PolicyDeps, teamId: string, loaded: Loaded, teamSlug: string): Promise<string> {
-  if (loaded.rotationSlug) return loaded.rotationSlug;
-  if (!teamSlug) return '';
+  if (!teamSlug) return loaded.rotationSlug;
   try {
     if (teamSlug !== loaded.splunkTeamSlug) {
       await deps.withSchema(
@@ -194,7 +193,7 @@ async function ensureOwnRotation(deps: PolicyDeps, teamId: string, loaded: Loade
   } catch (err) {
     deps.logger.warn({ teamId, err }, 'Falha ao garantir a rotação do plugin ao aplicar a política');
   }
-  return '';
+  return loaded.rotationSlug;
 }
 
 async function doApplyPolicy(deps: PolicyDeps, teamId: string, input: ApplyPolicyInput): Promise<ApplyPolicyResult> {

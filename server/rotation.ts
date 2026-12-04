@@ -55,12 +55,16 @@ export function buildShifts(coverage: CoverageGroup[], baseUsername: string, now
   });
 }
 
-export type RotationResult = { ok: true; slug: string; created: boolean; outdated: boolean } | Failure;
+export type RotationResult =
+  | { ok: true; slug: string; created: boolean; outdated: boolean; recreated?: boolean }
+  | Failure;
 
 /**
  * Cria a rotation no time do Splunk (uma vez) e guarda o slug. Idempotente pelo nome. Se ela já existe
  * e os horários mudaram, devolve `outdated`: não há atualização de rotation na API pública que
- * tenhamos confirmado, então quem ajusta é a pessoa, no Splunk.
+ * tenhamos confirmado, então quem ajusta é a pessoa, no Splunk. Rotation existente sem nenhum turno
+ * (resíduo de criação que o Splunk esvaziou) não escala ninguém: é apagada e recriada, para que
+ * reaplicar converja sem intervenção manual.
  */
 export const applyRotation = (
   deps: IntegrationDeps,
@@ -84,7 +88,14 @@ async function doApplyRotation(deps: IntegrationDeps, teamId: string, now: Date)
   if (shifts.length === 0) return failure(422, 'validation_error', 'A equipe não tem horário de plantão cadastrado.');
 
   try {
-    const existing = (await provider.listRotations(config.splunkTeamSlug)).find((r) => r.label === label);
+    let existing = (await provider.listRotations(config.splunkTeamSlug)).find((r) => r.label === label);
+    let recreated = false;
+    if (existing?.shiftCount === 0) {
+      deps.logger.warn({ teamId, slug: existing.slug }, 'Rotação do Splunk sem turnos: recriando');
+      await provider.deleteRotation(config.splunkTeamSlug, existing);
+      existing = undefined;
+      recreated = true;
+    }
     if (existing) {
       const applied = await deps.withSchema(
         async (tx) => (await tx<{ rotation_applied: unknown }[]>`select rotation_applied from team_config where team_id = ${teamId}`)[0]?.rotation_applied,
@@ -112,7 +123,7 @@ async function doApplyRotation(deps: IntegrationDeps, teamId: string, now: Date)
       return failure(502, 'slug_not_saved', `Rotação criada no Splunk (${slug}), mas não foi possível salvar o slug.`);
     }
     deps.logger.info({ teamId, slug }, 'Rotação do Splunk criada');
-    return { ok: true, slug, created: true, outdated: false };
+    return { ok: true, slug, created: true, outdated: false, ...(recreated ? { recreated } : {}) };
   } catch (err) {
     if (err instanceof ProviderError) return fromProviderError(err);
     throw err;
