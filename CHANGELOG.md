@@ -1,3 +1,8 @@
+# [v1.17.2](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.17.1...v1.17.2) (2026-12-04)
+
+## 🐛 Bug Fixes
+- [`b5f583f`](https://github.com/plantao365/splunk-on-call-plugin/commit/b5f583f)  fix(rotation): recria a rotation existente sem turnos ao reaplicar a política
+
 # [v1.17.1](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.17.0...v1.17.1) (2026-12-04)
 
 ## 🐛 Bug Fixes
