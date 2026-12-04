@@ -11,7 +11,24 @@ const MODE_LABEL: Record<RoutingMode, string> = {
 /** Etapa Rotação: horários de cobertura (lidos do cadastro de escala) e horário comercial. A rotation no Splunk é criada ao aplicar a política. */
 export function RotationStep({ config, onChange }: { config: SplunkConfig; onChange(config: SplunkConfig): void }) {
   const [businessBusy, setBusinessBusy] = useState(false);
+  const [peopleBusy, setPeopleBusy] = useState(false);
   const bh = config.businessHours;
+
+  const setPeopleRotation = async (enabled: boolean) => {
+    setPeopleBusy(true);
+    try {
+      const result = await api.put<{ enabled: boolean }>(
+        apiPath('/people-rotation'),
+        { enabled },
+        { successMessage: enabled ? 'Rotação com as pessoas ligada.' : 'Rotação com as pessoas desligada.' },
+      );
+      onChange({ ...config, peopleRotation: result.enabled });
+    } catch {
+      // erro exibido pelo toast do host
+    } finally {
+      setPeopleBusy(false);
+    }
+  };
 
   const setBusinessHours = async (enabled: boolean) => {
     setBusinessBusy(true);
@@ -78,6 +95,33 @@ export function RotationStep({ config, onChange }: { config: SplunkConfig; onCha
         <p className="muted">
           Feriados e exceções por data não cabem na rotação do Splunk (a máscara dos turnos só tem dia da semana e
           horário): quem cobre é o override gerado a partir do plantão publicado no Plantão365.
+        </p>
+      </FormSection>
+      <FormSection
+        title="Rotação com as pessoas"
+        description="As telas Rotations e On-Call Schedule do Splunk passam a mostrar quem está de plantão em cada dia."
+      >
+        <div className="ui-fields">
+          <div className="ui-field ui-field--wide">
+            {config.peopleRotation
+              ? 'Ligada: a rotação tem o plantonista de cada semana; feriados e exceções de data seguem como override.'
+              : 'Desligada: a rotação tem só o usuário base e os overrides trazem o plantonista.'}
+            <span className="splunk-inline">
+              <button
+                type="button"
+                className="btn sm"
+                disabled={peopleBusy}
+                onClick={() => void setPeopleRotation(!config.peopleRotation)}
+              >
+                {config.peopleRotation ? 'Desligar' : 'Ligar rotação com as pessoas'}
+              </button>
+            </span>
+          </div>
+        </div>
+        <p className="muted">
+          A rotação é recriada no Splunk quando a escala muda (a API pública não atualiza rotação), e a política é
+          religada à nova. Fora das janelas do plantão, o usuário base fica como cobertura para os overrides valerem;
+          nesses horários o horário comercial roteia para a política do time todo.
         </p>
       </FormSection>
       <FormSection

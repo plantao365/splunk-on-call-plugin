@@ -26,6 +26,7 @@ const CONFIG: SplunkConfig = {
   splunkTeamName: 'Time A',
   rotationSlug: '',
   rotationOutdated: false,
+  peopleRotation: false,
   rotation: [
     { days: ['m', 't', 'w', 'th', 'f'], label: 'Seg, Ter, Qua, Qui, Sex', start: '18:00', end: '08:00' },
     { days: ['sa', 'su'], label: 'Sáb, Dom', start: '08:00', end: '07:59' },
@@ -467,5 +468,33 @@ describe('ReminderForm', () => {
     renderForm('/ext/splunk-on-call/reminders/start-0');
     expect(await screen.findByText('Aviso não encontrado.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Voltar para a listagem' })).toBeTruthy();
+  });
+});
+
+describe('etapa Rotação: rotação com as pessoas', () => {
+  it('desligada: explica e liga pelo botão', async () => {
+    const host = setupHost({
+      [`GET ${API}/config`]: { available: true, config: CONFIG },
+      [`PUT ${API}/people-rotation`]: { enabled: true },
+    });
+    const user = userEvent.setup();
+    renderRotation();
+    expect(await screen.findByText(/Desligada: a rotação tem só o usuário base/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Ligar rotação com as pessoas' }));
+    expect(await screen.findByText(/Ligada: a rotação tem o plantonista de cada semana/)).toBeTruthy();
+    expect(host.writes()[0]).toEqual(['PUT', `${API}/people-rotation`, { enabled: true }]);
+  });
+
+  it('ligada: desliga pelo botão', async () => {
+    const host = setupHost({
+      [`GET ${API}/config`]: { available: true, config: { ...CONFIG, peopleRotation: true } },
+      [`PUT ${API}/people-rotation`]: { enabled: false },
+    });
+    const user = userEvent.setup();
+    renderRotation();
+    expect(await screen.findByText(/Ligada: a rotação tem o plantonista de cada semana/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Desligar' }));
+    expect(await screen.findByText(/Desligada: a rotação tem só o usuário base/)).toBeTruthy();
+    expect(host.writes()[0]).toEqual(['PUT', `${API}/people-rotation`, { enabled: false }]);
   });
 });

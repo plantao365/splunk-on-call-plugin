@@ -610,3 +610,41 @@ describe('poda de deriva e métricas', () => {
     );
   });
 });
+describe('syncTeam com rotação das pessoas', () => {
+  const REGULAR = shift('2026-12-03T21:00:00Z', '2026-12-04T11:00:00Z'); // quinta 18h às 8h, janela padrão
+  const EXCEPTION = shift('2026-12-04T15:00:00Z', '2026-12-05T11:00:00Z'); // sexta 12h: exceção de data
+  const rowOf = (s: Shift) => ({ starts_at: s.startsAt, ends_at: s.endsAt, user_id: s.userId, name: s.userName, email: s.email });
+  const peopleConfig = () => configRow({ people_rotation: true, splunk_team_slug: 'team-a', rotation_slug: 'rtg-old' });
+
+  it('plantão regular vai na rotação; só o que foge da janela vira override', async () => {
+    const t = setup({ config: peopleConfig(), shifts: [REGULAR, EXCEPTION].map(rowOf) });
+    const result = await syncTeam(t.deps, 't1', 'scheduled');
+
+    expect(t.provider.createRotation).toHaveBeenCalledTimes(1);
+    expect(t.provider.createOverride).toHaveBeenCalledTimes(1);
+    expect(t.provider.createOverride).toHaveBeenCalledWith({
+      username: 'plantao365-base',
+      start: '2026-12-04T15:00:00.000Z',
+      end: '2026-12-05T11:00:00.000Z',
+    });
+    expect(result.assignments.map((a) => a.action).sort()).toEqual(['created', 'kept']);
+    expect(result.changed).toBe(true);
+  });
+
+  it('sem a opção ligada, todo plantão vira override e a rotação de pessoas não é criada', async () => {
+    const t = setup({ config: configRow(), shifts: [REGULAR, EXCEPTION].map(rowOf) });
+    await syncTeam(t.deps, 't1', 'scheduled');
+    expect(t.provider.createRotation).not.toHaveBeenCalled();
+    expect(t.provider.createOverride).toHaveBeenCalledTimes(2);
+  });
+
+  it('falha ao criar a rotação de pessoas: overrides cobrem todos os plantões', async () => {
+    const t = setup(
+      { config: peopleConfig(), shifts: [REGULAR, EXCEPTION].map(rowOf) },
+      { createRotation: vi.fn(async () => { throw new ProviderError('invalid', 'recusado', 400); }) },
+    );
+    const result = await syncTeam(t.deps, 't1', 'scheduled');
+    expect(t.provider.createOverride).toHaveBeenCalledTimes(2);
+    expect(result.status).toBe('success');
+  });
+});

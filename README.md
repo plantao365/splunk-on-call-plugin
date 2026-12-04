@@ -45,6 +45,16 @@ Num único item do menu (**Integrações > Splunk On-Call**), em abas (**Visão 
 
 A rotation só define a janela de cobertura; quem atende em cada plantão continua sendo decidido pelos overrides sobre o usuário base.
 
+### Rotação com as pessoas (opcional)
+
+Em **Configuração > Rotação > Rotação com as pessoas** (desligada por padrão, por equipe), as telas Rotations e On-Call Schedule do Splunk passam a mostrar quem está de plantão em cada dia:
+
+- Cada janela regular do plantão (por dia da semana, dividida na meia-noite) vira um turno de um só dia da semana com `duration` de 7 dias, e a lista de membros traz o plantonista de cada semana, na ordem. As listas cobrem a janela de sincronização mais uma semana.
+- O que foge da janela regular (feriado, exceção de data como 24/12 e 31/12, férias coletivas, troca de horário) não cabe na máscara: a posição daquela semana leva o usuário base e o plantão real continua como **override** sobre ele. Para o override ter quem substituir, turnos de **cobertura base** (usuário base) cobrem os intervalos fora das janelas regulares; nesses horários o horário comercial roteia para a policy do time todo.
+- A API pública não atualiza rotation: quando a escala muda (plantonista, janela ou fim da cobertura das listas), o plugin cria uma rotation nova (`Plantão365 - <equipe> (data hora)`), liga o passo 1 da policy a ela e só então apaga a antiga. Se não conseguir criar a nova, os overrides cobrem todos os plantões, como com a opção desligada.
+- Ao ligar, a próxima sincronização cria a rotation e passa a criar overrides só para o que foge do padrão; os overrides regulares antigos ainda não iniciados são removidos.
+- **Não validado no Splunk real:** que a lista avança por semana de calendário com máscara de um dia e `duration = 7`, e que o override substitui o usuário base nos turnos de cobertura. Ligue primeiro numa equipe de teste e confira em Teams > Rotations e Scheduled Overrides.
+
 **Limites conhecidos:** a rotation é criada uma vez, ao aplicar a política; não usamos endpoint de atualização (não o encontramos na API pública do Splunk On-Call). Se os horários da escala ou o usuário base mudarem depois, a tela Rotação avisa que o Splunk ficou com os antigos: ajuste os turnos em Teams > Rotations no Splunk, ou exclua a rotation lá e aplique a política de novo. Também não há rotation de feriado (a máscara só tem dia da semana e horário); feriados ficam por conta dos overrides gerados do plantão publicado. A lista de Membros faz uma consulta por membro (limite de 2 por segundo); usuários verificados ficam em cache por 5 minutos.
 
 ## Jornada de trabalho: todos são chamados

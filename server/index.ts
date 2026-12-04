@@ -385,6 +385,27 @@ export default definePlugin({
       });
     });
 
+    router.put('/people-rotation', auth.requirePermission(PERMISSION.manageConfig), async (c) => {
+      const teamId = teamOf(c);
+      if (!teamId) return noTeam(c);
+      const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+      if (typeof body?.enabled !== 'boolean') {
+        return c.json({ error: 'validation_error', message: 'Informe se a rotação com as pessoas está ligada.' }, 422);
+      }
+      const enabled = body.enabled;
+      // Pede nova sincronização: ela cria (ou deixa de usar) a rotação de pessoas.
+      await ctx.withSchema(
+        (tx) => tx`
+          update team_config set people_rotation = ${enabled}, sync_requested_at = now(), updated_at = now()
+          where team_id = ${teamId}`,
+      );
+      await audit(c, teamId, 'rotation.people', { enabled });
+      return c.json({
+        enabled,
+        message: enabled ? 'Rotação com as pessoas ligada.' : 'Rotação com as pessoas desligada.',
+      });
+    });
+
     router.post('/routing-key', auth.requirePermission(PERMISSION.manageConfig), async (c) => {
       const teamId = teamOf(c);
       if (!teamId) return noTeam(c);

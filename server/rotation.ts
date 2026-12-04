@@ -6,6 +6,7 @@ import { markRoutingKeyLinked, saveRoutingKey } from './config.js';
 import { ensureRoutingKey } from './routing-key.js';
 import { loadCoverage, type CoverageGroup } from './coverage.js';
 import { isRotationOutdated, rotationSnapshot, saveRotationSlug } from './settings.js';
+import { applyPeopleRotation } from './rotation-people.js';
 
 /*
  * Rotation do plugin no Splunk. Ela só define a JANELA de cobertura (os horários do plantão por dia
@@ -79,6 +80,7 @@ async function doApplyRotation(deps: IntegrationDeps, teamId: string, now: Date)
   if (!config.baseUsername) {
     return failure(422, 'config_incomplete', 'Salve o usuário base antes de criar a rotação.');
   }
+  if (config.peopleRotation) return applyPeopleRotation(deps, provider, teamId, config, now);
   const teamName = await deps.withSchema(
     async (tx) => (await tx<{ name: string }[]>`select name from teams where id = ${teamId}`)[0]?.name ?? 'equipe',
   );

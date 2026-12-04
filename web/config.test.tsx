@@ -27,6 +27,7 @@ const EMPTY: SplunkConfig = {
   splunkTeamName: '',
   rotationSlug: '',
   rotationOutdated: false,
+  peopleRotation: false,
   rotation: [
     { days: ['m', 't', 'w', 'th', 'f'], label: 'Seg, Ter, Qua, Qui, Sex', start: '18:00', end: '08:00' },
     { days: ['sa', 'su'], label: 'Sáb, Dom', start: '08:00', end: '07:59' },

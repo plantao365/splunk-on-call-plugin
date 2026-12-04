@@ -1,10 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import type { PluginEmail, PluginLogger, PluginSql, PluginTx } from '@plantao365/plugin-sdk';
-import { horizonEnd, localDateString, MAX_OFFSET_MINUTES } from './refresh.js';
+import { horizonEnd, localDateString } from './refresh.js';
+import { loadShifts, type Shift } from './shifts.js';
+
+export { loadShifts, type Shift };
 import { getConfig, readSecrets, type ConfigDto } from './config.js';
 import type { SecretCipher } from './crypto.js';
 import { withProvisionLock } from './locks.js';
 import { applyPolicy } from './policy.js';
+import { ensurePeopleRotation } from './rotation-people.js';
 import { releaseCoverage, type ReleaseOutcome } from './release.js';
 import { ensureRoutingKeyOnSync } from './routing-key.js';
 import { fillSplunkTeamName } from './team-name.js';
@@ -40,14 +44,6 @@ export type SyncTrigger = 'scheduled' | 'manual' | 'schedule-impact';
 export type RunStatus = 'success' | 'partial' | 'failed' | 'skipped';
 /** `deferred`: ficou para a próxima execução porque o tempo desta acabou (não é falha). */
 export type AssignmentAction = 'created' | 'kept' | 'removed' | 'failed' | 'skipped' | 'deferred';
-
-export interface Shift {
-  startsAt: Date;
-  endsAt: Date;
-  userId: string;
-  userName: string;
-  email: string;
-}
 
 export interface Managed {
   publicId: string;
@@ -145,39 +141,6 @@ interface Loaded {
   secrets: { apiId: string; apiKey: string; routingKey: string | null };
   shifts: Shift[];
   managed: Managed[];
-}
-
-/** Turnos publicados que podem cair na janela [now, to) depois de deslocados por `offsetMinutes`. */
-export async function loadShifts(
-  tx: PluginTx,
-  teamId: string,
-  now: Date,
-  to: Date,
-  offsetMinutes: number,
-): Promise<Shift[]> {
-  const margin = MAX_OFFSET_MINUTES * 60_000;
-  const from = new Date(now.getTime() - margin);
-  const until = new Date(to.getTime() + margin);
-  const rows = await tx<
-    { starts_at: Date; ends_at: Date; user_id: string; name: string; email: string }[]
-  >`
-    select s.starts_at, s.ends_at, s.user_id::text as user_id, u.name, u.email
-    from shifts s
-    join schedules sc on sc.id = s.schedule_id
-    join users u on u.id = s.user_id
-    where sc.team_id = ${teamId} and sc.status = 'published'
-      and s.ends_at > s.starts_at and s.ends_at > ${from} and s.starts_at < ${until}
-    order by s.starts_at`;
-  const shift = offsetMinutes * 60_000;
-  return rows
-    .map((r) => ({
-      startsAt: new Date(r.starts_at.getTime() + shift),
-      endsAt: new Date(r.ends_at.getTime() + shift),
-      userId: r.user_id,
-      userName: r.name,
-      email: r.email,
-    }))
-    .filter((s) => s.endsAt > now && s.startsAt < to);
 }
 
 export const loadManaged = async (tx: PluginTx, teamId: string, policy: string): Promise<Managed[]> =>
@@ -327,12 +290,41 @@ export async function syncTeam(
       }
     }
 
+    // Rotation com as pessoas: o plantão regular vai na rotation; só o que foge da janela (feriado, exceção
+    // de data, troca de horário) continua como override sobre o usuário base.
+    let overrides = desired;
+    if (config.peopleRotation && config.splunkTeamSlug && desired.length > 0) {
+      const people = await ensurePeopleRotation(
+        deps,
+        provider,
+        teamId,
+        config,
+        desired.map((d) => ({ startsAt: d.shift.startsAt, endsAt: d.shift.endsAt, username: d.username })),
+        startedAt,
+      );
+      if ('plan' in people) {
+        const exceptions = new Set(people.plan.deviations.map((s) => keyOf(s.startsAt, s.endsAt, s.username)));
+        overrides = desired.filter((d) => exceptions.has(keyOf(d.shift.startsAt, d.shift.endsAt, d.username)));
+        for (const d of desired) {
+          if (!overrides.includes(d)) results.push({ ...describe(d.shift, d.username), action: 'kept' });
+        }
+        if (people.replaced) {
+          changed = true;
+          // Primeira rotation de pessoas: liga o passo 1 da policy a ela.
+          if (!config.rotationSlug) await applyPolicy(deps, teamId, {});
+        }
+      } else {
+        // Sem a rotation de pessoas, os overrides cobrem tudo, como sem a opção.
+        deps.logger.warn({ teamId, error: people.error }, 'Rotação com as pessoas não atualizada: overrides cobrem todos os plantões');
+      }
+    }
+
     // Reconcilia com o Splunk antes de criar: o que lá já está certo é adotado, não duplicado.
     const remote = await provider.listOverrides();
     const adopted = adoptable(
       remote,
       loaded.managed,
-      desired,
+      overrides,
       config.baseUsername,
       config.escalationPolicy,
     );
@@ -363,7 +355,7 @@ export async function syncTeam(
     const vanishedIds = new Set(vanished.map((m) => m.publicId));
 
     const plan = reconcile(
-      desired,
+      overrides,
       [...loaded.managed.filter((m) => !vanishedIds.has(m.publicId)), ...adopted],
       startedAt,
     );
