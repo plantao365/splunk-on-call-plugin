@@ -1,6 +1,6 @@
 import type { PluginLogger, PluginSql } from '@plantao365/plugin-sdk';
 import { withProvisionLock } from './locks.js';
-import { getConfig, readSecrets, saveRoutingKey } from './config.js';
+import { getConfig, markRoutingKeyLinked, readSecrets, saveRoutingKey } from './config.js';
 import { defaultRoutingKey, ensureRoutingKey } from './routing-key.js';
 import type { SecretCipher } from './crypto.js';
 import {
@@ -116,11 +116,14 @@ async function linkRoutingKeyOnCreate(
         routingKeyWarning: `A routing key "${key}" já existe no Splunk apontando para outra política. Informe outra na tela Rotação.`,
       };
     }
-    if (saved === null && actorId) {
-      await deps.withSchema((tx) => saveRoutingKey(tx, deps.cipher, teamId, key, actorId)).catch(() => {
+    await deps
+      .withSchema(async (tx) => {
+        if (saved === null && actorId) await saveRoutingKey(tx, deps.cipher, teamId, key, actorId);
+        if (saved !== null || actorId) await markRoutingKeyLinked(tx, teamId);
+      })
+      .catch(() => {
         deps.logger.warn({ teamId }, 'Routing key ligada, mas não foi possível salvá-la na configuração');
       });
-    }
     deps.logger.info({ teamId, policySlug, result }, 'Routing key da policy garantida');
     return { routingKey: key };
   } catch (err) {
@@ -234,7 +237,8 @@ async function doApplyPolicy(deps: PolicyDeps, teamId: string, input: ApplyPolic
       const found = (await provider.listPolicies()).find((p) => p.name === name && p.teamSlug === teamSlug);
       if (found) {
         await deps.withSchema(
-          (tx) => tx`update team_config set escalation_policy = ${found.slug}, splunk_team_slug = ${teamSlug},
+          (tx) => tx`update team_config set escalation_policy = ${found.slug}, splunk_team_name = case when splunk_team_slug = ${teamSlug} then splunk_team_name else '' end,
+            splunk_team_slug = ${teamSlug},
             updated_at = now() where team_id = ${teamId}`,
         );
         policySlug = found.slug;
@@ -248,7 +252,8 @@ async function doApplyPolicy(deps: PolicyDeps, teamId: string, input: ApplyPolic
       const slug = await provider.createPolicy({ name, teamSlug, steps });
       try {
         await deps.withSchema(
-          (tx) => tx`update team_config set escalation_policy = ${slug}, splunk_team_slug = ${teamSlug},
+          (tx) => tx`update team_config set escalation_policy = ${slug}, splunk_team_name = case when splunk_team_slug = ${teamSlug} then splunk_team_name else '' end,
+            splunk_team_slug = ${teamSlug},
             updated_at = now() where team_id = ${teamId}`,
         );
       } catch {

@@ -2,7 +2,7 @@ import { withProvisionLock } from './locks.js';
 import { connect, failure, fromProviderError, type Failure, type IntegrationDeps } from './members.js';
 import { ProviderError, type RotationShiftInput } from './provider/types.js';
 import { TIME_ZONE } from './refresh.js';
-import { saveRoutingKey } from './config.js';
+import { markRoutingKeyLinked, saveRoutingKey } from './config.js';
 import { ensureRoutingKey } from './routing-key.js';
 import { loadCoverage, type CoverageGroup } from './coverage.js';
 import { isRotationOutdated, rotationSnapshot, saveRotationSlug } from './settings.js';
@@ -127,6 +127,7 @@ async function doLinkRoutingKey(
   const policy = config.escalationPolicy;
   try {
     await ensureRoutingKey(provider, routingKey, policy, { appendToExisting: true });
+    await deps.withSchema((tx) => markRoutingKeyLinked(tx, teamId));
     return { ok: true };
   } catch (err) {
     if (err instanceof ProviderError) {

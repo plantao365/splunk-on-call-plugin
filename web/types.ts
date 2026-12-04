@@ -158,6 +158,8 @@ export interface SplunkConfig {
   fallbackUserIds: string[];
   fallbackDelayMinutes: number;
   splunkTeamSlug: string;
+  /** Nome do time no Splunk (vazio até ser resolvido). */
+  splunkTeamName: string;
   rotationSlug: string;
   /** Horários mudaram depois de a rotation ser criada no Splunk. */
   rotationOutdated: boolean;
@@ -165,6 +167,8 @@ export interface SplunkConfig {
   rotation: CoverageGroup[];
   reminders: ReminderRule[];
   secrets: Record<SecretField, SecretState>;
+  /** A integração já ligou a routing key à política no Splunk. */
+  routingKeyLinked: boolean;
   updatedAt: string | null;
 }
 

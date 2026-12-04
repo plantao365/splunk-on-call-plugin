@@ -9,9 +9,10 @@ import { runWorkHours } from './workhours.js';
 import { alertStaleTeams, isStale } from './staleness.js';
 import { createVictorOpsProvider } from './provider/victorops.js';
 import { applyPolicy } from './policy.js';
-import { inviteMember, listMemberLinks, listTeamUsers } from './members.js';
+import { connect, inviteMember, listMemberLinks, listTeamUsers } from './members.js';
 import { listReminderLog, runReminders, type ReminderDeps } from './reminders.js';
 import { applyRotation, linkRoutingKey } from './rotation.js';
+import { fillSplunkTeamName } from './team-name.js';
 import {
   isSlug,
   isUsername,
@@ -273,7 +274,13 @@ export default definePlugin({
       const slug = body!.teamSlug as string;
       await ctx.withSchema((tx) => saveSplunkTeam(tx, teamId, slug, c.get('user')!.id));
       await audit(c, teamId, 'splunk-team.update', { slug });
-      return c.json({ teamSlug: slug, message: 'Time do Splunk salvo.' });
+      let teamName = '';
+      if (cipher) {
+        const sync = syncDeps(cipher);
+        const connected = await connect(sync, teamId, { needTeam: true });
+        if (connected.ok) teamName = await fillSplunkTeamName(sync, connected.conn.provider, teamId, slug);
+      }
+      return c.json({ teamSlug: slug, teamName, message: 'Time do Splunk salvo.' });
     });
 
     router.get('/splunk/team-users', auth.requirePermission(PERMISSION.manageConfig), async (c) => {

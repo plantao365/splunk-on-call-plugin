@@ -66,6 +66,8 @@ export interface ConfigDto {
   fallbackDelayMinutes: number;
   /** Time do Splunk onde moram a policy, a rotation e os membros. */
   splunkTeamSlug: string;
+  /** Nome do time no Splunk; vazio até ser resolvido (a sincronização completa). */
+  splunkTeamName: string;
   /** Rotation criada pelo plugin (slug `rtg-...`); vazia = ainda não criada. */
   rotationSlug: string;
   /** Horários ou usuário base mudaram depois de a rotation ser criada no Splunk. */
@@ -74,6 +76,8 @@ export interface ConfigDto {
   rotation: CoverageGroup[];
   reminders: ReminderRule[];
   secrets: Record<SecretField, SecretState>;
+  /** A routing key já foi confirmada apontando para a policy no Splunk (gravado na integração). */
+  routingKeyLinked: boolean;
   updatedAt: string | null;
 }
 
@@ -89,11 +93,13 @@ interface Row {
   api_id_hint: string | null;
   api_key_hint: string | null;
   routing_key_hint: string | null;
+  routing_key_linked_at?: Date | null;
   escalation_policy: string;
   base_username: string;
   fallback_user_ids: string[];
   fallback_delay_minutes: number;
   splunk_team_slug?: string;
+  splunk_team_name?: string;
   rotation_slug?: string;
   rotation_applied?: unknown;
   reminders?: unknown;
@@ -110,6 +116,7 @@ export const DEFAULT_CONFIG: ConfigDto = {
   fallbackUserIds: [],
   fallbackDelayMinutes: 5,
   splunkTeamSlug: '',
+  splunkTeamName: '',
   rotationSlug: '',
   rotationOutdated: false,
   rotation: [],
@@ -119,6 +126,7 @@ export const DEFAULT_CONFIG: ConfigDto = {
     apiKey: { set: false, hint: null },
     routingKey: { set: false, hint: null },
   },
+  routingKeyLinked: false,
   updatedAt: null,
 };
 
@@ -243,6 +251,7 @@ const toDto = (r: Row, coverage: CoverageGroup[] = []): ConfigDto => ({
   fallbackUserIds: r.fallback_user_ids,
   fallbackDelayMinutes: r.fallback_delay_minutes,
   splunkTeamSlug: r.splunk_team_slug ?? '',
+  splunkTeamName: r.splunk_team_name ?? '',
   rotationSlug: r.rotation_slug ?? '',
   rotationOutdated:
     (r.rotation_slug ?? '') !== '' &&
@@ -254,6 +263,7 @@ const toDto = (r: Row, coverage: CoverageGroup[] = []): ConfigDto => ({
     apiKey: { set: r.api_key_enc !== null, hint: r.api_key_hint },
     routingKey: { set: r.routing_key_enc !== null, hint: r.routing_key_hint },
   },
+  routingKeyLinked: r.routing_key_linked_at != null && r.routing_key_enc !== null,
   updatedAt: r.updated_at.toISOString(),
 });
 
@@ -345,6 +355,10 @@ export async function saveConfig(
       fallback_delay_minutes = excluded.fallback_delay_minutes,
       updated_by = excluded.updated_by, updated_at = now()
     returning *`;
+  if (secretsChanged.includes('routingKey')) {
+    await tx`update team_config set routing_key_linked_at = null where team_id = ${teamId}`;
+    row!.routing_key_linked_at = null;
+  }
   return { ok: true, config: toDto(row!), secretsChanged };
 }
 
@@ -354,15 +368,22 @@ export async function saveRoutingKey(
   cipher: SecretCipher,
   teamId: string,
   plain: string,
-  actorId: string,
+  actorId: string | null,
 ): Promise<void> {
   const enc = cipher.encrypt(plain, { teamId, field: AAD_FIELD.routingKey });
+  // Chave nova ainda não foi ligada à policy: zera a marca até a integração confirmar.
   await tx`
     insert into team_config (team_id, routing_key_enc, routing_key_hint, updated_by, updated_at)
     values (${teamId}, ${enc}, ${maskSecret(plain)}, ${actorId}, now())
     on conflict (team_id) do update set
       routing_key_enc = excluded.routing_key_enc, routing_key_hint = excluded.routing_key_hint,
-      updated_by = excluded.updated_by, updated_at = now()`;
+      routing_key_linked_at = null,
+      updated_by = coalesce(excluded.updated_by, team_config.updated_by), updated_at = now()`;
+}
+
+/** Registra que a routing key está ligada à policy no Splunk (some o alerta da Visão geral). */
+export async function markRoutingKeyLinked(tx: PluginTx, teamId: string): Promise<void> {
+  await tx`update team_config set routing_key_linked_at = now() where team_id = ${teamId}`;
 }
 
 /** Membros da equipe para o seletor de fallback. */

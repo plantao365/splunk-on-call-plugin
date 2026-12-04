@@ -24,6 +24,7 @@ const EMPTY: SplunkConfig = {
   fallbackUserIds: [],
   fallbackDelayMinutes: 5,
   splunkTeamSlug: '',
+  splunkTeamName: '',
   rotationSlug: '',
   rotationOutdated: false,
   rotation: [
@@ -36,6 +37,7 @@ const EMPTY: SplunkConfig = {
     apiKey: { set: false, hint: null },
     routingKey: { set: false, hint: null },
   },
+  routingKeyLinked: false,
   updatedAt: null,
 };
 const CONFIGURED: SplunkConfig = {

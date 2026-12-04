@@ -21,6 +21,7 @@ const CONFIG: SplunkConfig = {
   fallbackUserIds: ['m1'],
   fallbackDelayMinutes: 15,
   splunkTeamSlug: 'team-a',
+  splunkTeamName: 'Time A',
   rotationSlug: 'rtg-1',
   rotationOutdated: false,
   rotation: [],
@@ -30,6 +31,7 @@ const CONFIG: SplunkConfig = {
     apiKey: { set: true, hint: '••••2' },
     routingKey: { set: true, hint: '••••3' },
   },
+  routingKeyLinked: true,
   updatedAt: null,
 };
 
@@ -193,10 +195,15 @@ describe('visão geral: preparação da integração', () => {
     };
     expect(setupSteps(empty).map((s) => s.state)).toEqual(['todo', 'todo', 'todo', 'todo', 'todo']);
     expect(setupSteps(CONFIG).map((s) => s.state)).toEqual(['ok', 'ok', 'ok', 'ok', 'ok']);
+    expect(setupSteps(CONFIG)[1]?.detail).toContain('Time A');
+    expect(setupSteps({ ...CONFIG, splunkTeamName: '' })[1]?.detail).not.toContain('team-a');
     expect(setupSteps({ ...CONFIG, rotationOutdated: true })[2]?.state).toBe('warn');
-    const noKey = { ...CONFIG, secrets: { ...CONFIG.secrets, routingKey: { set: false, hint: null } } };
+    const noKey = { ...CONFIG, enabled: true, routingKeyLinked: false };
     expect(setupSteps(noKey)[1]?.state).toBe('warn');
     expect(setupSteps(noKey)[1]?.detail).toContain('sem routing key');
+    const notYet = { ...CONFIG, enabled: false, routingKeyLinked: false };
+    expect(setupSteps(notYet)[1]?.state).toBe('todo');
+    expect(setupSteps(notYet)[1]?.detail).toContain('ao ativar a integração');
   });
 });
 

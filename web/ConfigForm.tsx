@@ -235,8 +235,9 @@ export function ConfigForm() {
     setPolicyBusy(true);
     try {
       setRoutingKeyWarning("");
-      const { slug, routingKeyWarning: warning } = await api.post<{
+      const { slug, routingKey: linkedKey, routingKeyWarning: warning } = await api.post<{
         slug: string;
+        routingKey?: string | null;
         routingKeyWarning?: string;
       }>(
         apiPath("/policy"),
@@ -252,7 +253,14 @@ export function ConfigForm() {
         },
       );
       setRoutingKeyWarning(warning ?? "");
-      setLoaded({ ...loaded, config: { ...config, escalationPolicy: slug } });
+      setLoaded({
+        ...loaded,
+        config: {
+          ...config,
+          escalationPolicy: slug,
+          routingKeyLinked: config.routingKeyLinked || typeof linkedKey === "string",
+        },
+      });
       setValues({ ...values, escalationPolicy: slug });
     } catch {
       // erro exibido pelo toast do host
@@ -464,10 +472,11 @@ export function ConfigForm() {
                     <div className="ui-fields">
                       <SplunkTeamPicker
                         current={config.splunkTeamSlug}
-                        onSaved={(slug) =>
+                        currentName={config.splunkTeamName}
+                        onSaved={(slug, name) =>
                           setLoaded({
                             ...loaded,
-                            config: { ...config, splunkTeamSlug: slug },
+                            config: { ...config, splunkTeamSlug: slug, splunkTeamName: name },
                           })
                         }
                       />
