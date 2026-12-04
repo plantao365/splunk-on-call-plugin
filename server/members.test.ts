@@ -173,13 +173,30 @@ describe('inviteMember', () => {
 describe('rotation', () => {
   const NOW = new Date('2026-12-02T15:00:00Z');
 
-  it('monta turnos de semana e fim de semana com o usuário base', async () => {
+  it('monta turnos de semana e fim de semana com o usuário base, dividindo o que cruza a meia-noite', async () => {
     const t = setup();
     const shifts = buildShifts(await loadCoverage(t.tx, 't1'), 'base', NOW);
-    expect(shifts.map((s) => s.label)).toEqual(['Seg, Ter, Qua, Qui, Sex', 'Sáb, Dom']);
-    expect(shifts[0]).toMatchObject({ days: ['m', 't', 'w', 'th', 'f'], startTime: { hour: 18, minute: 0 }, endTime: { hour: 8, minute: 0 }, usernames: ['base'] });
-    expect(shifts[1]).toMatchObject({ days: ['sa', 'su'], startTime: { hour: 8, minute: 0 }, endTime: { hour: 7, minute: 59 } });
+    expect(shifts.map((s) => s.label)).toEqual([
+      'Seg, Ter, Qua, Qui, Sex',
+      'Seg, Ter, Qua, Qui, Sex (madrugada)',
+      'Sáb, Dom',
+      'Sáb, Dom (madrugada)',
+    ]);
+    expect(shifts[0]).toMatchObject({ days: ['m', 't', 'w', 'th', 'f'], startTime: { hour: 18, minute: 0 }, endTime: { hour: 0, minute: 0 }, usernames: ['base'] });
+    expect(shifts[1]).toMatchObject({ days: ['t', 'w', 'th', 'f', 'sa'], startTime: { hour: 0, minute: 0 }, endTime: { hour: 8, minute: 0 }, usernames: ['base'] });
+    expect(shifts[2]).toMatchObject({ days: ['sa', 'su'], startTime: { hour: 8, minute: 0 }, endTime: { hour: 0, minute: 0 } });
+    expect(shifts[3]).toMatchObject({ days: ['su', 'm'], startTime: { hour: 0, minute: 0 }, endTime: { hour: 7, minute: 59 } });
     expect(shifts[0]!.start).toBe(Date.UTC(2026, 11, 2, 3, 0, 0));
+  });
+
+  it('janela dentro do mesmo dia ou com fim 00:00 não é dividida', async () => {
+    const t = setup();
+    t.shiftRows.types = [{ day_type: 'weekday', start_hour: 8, end_hour: 18 }, { day_type: 'weekend', start_hour: 18, end_hour: 0 }];
+    const shifts = buildShifts(await loadCoverage(t.tx, 't1'), 'base', NOW);
+    expect(shifts.map((s) => [s.label, s.startTime.hour, s.endTime.hour])).toEqual([
+      ['Seg, Ter, Qua, Qui, Sex', 8, 18],
+      ['Sáb, Dom', 18, 0],
+    ]);
   });
 
   it('usa o horário cadastrado na escala, inclusive por dia da semana', async () => {
@@ -187,11 +204,12 @@ describe('rotation', () => {
     t.shiftRows.types = [{ day_type: 'weekday', start_hour: 19, end_hour: 7 }];
     t.shiftRows.days = [{ weekday: 5, start_hour: 17, end_hour: 8 }];
     const shifts = buildShifts(await loadCoverage(t.tx, 't1'), 'base', NOW);
-    expect(shifts.map((s) => [s.label, s.startTime.hour, s.endTime.hour])).toEqual([
-      ['Seg, Ter, Qua, Qui', 19, 7],
-      ['Sex', 17, 8],
-      ['Sáb, Dom', 8, 7],
+    expect(shifts.filter((s) => !s.label.endsWith('(madrugada)')).map((s) => [s.label, s.startTime.hour])).toEqual([
+      ['Seg, Ter, Qua, Qui', 19],
+      ['Sex', 17],
+      ['Sáb, Dom', 8],
     ]);
+    expect(shifts.find((s) => s.label === 'Sex (madrugada)')).toMatchObject({ days: ['sa'], endTime: { hour: 8 } });
   });
 
   it('cria uma vez e guarda o slug; se já existir pelo nome, só reaproveita', async () => {

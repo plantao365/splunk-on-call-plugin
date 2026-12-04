@@ -1,6 +1,6 @@
 import { withProvisionLock } from './locks.js';
 import { connect, failure, fromProviderError, type Failure, type IntegrationDeps } from './members.js';
-import { ProviderError, type RotationShiftInput } from './provider/types.js';
+import { ProviderError, type RotationShiftInput, type WeekDay } from './provider/types.js';
 import { TIME_ZONE } from './refresh.js';
 import { markRoutingKeyLinked, saveRoutingKey } from './config.js';
 import { ensureRoutingKey } from './routing-key.js';
@@ -26,17 +26,33 @@ const startOfToday = (now: Date): number => {
   return Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()) + 3 * 3600_000;
 };
 
+const WEEK_ORDER: WeekDay[] = ['su', 'm', 't', 'w', 'th', 'f', 'sa'];
+const nextDay = (d: WeekDay): WeekDay => WEEK_ORDER[(WEEK_ORDER.indexOf(d) + 1) % 7]!;
+
+/**
+ * O Splunk descarta em silêncio turno cuja janela cruza a meia-noite (início maior que o fim; o
+ * fim 00:00 vale). Por isso o plantão que atravessa a virada vira dois turnos: da hora de início até
+ * 00:00 nos dias do grupo, e de 00:00 até o fim no dia seguinte a cada um deles.
+ */
 export function buildShifts(coverage: CoverageGroup[], baseUsername: string, now: Date): RotationShiftInput[] {
-  return coverage.map((g) => ({
-    label: g.label,
+  const start = startOfToday(now);
+  const shift = (label: string, days: WeekDay[], from: string, to: string): RotationShiftInput => ({
+    label,
     timezone: TIME_ZONE,
-    start: startOfToday(now),
+    start,
     duration: SHIFT_DAYS,
-    days: g.days,
-    startTime: parseTime(g.start),
-    endTime: parseTime(g.end),
+    days,
+    startTime: parseTime(from),
+    endTime: parseTime(to),
     usernames: [baseUsername],
-  }));
+  });
+  return coverage.flatMap((g) => {
+    if (g.end === '00:00' || g.start < g.end) return [shift(g.label, g.days, g.start, g.end)];
+    return [
+      shift(g.label, g.days, g.start, '00:00'),
+      shift(`${g.label} (madrugada)`, g.days.map(nextDay), '00:00', g.end),
+    ];
+  });
 }
 
 export type RotationResult = { ok: true; slug: string; created: boolean; outdated: boolean } | Failure;
