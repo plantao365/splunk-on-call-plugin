@@ -1,3 +1,8 @@
+# [v1.20.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.19.1...v1.20.0) (2026-12-04)
+
+## ✨ New Features
+- [`fef85fc`](https://github.com/plantao365/splunk-on-call-plugin/commit/fef85fc)  feat(rotation): rotação com as pessoas reais do plantão (opcional por equipe)
+
 # [v1.19.1](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.19.0...v1.19.1) (2026-12-04)
 
 ## 🐛 Bug Fixes
