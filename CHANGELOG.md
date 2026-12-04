@@ -1,3 +1,8 @@
+# [v1.17.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.16.0...v1.17.0) (2026-12-04)
+
+## ✨ New Features
+- [`480d082`](https://github.com/plantao365/splunk-on-call-plugin/commit/480d082)  feat(rotation): rotação do plugin criada automaticamente ao aplicar a política (Issues: [`#43`](https://github.com/plantao365/splunk-on-call-plugin/issues/43))
+
 # [v1.16.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.15.0...v1.16.0) (2026-12-04)
 
 ## ✨ New Features
