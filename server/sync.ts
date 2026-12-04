@@ -531,6 +531,7 @@ export async function syncTeam(
 const RELEASE_NOTE: Record<ReleaseOutcome | 'busy', string> = {
   released: ' Cobertura do Splunk esvaziada: rotation removida e passo 1 só com o fallback.',
   already: '',
+  never_scheduled: '',
   no_fallback: ' Cobertura mantida: sem fallback com conta no Splunk, a política ficaria sem ninguém.',
   blocked: ' Cobertura mantida: a política tem passos que o plugin não criou.',
   busy: ' Cobertura não esvaziada: outra operação na política estava em andamento.',
