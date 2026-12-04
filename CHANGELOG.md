@@ -1,3 +1,9 @@
+# [v1.15.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.14.0...v1.15.0) (2026-12-04)
+
+## ✨ New Features
+- [`97a7c23`](https://github.com/plantao365/splunk-on-call-plugin/commit/97a7c23)  feat(status): marca a routing key como ligada e simplifica o passo Time e política 
+- [`dc9ed91`](https://github.com/plantao365/splunk-on-call-plugin/commit/dc9ed91)  feat(status): mostra o nome do time do Splunk na Visão geral
+
 # [v1.14.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.13.1...v1.14.0) (2026-12-04)
 
 ## ✨ New Features
