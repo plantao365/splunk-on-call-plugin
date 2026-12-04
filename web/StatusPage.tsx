@@ -219,6 +219,20 @@ export function StatusPage() {
               )}
             </ul>
           )}
+          {status.enabled && status.onCall && !status.onCall.hasShiftToday && (
+            <p className="alert" role="alert">
+              Sem plantão ativo para hoje: nenhum plantão publicado cobre esta data.{' '}
+              {status.onCall.coverageReleased
+                ? 'A cobertura do Splunk foi esvaziada e só o fallback é acionado.'
+                : 'Confira se há alguém de plantão no Splunk.'}
+              {status.onCall.nextShiftAt ? ` Próximo plantão: ${formatDateTime(status.onCall.nextShiftAt)}.` : ' Nenhum plantão publicado na janela de leitura.'}
+            </p>
+          )}
+          {status.enabled && status.onCall?.hasShiftToday && (
+            <p className="muted" role="status">
+              {status.onCall.activeNow ? 'Há plantão ativo agora.' : 'Há plantão publicado para hoje.'}
+            </p>
+          )}
           {status.enabled && status.stale && (
             <p className="alert" role="alert">
               Sem sincronização com sucesso há mais de 12 horas

@@ -110,6 +110,34 @@ describe('frescor da sincronização', () => {
   });
 });
 
+describe('alerta de plantão de hoje', () => {
+  const withOnCall = (onCall: unknown) =>
+    setupHost(ADMIN, { [`GET ${API}/status`]: { ...activeStatus(OK)[`GET ${API}/status`], onCall } });
+
+  it('sem plantão hoje e cobertura esvaziada: alerta com o motivo e o próximo plantão', async () => {
+    withOnCall({ hasShiftToday: false, activeNow: false, nextShiftAt: '2026-12-10T21:00:00.000Z', coverageReleased: true });
+    renderAt('/ext/splunk-on-call');
+    const alert = await screen.findByText(/Sem plantão ativo para hoje/);
+    expect(alert.getAttribute('role')).toBe('alert');
+    expect(alert.textContent).toContain('só o fallback é acionado');
+    expect(alert.textContent).toContain('Próximo plantão:');
+  });
+
+  it('sem plantão hoje e nada na janela: avisa que não há plantão publicado', async () => {
+    withOnCall({ hasShiftToday: false, activeNow: false, nextShiftAt: null, coverageReleased: false });
+    renderAt('/ext/splunk-on-call');
+    const alert = await screen.findByText(/Sem plantão ativo para hoje/);
+    expect(alert.textContent).toContain('Nenhum plantão publicado na janela de leitura');
+  });
+
+  it('com plantão hoje: sem alerta, só a confirmação', async () => {
+    withOnCall({ hasShiftToday: true, activeNow: true, nextShiftAt: null, coverageReleased: false });
+    renderAt('/ext/splunk-on-call');
+    expect(await screen.findByText('Há plantão ativo agora.')).toBeTruthy();
+    expect(screen.queryByText(/Sem plantão ativo para hoje/)).toBeNull();
+  });
+});
+
 describe('parâmetros na tela inicial', () => {
   it('mostra a janela de leitura (dias e data final) e a troca da chamada', async () => {
     setupHost(ADMIN, activeStatus(OK));

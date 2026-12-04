@@ -421,6 +421,23 @@ describe('syncTeam', () => {
     expect(t.writes.some((w) => w.sql.includes("rotation_slug = ''"))).toBe(true);
   });
 
+  it('Splunk recusa apagar a rotation: esvaziar segue valendo, rotation fica órfã e o slug é mantido', async () => {
+    const t = setup(
+      { config: configRow({ rotation_slug: 'rtg-1', splunk_team_slug: 'team-1' }), shifts: [] },
+      {
+        listRotations: vi.fn(async () => [{ slug: 'rtg-1', label: 'Plantão365 - Infra' }]),
+        deleteRotation: vi.fn(async () => {
+          throw new ProviderError('invalid', 'Cannot parse parameter id as Int', 400);
+        }),
+      },
+    );
+    const result = await syncTeam(t.deps, 't1', 'scheduled');
+    expect(result.status).toBe('skipped');
+    expect(result.message).toContain('Cobertura do Splunk esvaziada');
+    expect(t.writes.some((w) => w.sql.includes('coverage_released = true'))).toBe(true);
+    expect(t.writes.some((w) => w.sql.includes("rotation_slug = ''"))).toBe(false);
+  });
+
   it('política com passos que o plugin não criou: não esvazia', async () => {
     const t = setup(
       { config: configRow(), shifts: [] },
