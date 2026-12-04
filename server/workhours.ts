@@ -96,6 +96,7 @@ export async function desiredMode(tx: PluginTx, teamId: string, now: Date): Prom
     select u.id::text as id, u.name, u.email from team_members tm
     join users u on u.id = tm.user_id
     where tm.team_id = ${teamId} and tm.status = any(${statuses}) and u.active
+      and tm.participates_in_rotation and (tm.joined_at is null or tm.joined_at <= ${date}::date)
       and not exists (
         select 1 from unavailabilities a
         where a.user_id = u.id and a.start_date <= ${date}::date and a.end_date >= ${date}::date)

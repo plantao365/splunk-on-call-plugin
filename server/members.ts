@@ -88,14 +88,22 @@ interface Person {
   email: string;
 }
 
+/**
+ * Quem recebe chamada do Splunk segue o core: convite aceito (pendente só com includePendingMembers; recusado
+ * nunca), participa do rodízio e já ingressou na equipe (joined_at).
+ */
 const loadPeople = (deps: IntegrationDeps, teamId: string) =>
-  deps.withSchema((tx) =>
-    tx<Person[]>`
+  deps.withSchema(async (tx) => {
+    const [parameters] = await tx<{ include_pending: boolean }[]>`
+      select include_pending_members as include_pending from team_parameters where team_id = ${teamId}`;
+    const statuses = parameters?.include_pending ? ['accepted', 'pending'] : ['accepted'];
+    return tx<Person[]>`
       select u.id::text as id, u.name, u.email from team_members tm
       join users u on u.id = tm.user_id
-      where tm.team_id = ${teamId} and u.active
-      order by lower(u.name)`,
-  );
+      where tm.team_id = ${teamId} and u.active and tm.status = any(${statuses})
+        and tm.participates_in_rotation and (tm.joined_at is null or tm.joined_at <= (now() at time zone 'America/Sao_Paulo')::date)
+      order by lower(u.name)`;
+  });
 
 /** Username válido no Splunk a partir do e-mail (minúsculas, sem símbolos). */
 export function usernameFromEmail(email: string): string {

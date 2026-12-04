@@ -169,6 +169,8 @@ describe('desiredMode', () => {
     await desiredMode(spy, 't1', INSIDE);
     const members = calls.find((c) => c.includes('from team_members'))!;
     expect(members).toContain('tm.status = any(?)');
+    expect(members).toContain('tm.participates_in_rotation');
+    expect(members).toContain('tm.joined_at <=');
     expect(members).toContain('not exists');
     expect(members).toContain('a.user_id = u.id');
   });

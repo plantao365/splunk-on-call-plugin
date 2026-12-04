@@ -29,11 +29,14 @@ function setup(configOver: Record<string, unknown> = {}, providerOver: Partial<O
     updated_at: new Date(),
     ...configOver,
   };
+  const seenMemberSql: string[] = [];
   const tx = ((strings: TemplateStringsArray) => {
     const sql = strings.join('?');
     if (sql.includes('integration_locks') && sql.includes('returning')) return Promise.resolve([{ team_id: 't1' }]);
     if (sql.includes('from team_config')) return Promise.resolve([row]);
+    if (sql.includes('from team_parameters')) return Promise.resolve([]);
     if (sql.includes('from team_members')) {
+      seenMemberSql.push(sql);
       return Promise.resolve([
         { id: 'u1', name: 'Ana Lima', email: 'ana@x.com' },
         { id: 'u2', name: 'Bruno', email: 'bruno@x.com' },
@@ -56,7 +59,7 @@ function setup(configOver: Record<string, unknown> = {}, providerOver: Partial<O
     cipher,
     createProvider: () => provider,
   };
-  return { deps, provider, writes, shiftRows, tx };
+  return { deps, provider, writes, shiftRows, tx, seenMemberSql };
 }
 
 describe('helpers', () => {
@@ -89,6 +92,15 @@ describe('listMemberLinks', () => {
     const { deps } = setup({}, { findUserByEmail: vi.fn(async () => ({ username: 'x', verified: false })) });
     const result = await listMemberLinks(deps, 't1');
     expect(result.ok && result.members.every((m) => m.status === 'pending')).toBe(true);
+  });
+
+  it('só lista quem recebe chamada: convite aceito, participa do rodízio e já ingressou', async () => {
+    const { deps, seenMemberSql } = setup();
+    await listMemberLinks(deps, 't1');
+    const sql = seenMemberSql[0]!;
+    expect(sql).toContain('tm.status = any(?)');
+    expect(sql).toContain('tm.participates_in_rotation');
+    expect(sql).toContain('tm.joined_at <=');
   });
 
   it('sem time do Splunk escolhido, pede a escolha', async () => {
