@@ -60,4 +60,31 @@ describe('routingModeAt', () => {
     expect(routingModeAt(sp('2026-12-02T12:00:00'), hours, NO_HOLIDAYS)).toBe('business');
     expect(routingModeAt(sp('2026-12-03T01:00:00'), hours, NO_HOLIDAYS)).toBe('business');
   });
+
+  it('exceção de data antecipa o início do plantão (24/12 a partir das 12h)', () => {
+    const extras = { exceptions: new Map([['2026-12-24', { start: 12, end: 8 }]]) };
+    const h = defaultHours();
+    expect(routingModeAt(sp('2026-12-24T11:59:00'), h, NO_HOLIDAYS, extras)).toBe('business');
+    expect(routingModeAt(sp('2026-12-24T12:00:00'), h, NO_HOLIDAYS, extras)).toBe('oncall');
+    expect(routingModeAt(sp('2026-12-24T17:00:00'), h, NO_HOLIDAYS, extras)).toBe('oncall');
+    expect(routingModeAt(sp('2026-12-25T07:59:00'), h, NO_HOLIDAYS, extras)).toBe('oncall');
+    // Sem a exceção, as 17h seriam expediente.
+    expect(routingModeAt(sp('2026-12-24T17:00:00'), h, NO_HOLIDAYS)).toBe('business');
+  });
+
+  it('exceção vale mais que o feriado da mesma data', () => {
+    const extras = { exceptions: new Map([['2026-12-02', { start: 20, end: 8 }]]) };
+    const holidays = new Set(['2026-12-02']);
+    expect(routingModeAt(sp('2026-12-02T10:00:00'), defaultHours(), holidays, extras)).toBe('business');
+    expect(routingModeAt(sp('2026-12-02T20:00:00'), defaultHours(), holidays, extras)).toBe('oncall');
+  });
+
+  it('feriado usa o horário de feriado cadastrado, não o dia todo', () => {
+    const holidays = new Set(['2026-12-02']);
+    const extras = { holidayWindow: { start: 10, end: 10 } };
+    expect(routingModeAt(sp('2026-12-02T09:00:00'), defaultHours(), holidays, extras)).toBe('business');
+    expect(routingModeAt(sp('2026-12-02T10:00:00'), defaultHours(), holidays, extras)).toBe('oncall');
+    expect(routingModeAt(sp('2026-12-03T09:59:00'), defaultHours(), holidays, extras)).toBe('oncall');
+    expect(routingModeAt(sp('2026-12-03T10:00:00'), defaultHours(), holidays, extras)).toBe('business');
+  });
 });

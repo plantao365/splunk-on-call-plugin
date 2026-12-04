@@ -1,8 +1,8 @@
 import type { PluginTx } from '@plantao365/plugin-sdk';
 import { maskSecret, type SecretCipher } from './crypto.js';
 import { DEFAULT_HORIZON_DAYS, MAX_HORIZON_DAYS, MAX_OFFSET_MINUTES } from './refresh.js';
-import { loadCoverage, loadWeekdayHours, type CoverageGroup } from './coverage.js';
-import { loadHolidays, routingModeAt, type RoutingMode } from './routing-mode.js';
+import { loadCoverage, type CoverageGroup } from './coverage.js';
+import { currentRoutingMode, type RoutingMode } from './routing-mode.js';
 import { isRotationOutdated, readReminders, type ReminderRule } from './settings.js';
 
 /*
@@ -298,7 +298,7 @@ const toDto = (r: Row, coverage: CoverageGroup[] = [], currentMode: RoutingMode 
 export async function getConfig(tx: PluginTx, teamId: string): Promise<ConfigDto> {
   const [row] = await tx<Row[]>`select * from team_config where team_id = ${teamId}`;
   if (!row) return DEFAULT_CONFIG;
-  const currentMode = routingModeAt(new Date(), await loadWeekdayHours(tx, teamId), await loadHolidays(tx));
+  const currentMode = await currentRoutingMode(tx, teamId, new Date());
   return toDto(row, await loadCoverage(tx, teamId), currentMode);
 }
 
