@@ -1,3 +1,11 @@
+# [v1.21.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.20.0...v1.21.0) (2026-12-04)
+
+## ✨ New Features
+- [`c545670`](https://github.com/plantao365/splunk-on-call-plugin/commit/c545670)  feat(policy): policy única com horário comercial na rotation e overrides de exceção e férias 
+
+## 🐛 Bug Fixes
+- [`75aeb89`](https://github.com/plantao365/splunk-on-call-plugin/commit/75aeb89)  fix(policy): policy única falha sem alterar o Splunk quando não consegue atualizar a rotação
+
 # [v1.20.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.19.1...v1.20.0) (2026-12-04)
 
 ## ✨ New Features
