@@ -51,10 +51,10 @@ export function setupSteps(config: SplunkConfig): SetupStep[] {
       detail: !policyReady
         ? T.details.teamTodo
         : config.routingKeyLinked
-          ? T.details.teamOk
+          ? T.details.teamOk(config.splunkTeamName)
           : config.enabled
-            ? T.details.teamNoKey
-            : T.details.teamKeyPending,
+            ? T.details.teamNoKey(config.splunkTeamName)
+            : T.details.teamKeyPending(config.splunkTeamName),
       to: tabPath('config', 'team'),
     },
     {

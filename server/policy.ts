@@ -230,7 +230,8 @@ async function doApplyPolicy(deps: PolicyDeps, teamId: string, input: ApplyPolic
       const found = (await provider.listPolicies()).find((p) => p.name === name && p.teamSlug === teamSlug);
       if (found) {
         await deps.withSchema(
-          (tx) => tx`update team_config set escalation_policy = ${found.slug}, splunk_team_slug = ${teamSlug},
+          (tx) => tx`update team_config set escalation_policy = ${found.slug}, splunk_team_name = case when splunk_team_slug = ${teamSlug} then splunk_team_name else '' end,
+            splunk_team_slug = ${teamSlug},
             updated_at = now() where team_id = ${teamId}`,
         );
         policySlug = found.slug;
@@ -244,7 +245,8 @@ async function doApplyPolicy(deps: PolicyDeps, teamId: string, input: ApplyPolic
       const slug = await provider.createPolicy({ name, teamSlug, steps });
       try {
         await deps.withSchema(
-          (tx) => tx`update team_config set escalation_policy = ${slug}, splunk_team_slug = ${teamSlug},
+          (tx) => tx`update team_config set escalation_policy = ${slug}, splunk_team_name = case when splunk_team_slug = ${teamSlug} then splunk_team_name else '' end,
+            splunk_team_slug = ${teamSlug},
             updated_at = now() where team_id = ${teamId}`,
         );
       } catch {

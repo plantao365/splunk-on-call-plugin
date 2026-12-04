@@ -146,6 +146,8 @@ export interface SplunkConfig {
   fallbackUserIds: string[];
   fallbackDelayMinutes: number;
   splunkTeamSlug: string;
+  /** Nome do time no Splunk (vazio até ser resolvido). */
+  splunkTeamName: string;
   rotationSlug: string;
   /** Horários mudaram depois de a rotation ser criada no Splunk. */
   rotationOutdated: boolean;

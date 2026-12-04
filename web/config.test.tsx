@@ -23,6 +23,7 @@ const EMPTY: SplunkConfig = {
   fallbackUserIds: [],
   fallbackDelayMinutes: 5,
   splunkTeamSlug: '',
+  splunkTeamName: '',
   rotationSlug: '',
   rotationOutdated: false,
   rotation: [

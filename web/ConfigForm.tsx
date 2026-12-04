@@ -468,10 +468,11 @@ export function ConfigForm() {
                     <div className="ui-fields">
                       <SplunkTeamPicker
                         current={config.splunkTeamSlug}
-                        onSaved={(slug) =>
+                        currentName={config.splunkTeamName}
+                        onSaved={(slug, name) =>
                           setLoaded({
                             ...loaded,
-                            config: { ...config, splunkTeamSlug: slug },
+                            config: { ...config, splunkTeamSlug: slug, splunkTeamName: name },
                           })
                         }
                       />

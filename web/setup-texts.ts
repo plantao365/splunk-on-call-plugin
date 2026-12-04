@@ -27,10 +27,15 @@ export const SETUP_TEXTS = {
   details: {
     connOk: 'Endereço, API ID e API key salvos.',
     connTodo: 'Informe o endereço e as credenciais da API.',
-    teamOk: 'Política de escalonamento e routing key ligadas ao time do Splunk.',
-    teamNoKey:
-      'Política criada, mas sem routing key ligada: os alertas do monitoramento não chegam a ela. A próxima sincronização tenta criar a chave.',
-    teamKeyPending: 'Política criada no Splunk. A routing key é criada ao ativar a integração.',    teamTodo: 'Escolha o time e o usuário base, e crie a política.',
+    teamOk: (team: string) =>
+      team
+        ? `Política de escalonamento e routing key ligadas ao time ${team}.`
+        : 'Política de escalonamento e routing key ligadas ao time do Splunk.',
+    teamNoKey: (team: string) =>
+      `Política criada${team ? ` no time ${team}` : ''}, mas sem routing key ligada: os alertas do monitoramento não chegam a ela. A próxima sincronização tenta criar a chave.`,
+    teamKeyPending: (team: string) =>
+      `Política criada${team ? ` no time ${team}` : ' no Splunk'}. A routing key é criada ao ativar a integração.`,
+    teamTodo: 'Escolha o time e o usuário base, e crie a política.',
     rotTodo: 'A rotação ainda não foi criada no Splunk.',
     rotOutdated: 'Os horários da escala mudaram: a rotação no Splunk está desatualizada.',
     rotOk: 'Rotação criada e em dia com a escala.',

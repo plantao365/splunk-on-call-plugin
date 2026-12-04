@@ -20,6 +20,7 @@ const CONFIG: SplunkConfig = {
   fallbackUserIds: ['m1'],
   fallbackDelayMinutes: 15,
   splunkTeamSlug: 'team-a',
+  splunkTeamName: 'Time A',
   rotationSlug: 'rtg-1',
   rotationOutdated: false,
   rotation: [],
@@ -193,6 +194,8 @@ describe('visão geral: preparação da integração', () => {
     };
     expect(setupSteps(empty).map((s) => s.state)).toEqual(['todo', 'todo', 'todo', 'todo', 'todo']);
     expect(setupSteps(CONFIG).map((s) => s.state)).toEqual(['ok', 'ok', 'ok', 'ok', 'ok']);
+    expect(setupSteps(CONFIG)[1]?.detail).toContain('Time A');
+    expect(setupSteps({ ...CONFIG, splunkTeamName: '' })[1]?.detail).not.toContain('team-a');
     expect(setupSteps({ ...CONFIG, rotationOutdated: true })[2]?.state).toBe('warn');
     const noKey = { ...CONFIG, enabled: true, routingKeyLinked: false };
     expect(setupSteps(noKey)[1]?.state).toBe('warn');

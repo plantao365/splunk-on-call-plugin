@@ -5,11 +5,13 @@ import { apiPath, type SplunkTeam } from './types';
 interface Props {
   /** Slug salvo; vazio = ainda não escolhido. */
   current: string;
-  onSaved(slug: string): void;
+  /** Nome já resolvido do time salvo (evita mostrar o código antes de listar os times). */
+  currentName?: string;
+  onSaved(slug: string, name: string): void;
 }
 
 /** Escolhe o time do Splunk (lista da conta) onde moram a policy, a rotation e os membros. */
-export function SplunkTeamPicker({ current, onSaved }: Props) {
+export function SplunkTeamPicker({ current, currentName = '', onSaved }: Props) {
   const [editing, setEditing] = useState(current === '');
   const [teams, setTeams] = useState<SplunkTeam[] | null>(null);
   const [slug, setSlug] = useState(current);
@@ -36,8 +38,12 @@ export function SplunkTeamPicker({ current, onSaved }: Props) {
   const save = async () => {
     setBusy(true);
     try {
-      await api.put(apiPath('/splunk-team'), { teamSlug: slug }, { successMessage: 'Time do Splunk salvo.' });
-      onSaved(slug);
+      const saved = await api.put<{ teamName?: string }>(
+        apiPath('/splunk-team'),
+        { teamSlug: slug },
+        { successMessage: 'Time do Splunk salvo.' },
+      );
+      onSaved(slug, saved?.teamName || teams?.find((t) => t.slug === slug)?.name || '');
       setEditing(false);
     } catch {
       // erro exibido pelo toast do host
@@ -51,7 +57,7 @@ export function SplunkTeamPicker({ current, onSaved }: Props) {
       <div className="ui-field">
         Time do Splunk
         <div className="splunk-inline">
-          <strong className="splunk-value">{teams?.find((t) => t.slug === current)?.name ?? current}</strong>
+          <strong className="splunk-value">{teams?.find((t) => t.slug === current)?.name || currentName || current}</strong>
           <button type="button" className="btn sm" onClick={() => setEditing(true)}>
             Trocar
           </button>

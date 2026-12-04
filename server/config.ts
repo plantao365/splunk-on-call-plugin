@@ -63,6 +63,8 @@ export interface ConfigDto {
   fallbackDelayMinutes: number;
   /** Time do Splunk onde moram a policy, a rotation e os membros. */
   splunkTeamSlug: string;
+  /** Nome do time no Splunk; vazio até ser resolvido (a sincronização completa). */
+  splunkTeamName: string;
   /** Rotation criada pelo plugin (slug `rtg-...`); vazia = ainda não criada. */
   rotationSlug: string;
   /** Horários ou usuário base mudaram depois de a rotation ser criada no Splunk. */
@@ -93,6 +95,7 @@ interface Row {
   fallback_user_ids: string[];
   fallback_delay_minutes: number;
   splunk_team_slug?: string;
+  splunk_team_name?: string;
   rotation_slug?: string;
   rotation_applied?: unknown;
   reminders?: unknown;
@@ -108,6 +111,7 @@ export const DEFAULT_CONFIG: ConfigDto = {
   fallbackUserIds: [],
   fallbackDelayMinutes: 5,
   splunkTeamSlug: '',
+  splunkTeamName: '',
   rotationSlug: '',
   rotationOutdated: false,
   rotation: [],
@@ -235,6 +239,7 @@ const toDto = (r: Row, coverage: CoverageGroup[] = []): ConfigDto => ({
   fallbackUserIds: r.fallback_user_ids,
   fallbackDelayMinutes: r.fallback_delay_minutes,
   splunkTeamSlug: r.splunk_team_slug ?? '',
+  splunkTeamName: r.splunk_team_name ?? '',
   rotationSlug: r.rotation_slug ?? '',
   rotationOutdated:
     (r.rotation_slug ?? '') !== '' &&

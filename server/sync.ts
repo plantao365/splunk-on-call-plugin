@@ -4,6 +4,7 @@ import { horizonEnd, localDateString, MAX_OFFSET_MINUTES } from './refresh.js';
 import { getConfig, readSecrets, type ConfigDto } from './config.js';
 import type { SecretCipher } from './crypto.js';
 import { ensureRoutingKeyOnSync } from './routing-key.js';
+import { fillSplunkTeamName } from './team-name.js';
 import {
   ProviderError,
   type OnCallProvider,
@@ -293,6 +294,9 @@ export async function syncTeam(
       apiKey: loaded.secrets.apiKey,
     });
     await provider.healthCheck(config.escalationPolicy);
+    if (config.splunkTeamSlug && !config.splunkTeamName) {
+      await fillSplunkTeamName(deps, provider, teamId, config.splunkTeamSlug);
+    }
     if (!config.routingKeyLinked) {
       await ensureRoutingKeyOnSync(deps, provider, teamId, config.escalationPolicy, loaded.secrets.routingKey);
     }

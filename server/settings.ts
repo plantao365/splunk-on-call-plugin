@@ -100,12 +100,13 @@ export function parseRemindersInput(body: unknown): { value?: ReminderRule[]; er
 export const isUsername = (v: unknown): v is string => typeof v === 'string' && USERNAME.test(v);
 export const isSlug = (v: unknown): v is string => typeof v === 'string' && SLUG.test(v);
 
-export async function saveSplunkTeam(tx: PluginTx, teamId: string, slug: string, actorId: string) {
+export async function saveSplunkTeam(tx: PluginTx, teamId: string, slug: string, actorId: string, name = '') {
   await tx`
-    insert into team_config (team_id, splunk_team_slug, updated_by, updated_at)
-    values (${teamId}, ${slug}, ${actorId}, now())
+    insert into team_config (team_id, splunk_team_slug, splunk_team_name, updated_by, updated_at)
+    values (${teamId}, ${slug}, ${name}, ${actorId}, now())
     on conflict (team_id) do update set
       splunk_team_slug = excluded.splunk_team_slug,
+      splunk_team_name = excluded.splunk_team_name,
       -- Outro time no Splunk: a rotation guardada deixa de valer.
       rotation_slug = case when team_config.splunk_team_slug = excluded.splunk_team_slug
         then team_config.rotation_slug else '' end,

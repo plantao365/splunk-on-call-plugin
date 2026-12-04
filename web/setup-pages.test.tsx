@@ -21,6 +21,7 @@ const CONFIG: SplunkConfig = {
   fallbackUserIds: [],
   fallbackDelayMinutes: 5,
   splunkTeamSlug: 'team-a',
+  splunkTeamName: 'Time A',
   rotationSlug: '',
   rotationOutdated: false,
   rotation: [
