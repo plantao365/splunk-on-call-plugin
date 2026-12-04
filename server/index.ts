@@ -5,6 +5,7 @@ import { getConfig, listTeamMembers, normalizeApiUrl, parseConfigInput, readSecr
 import { createSecretCipher, parseKeyring, SecretConfigError, type SecretCipher } from './crypto.js';
 import { registerSyncEvents } from './events.js';
 import { JOB_INTERVAL_MS, runDueTeams } from './job.js';
+import { onCallToday } from './today.js';
 import { runWorkHours } from './workhours.js';
 import { alertStaleTeams, isStale } from './staleness.js';
 import { createVictorOpsProvider } from './provider/victorops.js';
@@ -76,11 +77,15 @@ export default definePlugin({
     router.get('/status', auth.requirePermission(PERMISSION.viewHistory), async (c) => {
       const teamId = teamOf(c);
       if (!teamId) return noTeam(c);
-      const { config, last, success } = await ctx.withSchema(async (tx) => ({
-        config: await getConfig(tx, teamId),
-        last: await lastRun(tx, teamId),
-        success: await lastSuccessAt(tx, teamId),
-      }));
+      const { config, last, success, onCall } = await ctx.withSchema(async (tx) => {
+        const config = await getConfig(tx, teamId);
+        return {
+          config,
+          last: await lastRun(tx, teamId),
+          success: await lastSuccessAt(tx, teamId),
+          onCall: await onCallToday(tx, teamId, new Date(), config.horizonDays, config.handoffOffsetMinutes),
+        };
+      });
       const configured =
         config.secrets.apiId.set &&
         config.secrets.apiKey.set &&
@@ -98,6 +103,7 @@ export default definePlugin({
         horizonEndsOn: localDateString(horizonEnd(new Date(), config.horizonDays)),
         lastRun: last,
         nextSyncAt: nextSync,
+        onCall: { ...onCall, coverageReleased: config.coverageReleased },
         lastSuccessAt: success ? success.toISOString() : null,
         stale: config.enabled && configured && isStale(new Date(), success, config.updatedAt ? new Date(config.updatedAt) : new Date()),
       });

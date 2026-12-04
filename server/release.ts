@@ -60,11 +60,20 @@ export async function releaseCoverage(
 
   // A policy já não aponta para a rotation: agora ela pode ser apagada sem deixar passo quebrado.
   if (config.rotationSlug) {
-    const rotation = (await provider.listRotations(config.splunkTeamSlug)).find((r) => r.slug === config.rotationSlug);
-    if (rotation) await provider.deleteRotation(config.splunkTeamSlug, rotation);
-    await deps.withSchema(
-      (tx) => tx`update team_config set rotation_slug = '', rotation_applied = '{}'::jsonb where team_id = ${teamId}`,
-    );
+    // Melhor esforço: se o Splunk recusar (a listagem pode não trazer o id numérico que o DELETE exige),
+    // a rotation fica órfã mas sem efeito; o slug é mantido para a restauração reaproveitá-la.
+    try {
+      const rotation = (await provider.listRotations(config.splunkTeamSlug)).find((r) => r.slug === config.rotationSlug);
+      if (rotation) await provider.deleteRotation(config.splunkTeamSlug, rotation);
+      await deps.withSchema(
+        (tx) => tx`update team_config set rotation_slug = '', rotation_applied = '{}'::jsonb where team_id = ${teamId}`,
+      );
+    } catch (err) {
+      deps.logger.warn(
+        { teamId, slug: config.rotationSlug, err: err instanceof Error ? err.message : 'unknown' },
+        'Rotation não apagada no Splunk: segue órfã, fora da policy',
+      );
+    }
   }
   deps.logger.info({ teamId }, 'Sem turnos publicados: cobertura do Splunk esvaziada');
   return 'released';
