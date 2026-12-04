@@ -16,6 +16,7 @@ const API = '/api/extensions/splunk-on-call';
 const CONFIG: SplunkConfig = {
   enabled: true,
   handoffOffsetMinutes: 0,
+  horizonDays: 14,
   apiUrl: 'https://api.victorops.com',
   escalationPolicy: 'pol-abc',
   baseUsername: 'base',

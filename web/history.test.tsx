@@ -87,6 +87,8 @@ const activeStatus = (lastRun: Run | null) => ({
     configured: true,
     enabled: true,
     handoffOffsetMinutes: -15,
+    horizonDays: 30,
+    horizonEndsOn: '2027-01-02',
     lastRun,
     nextSyncAt: '2026-12-07T09:00:00.000Z',
   },
@@ -108,13 +110,22 @@ describe('frescor da sincronização', () => {
   });
 });
 
+describe('parâmetros na tela inicial', () => {
+  it('mostra a janela de leitura (dias e data final) e a troca da chamada', async () => {
+    setupHost(ADMIN, activeStatus(OK));
+    renderAt('/ext/splunk-on-call');
+    expect(await screen.findByText(/próximos 30 dias \(até 02\/01\/2027\)/)).toBeTruthy();
+    expect(screen.getByText(/Troca da chamada:/).parentElement?.textContent).toContain('15 min antes do início do plantão.');
+  });
+});
+
 describe('status com resultado da troca', () => {
   it('sucesso: diz que a troca foi aplicada e mostra o próximo ciclo', async () => {
     setupHost(ADMIN, activeStatus(OK));
     renderAt('/ext/splunk-on-call');
     expect(await screen.findByText(/A troca de quem recebe a chamada foi aplicada/)).toBeTruthy();
     expect(screen.getByText('Sucesso')).toBeTruthy();
-    expect(screen.getByText(/a chamada troca 15 min antes do início do plantão/)).toBeTruthy();
+    expect(screen.getByText(/Troca da chamada:/).parentElement?.textContent).toContain('15 min antes do início do plantão');
     expect(screen.getByText(/Próxima leitura da escala/)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Ver detalhes' })).toBeTruthy();
   });

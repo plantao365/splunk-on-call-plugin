@@ -78,6 +78,10 @@ export interface SplunkStatus {
   configured: boolean;
   enabled: boolean;
   handoffOffsetMinutes?: number;
+  /** Quantos dias à frente a escala é lida e agendada no Splunk. */
+  horizonDays?: number;
+  /** Último dia (AAAA-MM-DD) dentro da janela de hoje. */
+  horizonEndsOn?: string;
   lastRun: Run | null;
   nextSyncAt: string | null;
   /** Último sync com sucesso (null = nunca). */
@@ -102,6 +106,13 @@ export const runSummary = (run: Run): string => {
 
 /** Maior deslocamento da troca da chamada (12 h), igual ao da API. */
 export const MAX_OFFSET_MINUTES = 720;
+
+/** Horizonte de sincronização: padrão e teto, iguais aos da API. */
+export const DEFAULT_HORIZON_DAYS = 14;
+export const MAX_HORIZON_DAYS = 90;
+
+/** AAAA-MM-DD para dd/mm/aaaa. */
+export const formatDay = (day: string): string => day.split('-').reverse().join('/');
 
 export type HandoffDirection = 'before' | 'after';
 export const HANDOFF_DIRECTION_LABEL: Record<HandoffDirection, string> = {
@@ -140,6 +151,7 @@ export interface SecretState {
 export interface SplunkConfig {
   enabled: boolean;
   handoffOffsetMinutes: number;
+  horizonDays: number;
   apiUrl: string;
   escalationPolicy: string;
   baseUsername: string;
@@ -246,6 +258,7 @@ export interface ConfigValues {
   enabled: boolean;
   handoffDirection: HandoffDirection;
   handoffMinutes: string;
+  horizonDays: string;
   apiUrl: string;
   escalationPolicy: string;
   baseUsername: string;
@@ -269,6 +282,7 @@ export const valuesFrom = (config: SplunkConfig): ConfigValues => ({
   enabled: config.enabled,
   handoffDirection: config.handoffOffsetMinutes > 0 ? 'after' : 'before',
   handoffMinutes: String(Math.abs(config.handoffOffsetMinutes)),
+  horizonDays: String(config.horizonDays ?? DEFAULT_HORIZON_DAYS),
   apiUrl: config.apiUrl,
   escalationPolicy: config.escalationPolicy,
   baseUsername: config.baseUsername,
@@ -284,6 +298,10 @@ export function validateConfig(values: ConfigValues, config: SplunkConfig): Conf
   const offset = Number(values.handoffMinutes);
   if (values.handoffMinutes.trim() === '' || !Number.isInteger(offset) || offset < 0 || offset > MAX_OFFSET_MINUTES) {
     errors.handoffMinutes = `Informe entre 0 e ${MAX_OFFSET_MINUTES} minutos.`;
+  }
+  const horizon = Number(values.horizonDays);
+  if (values.horizonDays.trim() === '' || !Number.isInteger(horizon) || horizon < 1 || horizon > MAX_HORIZON_DAYS) {
+    errors.horizonDays = `Informe entre 1 e ${MAX_HORIZON_DAYS} dias.`;
   }
   const delay = Number(values.fallbackDelayMinutes);
   if (!Number.isInteger(delay) || delay < 0 || delay > 1440) {

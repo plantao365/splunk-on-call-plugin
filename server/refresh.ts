@@ -9,8 +9,10 @@
 
 export const TIME_ZONE = 'America/Sao_Paulo';
 
-/** Quanto da escala à frente o plugin agenda no Splunk. */
-export const HORIZON_DAYS = 14;
+/** Quanto da escala à frente o plugin agenda no Splunk, por padrão (configurável por equipe). */
+export const DEFAULT_HORIZON_DAYS = 14;
+/** Maior horizonte aceito. O Splunk não documenta limite de antecedência para override; este teto é nosso. */
+export const MAX_HORIZON_DAYS = 90;
 /** Maior deslocamento aceito (12 h) para mais ou para menos. */
 export const MAX_OFFSET_MINUTES = 720;
 /** Intervalo máximo sem sincronização bem-sucedida. */
@@ -23,9 +25,9 @@ const formatter = new Intl.DateTimeFormat('en-CA', {
   day: '2-digit',
 });
 
-/** Fim da janela agendada: HORIZON_DAYS à frente de `now`. */
-export function horizonEnd(now: Date): Date {
-  return new Date(now.getTime() + HORIZON_DAYS * 24 * 3600_000);
+/** Fim da janela agendada: `days` (padrão DEFAULT_HORIZON_DAYS) à frente de `now`. */
+export function horizonEnd(now: Date, days: number = DEFAULT_HORIZON_DAYS): Date {
+  return new Date(now.getTime() + days * 24 * 3600_000);
 }
 
 /** Vence quando nunca houve sucesso ou o último passou do intervalo de releitura. */

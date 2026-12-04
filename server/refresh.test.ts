@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { horizonEnd, isRefreshDue, localDateString, nextRefreshAt } from './refresh.js';
+import { DEFAULT_HORIZON_DAYS, MAX_HORIZON_DAYS, horizonEnd, isRefreshDue, localDateString, nextRefreshAt } from './refresh.js';
 
 const d = (iso: string) => new Date(iso);
 
 describe('horizonEnd', () => {
   it('cobre 14 dias à frente', () => {
+    expect(DEFAULT_HORIZON_DAYS).toBe(14);
     expect(horizonEnd(d('2026-12-02T15:00:00Z')).toISOString()).toBe('2026-12-16T15:00:00.000Z');
+  });
+
+  it('usa o horizonte informado', () => {
+    expect(horizonEnd(d('2026-12-02T15:00:00Z'), 30).toISOString()).toBe('2027-01-01T15:00:00.000Z');
+    expect(MAX_HORIZON_DAYS).toBe(90);
   });
 });
 

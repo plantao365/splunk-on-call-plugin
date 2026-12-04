@@ -17,6 +17,7 @@ const MEMBERS = [
 const EMPTY: SplunkConfig = {
   enabled: false,
   handoffOffsetMinutes: 0,
+  horizonDays: 14,
   apiUrl: 'https://api.victorops.com',
   escalationPolicy: '',
   baseUsername: '',
@@ -168,6 +169,7 @@ describe('formulário de configuração', () => {
           {
             enabled: true,
             handoffOffsetMinutes: 0,
+            horizonDays: 14,
             apiUrl: 'https://api.victorops.com',
             escalationPolicy: 'pol-abc',
             baseUsername: 'plantao365-base',
@@ -214,6 +216,25 @@ describe('formulário de configuração', () => {
     await user.click(screen.getByRole('button', { name: 'Salvar' }));
     await waitFor(() => expect(host.writes()).toHaveLength(1));
     expect((host.writes()[0]![2] as Record<string, unknown>).handoffOffsetMinutes).toBe(-15);
+  });
+
+  it('envia o horizonte (sugerido 14) e valida o teto de 90 dias', async () => {
+    const host = setupHost(ADMIN, loadRoutes(CONFIGURED));
+    const user = userEvent.setup();
+    renderAt('/ext/splunk-on-call/config');
+    await user.click(await screen.findByRole('button', { name: 'Escalonamento' }));
+    const days = await screen.findByLabelText('Dias à frente');
+    expect((days as HTMLInputElement).value).toBe('14');
+    await user.clear(days);
+    await user.type(days, '91');
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    expect(screen.getByText('Informe entre 1 e 90 dias.')).toBeTruthy();
+    expect(host.writes()).toEqual([]);
+    await user.clear(days);
+    await user.type(days, '45');
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(host.writes()).toHaveLength(1));
+    expect((host.writes()[0]![2] as Record<string, unknown>).horizonDays).toBe(45);
   });
 
   it('troca depois do início vira deslocamento positivo e valida o limite', async () => {
