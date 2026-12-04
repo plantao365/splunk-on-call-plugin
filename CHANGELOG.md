@@ -1,3 +1,10 @@
+# [v1.19.1](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.19.0...v1.19.1) (2026-12-04)
+
+## 🐛 Bug Fixes
+- [`fcfb17b`](https://github.com/plantao365/splunk-on-call-plugin/commit/fcfb17b)  fix(workhours): jornada respeita includePendingMembers da equipe 
+- [`e9b54a8`](https://github.com/plantao365/splunk-on-call-plugin/commit/e9b54a8)  fix(members): chamada do Splunk só para quem participa do rodízio e já ingressou 
+- [`14f09ea`](https://github.com/plantao365/splunk-on-call-plugin/commit/14f09ea)  fix(routing): modo do horário respeita exceção de data e horário de feriado
+
 # [v1.19.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.18.0...v1.19.0) (2026-12-04)
 
 ## ✨ New Features
