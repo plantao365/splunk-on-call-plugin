@@ -16,7 +16,7 @@ export const buildReleasedSteps = (fallbackUsernames: string[]): PolicyStep[] =>
   { timeoutMinutes: 0, usernames: [...new Set(fallbackUsernames)] },
 ];
 
-export type ReleaseOutcome = 'released' | 'already' | 'no_fallback' | 'blocked';
+export type ReleaseOutcome = 'released' | 'already' | 'never_scheduled' | 'no_fallback' | 'blocked';
 
 interface ReleaseDeps {
   withSchema<T>(fn: (tx: PluginSql) => Promise<T>): Promise<T>;
@@ -35,6 +35,13 @@ export async function releaseCoverage(
     if (config.rotationSlug) await dropRotation(deps, provider, teamId, config);
     return 'already';
   }
+
+  // Equipe que nunca teve turno processado (escala ainda sendo montada): a policy fica como está.
+  const [history] = await deps.withSchema(
+    (tx) => tx<{ had: boolean }[]>`
+      select exists (select 1 from sync_runs where team_id = ${teamId} and jsonb_array_length(assignments) > 0) as had`,
+  );
+  if (!history?.had) return 'never_scheduled';
 
   const people = config.fallbackUserIds.length
     ? await deps.withSchema(

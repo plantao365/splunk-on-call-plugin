@@ -118,6 +118,7 @@ interface World {
   config?: ReturnType<typeof configRow>;
   locked?: boolean;
   shifts?: { starts_at: Date; ends_at: Date; user_id: string; name: string; email: string }[];
+  hadShifts?: boolean;
   managed?: { public_id: string; starts_at: Date; ends_at: Date; assigned_username: string }[];
 }
 
@@ -134,6 +135,7 @@ function fakeWorld(world: World) {
       return Promise.resolve(world.locked === false ? [] : [{ team_id: 't1' }]);
     }
     if (sql.includes('integration_locks') && sql.includes('insert into')) return Promise.resolve([{ team_id: 't1' }]);
+    if (sql.includes('from sync_runs')) return Promise.resolve([{ had: world.hadShifts !== false }]);
     if (sql.includes('from team_config')) return Promise.resolve(world.config ? [world.config] : []);
     if (sql.includes('from shifts')) return Promise.resolve(world.shifts ?? []);
     if (sql.includes('from managed_overrides') && !sql.includes('delete from')) return Promise.resolve(world.managed ?? []);
@@ -389,6 +391,14 @@ describe('syncTeam', () => {
     expect(result.message).toContain('Cobertura do Splunk esvaziada');
     expect(t.provider.updatePolicySteps).toHaveBeenCalledWith('pol-abc', [{ timeoutMinutes: 0, usernames: ['fallback'] }]);
     expect(t.writes.some((w) => w.sql.includes('coverage_released = true'))).toBe(true);
+  });
+
+  it('equipe que nunca teve turno processado: não esvazia a policy', async () => {
+    const t = setup({ config: configRow(), shifts: [], hadShifts: false });
+    const result = await syncTeam(t.deps, 't1', 'scheduled');
+    expect(result.message).toBe('Nenhum turno publicado no período.');
+    expect(t.provider.updatePolicySteps).not.toHaveBeenCalled();
+    expect(t.writes.some((w) => w.sql.includes('coverage_released = true'))).toBe(false);
   });
 
   it('sem turnos e já esvaziada antes: não mexe na policy de novo', async () => {
