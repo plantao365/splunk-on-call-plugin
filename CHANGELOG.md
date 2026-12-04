@@ -1,3 +1,8 @@
+# [v1.17.1](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.17.0...v1.17.1) (2026-12-04)
+
+## 🐛 Bug Fixes
+- [`b033c72`](https://github.com/plantao365/splunk-on-call-plugin/commit/b033c72)  fix(rotation): divide plantão que cruza a meia-noite e detecta rotation sem turnos
+
 # [v1.17.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.16.0...v1.17.0) (2026-12-04)
 
 ## ✨ New Features
