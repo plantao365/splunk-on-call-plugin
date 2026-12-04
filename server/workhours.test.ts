@@ -70,6 +70,8 @@ interface World {
   policy?: string;
   fallbackIds?: string[];
   teams?: string[];
+  released?: boolean;
+  fallbackPeople?: { id: string; name: string; email: string }[];
 }
 
 const PEOPLE = [
@@ -103,6 +105,7 @@ function makeTx(w: World = {}) {
           base_username: 'base',
           fallback_user_ids: w.fallbackIds ?? [],
           fallback_delay_minutes: 10,
+          coverage_released: w.released === true,
           updated_at: new Date(),
         },
       ]);
@@ -114,7 +117,7 @@ function makeTx(w: World = {}) {
     if (sql.includes('from holidays')) return Promise.resolve(w.holiday ? [{ one: 1 }] : []);
     if (sql.includes('user_id is null')) return Promise.resolve(w.collective ? [{ one: 1 }] : []);
     if (sql.includes('from team_members')) return Promise.resolve(w.members ?? PEOPLE);
-    if (sql.includes('from users')) return Promise.resolve([]);
+    if (sql.includes('from users')) return Promise.resolve(w.fallbackPeople ?? []);
     writes.push({ sql, params });
     return Promise.resolve([]);
   }) as unknown as PluginSql;
@@ -216,6 +219,17 @@ describe('applyWorkHours', () => {
     expect(await applyWorkHours(deps, 't1', NIGHT)).toBe('applied');
     expect(provider.updatePolicySteps).toHaveBeenCalledWith('pol-abc', [{ timeoutMinutes: 0, usernames: ['base'] }]);
     expect(saved(writes)).toEqual(['normal']);
+  });
+
+  it('saindo da jornada com a cobertura esvaziada: passo 1 só com o fallback, sem usuário base', async () => {
+    const { deps, provider } = setup({
+      applied: 'workday:u1,u2',
+      released: true,
+      fallbackIds: ['f1'],
+      fallbackPeople: [{ id: 'f1', name: 'Fábio', email: 'fabio@x.com' }],
+    });
+    expect(await applyWorkHours(deps, 't1', NIGHT)).toBe('applied');
+    expect(provider.updatePolicySteps).toHaveBeenCalledWith('pol-abc', [{ timeoutMinutes: 0, usernames: ['fabio'] }]);
   });
 
   it('primeira avaliação fora da jornada: só grava a assinatura, sem chamar o Splunk', async () => {

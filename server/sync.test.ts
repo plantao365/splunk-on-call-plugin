@@ -133,6 +133,7 @@ function fakeWorld(world: World) {
     if (sql.includes('set sync_lock_until = now()')) {
       return Promise.resolve(world.locked === false ? [] : [{ team_id: 't1' }]);
     }
+    if (sql.includes('integration_locks') && sql.includes('insert into')) return Promise.resolve([{ team_id: 't1' }]);
     if (sql.includes('from team_config')) return Promise.resolve(world.config ? [world.config] : []);
     if (sql.includes('from shifts')) return Promise.resolve(world.shifts ?? []);
     if (sql.includes('from managed_overrides') && !sql.includes('delete from')) return Promise.resolve(world.managed ?? []);
@@ -380,11 +381,64 @@ describe('syncTeam', () => {
     expect(t.emails).toEqual([]);
   });
 
-  it('sem turnos publicados no período: skipped', async () => {
+  it('sem turnos publicados no período: skipped e cobertura esvaziada (passo 1 só com o fallback)', async () => {
     const t = setup({ config: configRow(), shifts: [] });
     const result = await syncTeam(t.deps, 't1', 'scheduled');
     expect(result.status).toBe('skipped');
+    expect(result.message).toContain('Nenhum turno publicado no período.');
+    expect(result.message).toContain('Cobertura do Splunk esvaziada');
+    expect(t.provider.updatePolicySteps).toHaveBeenCalledWith('pol-abc', [{ timeoutMinutes: 0, usernames: ['fallback'] }]);
+    expect(t.writes.some((w) => w.sql.includes('coverage_released = true'))).toBe(true);
+  });
+
+  it('sem turnos e já esvaziada antes: não mexe na policy de novo', async () => {
+    const t = setup({ config: configRow({ coverage_released: true }), shifts: [] });
+    const result = await syncTeam(t.deps, 't1', 'scheduled');
     expect(result.message).toBe('Nenhum turno publicado no período.');
+    expect(t.provider.updatePolicySteps).not.toHaveBeenCalled();
+  });
+
+  it('sem turnos e sem fallback: mantém a cobertura para a policy não ficar sem ninguém', async () => {
+    const t = setup({ config: configRow({ fallback_user_ids: [] }), shifts: [] });
+    const result = await syncTeam(t.deps, 't1', 'scheduled');
+    expect(result.message).toContain('Cobertura mantida');
+    expect(t.provider.updatePolicySteps).not.toHaveBeenCalled();
+  });
+
+  it('esvaziar apaga a rotation do plugin depois de trocar os passos', async () => {
+    const order: string[] = [];
+    const t = setup(
+      { config: configRow({ rotation_slug: 'rtg-1', splunk_team_slug: 'team-1' }), shifts: [] },
+      {
+        updatePolicySteps: vi.fn(async () => void order.push('steps')),
+        listRotations: vi.fn(async () => [{ slug: 'rtg-1', label: 'Plantão365 - Infra', id: 7 }]),
+        deleteRotation: vi.fn(async () => void order.push('rotation')),
+      },
+    );
+    await syncTeam(t.deps, 't1', 'scheduled');
+    expect(order).toEqual(['steps', 'rotation']);
+    expect(t.provider.deleteRotation).toHaveBeenCalledWith('team-1', { slug: 'rtg-1', label: 'Plantão365 - Infra', id: 7 });
+    expect(t.writes.some((w) => w.sql.includes("rotation_slug = ''"))).toBe(true);
+  });
+
+  it('política com passos que o plugin não criou: não esvazia', async () => {
+    const t = setup(
+      { config: configRow(), shifts: [] },
+      { getPolicy: vi.fn(async () => ({ slug: 'pol-abc', steps: [{ timeoutMinutes: 0, entries: [{ type: 'webhook', username: null }] }] })) },
+    );
+    const result = await syncTeam(t.deps, 't1', 'scheduled');
+    expect(result.message).toContain('passos que o plugin não criou');
+    expect(t.provider.updatePolicySteps).not.toHaveBeenCalled();
+  });
+
+  it('voltou a haver escala depois de esvaziar: reaplica a policy (recria rotation e usuário base)', async () => {
+    const t = setup({ config: configRow({ coverage_released: true, splunk_team_slug: 'team-1' }), shifts: [ROW_ANA] });
+    await syncTeam(t.deps, 't1', 'scheduled');
+    expect(t.provider.updatePolicySteps).toHaveBeenCalledWith(
+      'pol-abc',
+      expect.arrayContaining([expect.objectContaining({ usernames: ['plantao365-base'] })]),
+    );
+    expect(t.writes.some((w) => w.sql.includes('coverage_released = false'))).toBe(true);
   });
 
   it('equipe com sincronização em andamento ou desativada não chama o Splunk', async () => {
