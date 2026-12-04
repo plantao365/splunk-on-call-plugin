@@ -1,3 +1,8 @@
+# [v1.18.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.17.2...v1.18.0) (2026-12-04)
+
+## ✨ New Features
+- [`b1f5069`](https://github.com/plantao365/splunk-on-call-plugin/commit/b1f5069)  feat(sync): esvazia a cobertura do Splunk quando a equipe fica sem escala
+
 # [v1.17.2](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.17.1...v1.17.2) (2026-12-04)
 
 ## 🐛 Bug Fixes
