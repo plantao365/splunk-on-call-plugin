@@ -73,6 +73,8 @@ export interface ConfigDto {
   rotationSlug: string;
   /** Horários ou usuário base mudaram depois de a rotation ser criada no Splunk. */
   rotationOutdated: boolean;
+  /** Sem turnos publicados: rotation removida e passo 1 da policy só com o fallback. */
+  coverageReleased: boolean;
   /** Horários da rotation, derivados do cadastro de escala (somente leitura). */
   rotation: CoverageGroup[];
   reminders: ReminderRule[];
@@ -115,6 +117,7 @@ interface Row {
   splunk_team_name?: string;
   rotation_slug?: string;
   rotation_applied?: unknown;
+  coverage_released?: boolean;
   reminders?: unknown;
   business_hours_enabled?: boolean;
   business_policy?: string;
@@ -135,6 +138,7 @@ export const DEFAULT_CONFIG: ConfigDto = {
   splunkTeamName: '',
   rotationSlug: '',
   rotationOutdated: false,
+  coverageReleased: false,
   rotation: [],
   reminders: [],
   secrets: {
@@ -273,6 +277,7 @@ const toDto = (r: Row, coverage: CoverageGroup[] = [], currentMode: RoutingMode 
   rotationOutdated:
     (r.rotation_slug ?? '') !== '' &&
     isRotationOutdated(r.rotation_applied, coverage, r.base_username),
+  coverageReleased: r.coverage_released === true,
   rotation: coverage,
   reminders: readReminders(r.reminders),
   secrets: {

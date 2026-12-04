@@ -3,6 +3,9 @@ import type { PluginEmail, PluginLogger, PluginSql, PluginTx } from '@plantao365
 import { horizonEnd, localDateString, MAX_OFFSET_MINUTES } from './refresh.js';
 import { getConfig, readSecrets, type ConfigDto } from './config.js';
 import type { SecretCipher } from './crypto.js';
+import { withProvisionLock } from './locks.js';
+import { applyPolicy } from './policy.js';
+import { releaseCoverage, type ReleaseOutcome } from './release.js';
 import { ensureRoutingKeyOnSync } from './routing-key.js';
 import { fillSplunkTeamName } from './team-name.js';
 import {
@@ -301,6 +304,14 @@ export async function syncTeam(
       await ensureRoutingKeyOnSync(deps, provider, teamId, config.escalationPolicy, loaded.secrets.routingKey);
     }
 
+    // Voltou a haver escala depois de a cobertura ser esvaziada: recria a rotation e o passo do usuário base.
+    if (loaded.shifts.length > 0 && config.coverageReleased) {
+      const restored = await applyPolicy(deps, teamId, {});
+      if (!restored.ok) throw new ProviderError('unavailable', `Cobertura do Splunk não restaurada: ${restored.message}`);
+      deps.logger.info({ teamId }, 'Escala publicada de novo: cobertura do Splunk restaurada');
+      changed = true;
+    }
+
     const usernames = new Map<string, string | null>();
     const desired: Desired[] = [];
     for (const shift of loaded.shifts) {
@@ -429,13 +440,20 @@ export async function syncTeam(
       }
     }
 
+    let released: ReleaseOutcome | 'busy' | null = null;
+    if (loaded.shifts.length === 0 && deferred === 0) {
+      const outcome = await withProvisionLock(deps, teamId, 'policy', () => releaseCoverage(deps, provider!, teamId, config));
+      released = typeof outcome === 'string' ? outcome : 'busy';
+      if (released === 'released') changed = true;
+    }
+
     if (deferred > 0) {
       errorMessage = `${deferred} item(ns) adiado(s) para a próxima execução (tempo desta execução esgotado).`;
     }
     const failures = results.filter((r) => r.action === 'failed' || r.action === 'skipped').length;
     if (results.length === 0) {
       status = 'skipped';
-      errorMessage = 'Nenhum turno publicado no período.';
+      errorMessage = `Nenhum turno publicado no período.${RELEASE_NOTE[released ?? 'already']}`;
     } else if (failures > 0) {
       status = failures === results.length ? 'failed' : 'partial';
       errorCode = 'items_failed';
@@ -509,6 +527,14 @@ export async function syncTeam(
     };
   });
 }
+
+const RELEASE_NOTE: Record<ReleaseOutcome | 'busy', string> = {
+  released: ' Cobertura do Splunk esvaziada: rotation removida e passo 1 só com o fallback.',
+  already: '',
+  no_fallback: ' Cobertura mantida: sem fallback com conta no Splunk, a política ficaria sem ninguém.',
+  blocked: ' Cobertura mantida: a política tem passos que o plugin não criou.',
+  busy: ' Cobertura não esvaziada: outra operação na política estava em andamento.',
+};
 
 const removedRow = (m: Managed) => ({
   start: m.startsAt.toISOString(),

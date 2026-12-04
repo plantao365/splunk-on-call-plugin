@@ -2,6 +2,7 @@ import type { PluginTx } from '@plantao365/plugin-sdk';
 import { withProvisionLock } from './locks.js';
 import { connect, type IntegrationDeps } from './members.js';
 import { buildSteps, hasCustomEntries, sameSteps } from './policy.js';
+import { buildReleasedSteps } from './release.js';
 import { ProviderError, type PolicyStep } from './provider/types.js';
 import { localDateString } from './refresh.js';
 
@@ -169,7 +170,10 @@ async function doApply(
         )
       : [];
     const fallback = await usernamesOf(fallbackPeople);
-    const normal = () => buildSteps(config.baseUsername, fallback, config.fallbackDelayMinutes, config.rotationSlug);
+    const normal = () =>
+      config.coverageReleased && fallback.length > 0
+        ? buildReleasedSteps(fallback)
+        : buildSteps(config.baseUsername, fallback, config.fallbackDelayMinutes, config.rotationSlug);
 
     let steps = normal();
     if (mode.mode === 'workday') {

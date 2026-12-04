@@ -167,7 +167,7 @@ export const applyPolicy = (deps: PolicyDeps, teamId: string, input: ApplyPolicy
     const result = await doApplyPolicy(deps, teamId, input);
     // Os passos acabaram de ser regravados no estado normal: a jornada de trabalho reavalia no próximo ciclo.
     if (result.ok) {
-      await deps.withSchema((tx) => tx`update team_config set workhours_applied = null where team_id = ${teamId}`);
+      await deps.withSchema((tx) => tx`update team_config set workhours_applied = null, coverage_released = false where team_id = ${teamId}`);
     }
     return result;
   });
