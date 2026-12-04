@@ -64,7 +64,7 @@ export function groupCoverage(
 }
 
 /** Horário de cada dia da semana: o do dia, senão o do tipo de dia (útil ou fim de semana), senão o padrão. */
-export async function loadCoverage(tx: PluginTx, teamId: string): Promise<CoverageGroup[]> {
+export async function loadWeekdayHours(tx: PluginTx, teamId: string): Promise<Map<number, { start: number; end: number }>> {
   const types = await tx<{ day_type: string; start_hour: number; end_hour: number }[]>`
     select day_type, start_hour, end_hour from shift_settings
     where team_id = ${teamId} and day_type in ('weekday', 'weekend')`;
@@ -83,5 +83,9 @@ export async function loadCoverage(tx: PluginTx, teamId: string): Promise<Covera
       own ? { start: own.start_hour, end: own.end_hour } : ofType(weekday === 0 || weekday === 6 ? 'weekend' : 'weekday'),
     );
   }
-  return groupCoverage(hours);
+  return hours;
+}
+
+export async function loadCoverage(tx: PluginTx, teamId: string): Promise<CoverageGroup[]> {
+  return groupCoverage(await loadWeekdayHours(tx, teamId));
 }

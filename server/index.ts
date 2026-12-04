@@ -13,6 +13,7 @@ import { connect, inviteMember, listMemberLinks, listTeamUsers } from './members
 import { listReminderLog, runReminders, type ReminderDeps } from './reminders.js';
 import { applyRotation, linkRoutingKey } from './rotation.js';
 import { fillSplunkTeamName } from './team-name.js';
+import { runBusinessRouting, setBusinessHours, type BusinessDeps } from './business-hours.js';
 import {
   isSlug,
   isUsername,
@@ -351,6 +352,29 @@ export default definePlugin({
       });
     });
 
+    router.put('/business-hours', auth.requirePermission(PERMISSION.manageConfig), async (c) => {
+      const teamId = teamOf(c);
+      if (!teamId) return noTeam(c);
+      if (!cipher) return unavailable(c);
+      const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+      if (typeof body?.enabled !== 'boolean') {
+        return c.json({ error: 'validation_error', message: 'Informe se o horário comercial está ligado.' }, 422);
+      }
+      const result = await setBusinessHours({ ...syncDeps(cipher), now: () => new Date() }, teamId, body.enabled);
+      if (!result.ok) return c.json({ error: result.error, message: result.message }, result.status);
+      await audit(c, teamId, 'business-hours.update', {
+        enabled: result.enabled,
+        policySlug: result.policySlug,
+        mode: result.mode,
+      });
+      return c.json({
+        enabled: result.enabled,
+        policySlug: result.policySlug,
+        mode: result.mode,
+        message: result.enabled ? 'Horário comercial ligado.' : 'Horário comercial desligado.',
+      });
+    });
+
     router.post('/routing-key', auth.requirePermission(PERMISSION.manageConfig), async (c) => {
       const teamId = teamOf(c);
       if (!teamId) return noTeam(c);
@@ -476,6 +500,11 @@ export default definePlugin({
     if (cipher) {
       registerSyncEvents(ctx);
       const deps = syncDeps(cipher);
+      ctx.jobs.register({
+        name: 'business-routing',
+        intervalMs: JOB_INTERVAL_MS,
+        run: async () => void (await runBusinessRouting({ ...deps, now: () => new Date() } satisfies BusinessDeps)),
+      });
       let lastStaleCheck = 0;
       ctx.jobs.register({
         name: 'sync',

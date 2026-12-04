@@ -56,6 +56,17 @@ Durante a **jornada de trabalho** da equipe (Gestão > Escala, aba *Jornada de t
 - Policy com passos que o plugin não criou (webhook, e-mail, outra policy) não é substituída; o log avisa. **Aplicar a política** em Configurar regrava o estado normal e a jornada reaplica no ciclo seguinte.
 - Limite: alertas abertos antes da troca seguem o passo em que nasceram; só os novos usam a policy atual.
 
+## Horário comercial (time todo) e plantão (plantonista + fallback)
+
+Opcional, na aba **Configuração > Rotação > Horário comercial**. No expediente a chamada toca para **todos os membros vinculados da equipe ao mesmo tempo**; fora dele, em fins de semana e feriados, só o plantonista e o fallback (a policy de sempre).
+
+- **Como:** duas policies e uma routing key. **Ligar horário comercial** cria a policy `Plantão365 - <equipe> (horário comercial)` (passo 1 com todos os membros vinculados, ver aba Membros; fallback no passo 2 só se não for do time) e aponta a routing key para a policy certa conforme o horário. Overrides não servem para isso: eles só trocam uma pessoa por outra, não mudam quem é acionado.
+- **Quando é expediente:** vem do Plantão365, sem configuração nova. É o que sobra fora da janela do plantão da equipe (Gestão > Escala > Horário do plantão; padrão: dias úteis 8h às 18h). Fins de semana dentro da janela do plantão e **feriados** (cadastro de feriados, o dia todo) são plantão. Fuso `America/Sao_Paulo`.
+- **A virada:** o job (a cada 1 minuto) compara o modo vigente com o último aplicado e só chama o Splunk quando muda (atualiza a routing key; falha tenta de novo em 5 minutos). Só troca as duas policies do plugin nos targets da key; outros targets são preservados.
+- **Overrides** continuam sobre a policy do plantão e não mudam.
+- **Desligar** devolve a routing key à policy do plantão antes de desativar (se falhar, continua ligado).
+- **Limites:** a policy do horário comercial é reaplicada só ao clicar em **Atualizar membros** (quando alguém entra ou sai, ou é convidado). Se alguém mudar a routing key à mão no Splunk, a correção vem na próxima virada, não antes. O Rules Engine do Splunk não é usado (não está na API pública).
+
 ## Avisos por e-mail do plantão
 
 Na aba **Avisos**, listagem de regras (até 10) por equipe, com cadastro em tela própria (**Novo aviso**): *antes de o plantão começar* (de 1 minuto a 7 dias), *no início* e *depois que termina* (0 = no fim, até 7 dias), cada uma para o **plantonista** e/ou o **fallback** (o mesmo definido na etapa Escalonamento da Configuração). Há uma sugestão (24 h e 1 h antes e no início). Sem regras, nada é enviado.

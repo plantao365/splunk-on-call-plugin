@@ -32,6 +32,7 @@ const CONFIG: SplunkConfig = {
     routingKey: { set: true, hint: '••••3' },
   },
   routingKeyLinked: true,
+  businessHours: { enabled: false, policySlug: '', appliedMode: null, currentMode: 'business' },
   updatedAt: null,
 };
 
