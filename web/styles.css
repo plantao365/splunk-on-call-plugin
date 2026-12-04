@@ -13,9 +13,12 @@
   --plg-badge-bg: var(--success);
 }
 
-.plg-splunk-on-call .splunk-badge--partial,
-.plg-splunk-on-call .splunk-badge--skipped {
+.plg-splunk-on-call .splunk-badge--partial {
   --plg-badge-bg: var(--warning);
+}
+
+.plg-splunk-on-call .splunk-badge--skipped {
+  --plg-badge-bg: var(--accent);
 }
 
 .plg-splunk-on-call .splunk-badge--failed {
