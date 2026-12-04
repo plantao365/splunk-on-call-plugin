@@ -30,7 +30,11 @@ export async function releaseCoverage(
   teamId: string,
   config: ConfigDto,
 ): Promise<ReleaseOutcome> {
-  if (config.coverageReleased) return 'already';
+  if (config.coverageReleased) {
+    // Esvaziada antes, mas a rotation ficou órfã (delete recusado): tenta apagar de novo.
+    if (config.rotationSlug) await dropRotation(deps, provider, teamId, config);
+    return 'already';
+  }
 
   const people = config.fallbackUserIds.length
     ? await deps.withSchema(
@@ -59,22 +63,27 @@ export async function releaseCoverage(
   );
 
   // A policy já não aponta para a rotation: agora ela pode ser apagada sem deixar passo quebrado.
-  if (config.rotationSlug) {
-    // Melhor esforço: se o Splunk recusar (a listagem pode não trazer o id numérico que o DELETE exige),
-    // a rotation fica órfã mas sem efeito; o slug é mantido para a restauração reaproveitá-la.
-    try {
-      const rotation = (await provider.listRotations(config.splunkTeamSlug)).find((r) => r.slug === config.rotationSlug);
-      if (rotation) await provider.deleteRotation(config.splunkTeamSlug, rotation);
-      await deps.withSchema(
-        (tx) => tx`update team_config set rotation_slug = '', rotation_applied = '{}'::jsonb where team_id = ${teamId}`,
-      );
-    } catch (err) {
-      deps.logger.warn(
-        { teamId, slug: config.rotationSlug, err: err instanceof Error ? err.message : 'unknown' },
-        'Rotation não apagada no Splunk: segue órfã, fora da policy',
-      );
-    }
-  }
+  if (config.rotationSlug) await dropRotation(deps, provider, teamId, config);
   deps.logger.info({ teamId }, 'Sem turnos publicados: cobertura do Splunk esvaziada');
   return 'released';
+}
+
+/**
+ * Apaga a rotation do plugin. Melhor esforço: se o Splunk recusar (o DELETE exige o id numérico do
+ * grupo), ela fica órfã, fora da policy e sem efeito, e o slug é mantido para a próxima tentativa
+ * ou para a restauração reaproveitá-la.
+ */
+async function dropRotation(deps: ReleaseDeps, provider: OnCallProvider, teamId: string, config: ConfigDto): Promise<void> {
+  try {
+    const rotation = (await provider.listRotations(config.splunkTeamSlug)).find((r) => r.slug === config.rotationSlug);
+    if (rotation) await provider.deleteRotation(config.splunkTeamSlug, rotation);
+    await deps.withSchema(
+      (tx) => tx`update team_config set rotation_slug = '', rotation_applied = '{}'::jsonb where team_id = ${teamId}`,
+    );
+  } catch (err) {
+    deps.logger.warn(
+      { teamId, slug: config.rotationSlug, err: err instanceof Error ? err.message : 'unknown' },
+      'Rotation não apagada no Splunk: segue órfã, fora da policy',
+    );
+  }
 }
