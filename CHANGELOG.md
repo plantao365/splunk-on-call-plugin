@@ -1,3 +1,8 @@
+# [v1.14.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.13.1...v1.14.0) (2026-12-04)
+
+## ✨ New Features
+- [`3a72a3c`](https://github.com/plantao365/splunk-on-call-plugin/commit/3a72a3c)  feat(sync): horizonte de sincronização configurável por equipe
+
 # [v1.13.1](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.13.0...v1.13.1) (2026-12-03)
 
 ## 🐛 Bug Fixes
