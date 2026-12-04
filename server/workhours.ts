@@ -131,7 +131,7 @@ export async function applyWorkHours(deps: IntegrationDeps, teamId: string, now:
   const state = await deps.withSchema(async (tx) => {
     const [c] = await tx<{ policy: string; applied: string | null }[]>`
       select escalation_policy as policy, workhours_applied as applied from team_config
-      where team_id = ${teamId} and enabled`;
+      where team_id = ${teamId} and enabled and not unified_policy`;
     if (!c || !c.policy) return null;
     return { applied: c.applied, mode: await desiredMode(tx, teamId, now) };
   });

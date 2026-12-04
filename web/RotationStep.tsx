@@ -12,6 +12,7 @@ const MODE_LABEL: Record<RoutingMode, string> = {
 export function RotationStep({ config, onChange }: { config: SplunkConfig; onChange(config: SplunkConfig): void }) {
   const [businessBusy, setBusinessBusy] = useState(false);
   const [peopleBusy, setPeopleBusy] = useState(false);
+  const [unifiedBusy, setUnifiedBusy] = useState(false);
   const bh = config.businessHours;
 
   const setPeopleRotation = async (enabled: boolean) => {
@@ -27,6 +28,27 @@ export function RotationStep({ config, onChange }: { config: SplunkConfig; onCha
       // erro exibido pelo toast do host
     } finally {
       setPeopleBusy(false);
+    }
+  };
+
+  const setUnifiedPolicy = async (enabled: boolean) => {
+    setUnifiedBusy(true);
+    try {
+      const result = await api.put<{ enabled: boolean }>(
+        apiPath('/unified-policy'),
+        { enabled },
+        { successMessage: enabled ? 'Policy única ligada.' : 'Policy única desligada.' },
+      );
+      onChange({
+        ...config,
+        unifiedPolicy: result.enabled,
+        peopleRotation: result.enabled ? true : config.peopleRotation,
+        businessHours: result.enabled ? { ...config.businessHours, enabled: false, appliedMode: null } : config.businessHours,
+      });
+    } catch {
+      // erro exibido pelo toast do host
+    } finally {
+      setUnifiedBusy(false);
     }
   };
 
@@ -122,6 +144,33 @@ export function RotationStep({ config, onChange }: { config: SplunkConfig; onCha
           A rotação é recriada no Splunk quando a escala muda (a API pública não atualiza rotação), e a política é
           religada à nova. Fora das janelas do plantão, o usuário base fica como cobertura para os overrides valerem;
           nesses horários o horário comercial roteia para a política do time todo.
+        </p>
+      </FormSection>
+      <FormSection
+        title="Policy única"
+        description="Uma policy só: a rotation traz o horário comercial (todos os membros) e o plantão (cada pessoa na sua janela)."
+      >
+        <div className="ui-fields">
+          <div className="ui-field ui-field--wide">
+            {config.unifiedPolicy
+              ? 'Ligada: a routing key fica sempre na policy do plantão; feriados, exceções de data e férias entram como override.'
+              : 'Desligada: o horário comercial usa a policy do time todo e a routing key vira conforme o horário.'}
+            <span className="splunk-inline">
+              <button
+                type="button"
+                className="btn sm"
+                disabled={unifiedBusy || config.escalationPolicy === '' || config.splunkTeamSlug === ''}
+                onClick={() => void setUnifiedPolicy(!config.unifiedPolicy)}
+              >
+                {config.unifiedPolicy ? 'Desligar' : 'Ligar policy única'}
+              </button>
+            </span>
+          </div>
+        </div>
+        <p className="muted">
+          Liga também a rotação com as pessoas e desliga o horário comercial por virada de key e a jornada de trabalho.
+          No expediente tocam todos os membros que participam do rodízio; fora dele, só o plantonista e o fallback. O
+          usuário base fica como cobertura dos overrides: use uma conta de serviço dedicada, não a de uma pessoa.
         </p>
       </FormSection>
       <FormSection

@@ -55,6 +55,18 @@ Em **Configuração > Rotação > Rotação com as pessoas** (desligada por padr
 - Ao ligar, a próxima sincronização cria a rotation e passa a criar overrides só para o que foge do padrão; os overrides regulares antigos ainda não iniciados são removidos.
 - **Não validado no Splunk real:** que a lista avança por semana de calendário com máscara de um dia e `duration = 7`, e que o override substitui o usuário base nos turnos de cobertura. Ligue primeiro numa equipe de teste e confira em Teams > Rotations e Scheduled Overrides.
 
+### Policy única (opcional)
+
+Em **Configuração > Rotação > Policy única** (desligada por padrão, por equipe; exige a política e o time do Splunk). Uma policy só carrega tudo, e a routing key fica sempre nela:
+
+- A rotation com as pessoas (seção acima) ganha, nos intervalos fora do plantão, **um turno por membro** (`Comercial HH:MM-HH:MM (usuário)`); turnos de um membro só sobrepostos tocam todos. Membros seguem as regras do core: convite aceito (pendente só com a opção de incluir pendentes), participa do rodízio e já ingressou (`joined_at`); quem não tem conta no Splunk fica de fora. Mudar os membros recria a rotation.
+- **Feriado, exceção de data (24/12, 31/12) e troca de horário** que caem no horário comercial viram override: cada membro é substituído pelo plantonista no trecho, então só ele (e o fallback) recebe. Já o trecho dentro da janela do plantão segue como no modo de rotação com as pessoas.
+- **Férias, folga ou outra ausência** do membro viram override trocando-o por outro membro disponível no horário comercial do dia (onde o plantão de exceção já cobre, ele prevalece). Férias coletivas não geram override.
+- Ao ligar, a routing key volta para a policy do plantão, o horário comercial por virada de key é desligado e a **jornada de trabalho** (troca do passo 1) e o job de virada deixam de rodar para a equipe; a sincronização religa o passo 1 à rotation. Ligar também liga a rotação com as pessoas. Desligar só devolve o controle aos jobs antigos (o horário comercial não volta sozinho).
+- O override do Splunk exige 30 minutos de antecedência: ausência ou exceção cadastrada em cima da hora só vale a partir do próximo horário.
+- Os overrides de membro guardam o usuário substituído em `managed_overrides.base_username`. O usuário base continua nos turnos de cobertura para os overrides do plantão: use uma **conta de serviço dedicada**, não a de uma pessoa (ela também recebe chamada no horário comercial).
+- **Não validado no Splunk real:** o mesmo da rotação com as pessoas, mais que um override de membro com o plantonista já de plantão no trecho não gera chamada duplicada. Teste primeiro numa equipe de teste.
+
 **Limites conhecidos:** a rotation é criada uma vez, ao aplicar a política; não usamos endpoint de atualização (não o encontramos na API pública do Splunk On-Call). Se os horários da escala ou o usuário base mudarem depois, a tela Rotação avisa que o Splunk ficou com os antigos: ajuste os turnos em Teams > Rotations no Splunk, ou exclua a rotation lá e aplique a política de novo. Também não há rotation de feriado (a máscara só tem dia da semana e horário); feriados ficam por conta dos overrides gerados do plantão publicado. A lista de Membros faz uma consulta por membro (limite de 2 por segundo); usuários verificados ficam em cache por 5 minutos.
 
 ## Jornada de trabalho: todos são chamados

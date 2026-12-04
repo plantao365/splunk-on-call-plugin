@@ -27,6 +27,7 @@ const CONFIG: SplunkConfig = {
   rotationSlug: '',
   rotationOutdated: false,
   peopleRotation: false,
+  unifiedPolicy: false,
   rotation: [
     { days: ['m', 't', 'w', 'th', 'f'], label: 'Seg, Ter, Qua, Qui, Sex', start: '18:00', end: '08:00' },
     { days: ['sa', 'su'], label: 'Sáb, Dom', start: '08:00', end: '07:59' },
@@ -496,5 +497,34 @@ describe('etapa Rotação: rotação com as pessoas', () => {
     await user.click(screen.getByRole('button', { name: 'Desligar' }));
     expect(await screen.findByText(/Desligada: a rotação tem só o usuário base/)).toBeTruthy();
     expect(host.writes()[0]).toEqual(['PUT', `${API}/people-rotation`, { enabled: false }]);
+  });
+});
+
+describe('etapa Rotação: policy única', () => {
+  it('desligada: liga pelo botão e mostra o estado ligado', async () => {
+    const host = setupHost({
+      [`GET ${API}/config`]: { available: true, config: CONFIG },
+      [`PUT ${API}/unified-policy`]: { enabled: true },
+    });
+    const user = userEvent.setup();
+    renderRotation();
+    expect(await screen.findByText(/Desligada: o horário comercial usa a policy do time todo/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Ligar policy única' }));
+    expect(await screen.findByText(/Ligada: a routing key fica sempre na policy do plantão/)).toBeTruthy();
+    expect(host.writes()[0]).toEqual(['PUT', `${API}/unified-policy`, { enabled: true }]);
+  });
+
+  it('ligada: desliga pelo botão', async () => {
+    const host = setupHost({
+      [`GET ${API}/config`]: { available: true, config: { ...CONFIG, unifiedPolicy: true, peopleRotation: true } },
+      [`PUT ${API}/unified-policy`]: { enabled: false },
+    });
+    const user = userEvent.setup();
+    renderRotation();
+    expect(await screen.findByText(/Ligada: a routing key fica sempre na policy do plantão/)).toBeTruthy();
+    const buttons = screen.getAllByRole('button', { name: 'Desligar' });
+    await user.click(buttons[1]!);
+    expect(await screen.findByText(/Desligada: o horário comercial usa a policy do time todo/)).toBeTruthy();
+    expect(host.writes()[0]).toEqual(['PUT', `${API}/unified-policy`, { enabled: false }]);
   });
 });

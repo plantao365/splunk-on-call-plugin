@@ -113,11 +113,11 @@ describe('buildPeoplePlan', () => {
     const p = plan();
     const cover = p.shifts.filter((s) => s.label.startsWith('Cobertura base'));
     const mid = cover.find((s) => s.label === 'Cobertura base 08:00-18:00')!;
-    expect(mid.days.sort()).toEqual(['f', 't', 'th', 'w']);
+    expect(mid.days.sort()).toEqual(['f', 'm', 't', 'th', 'w']);
     expect(mid.usernames).toEqual(['base']);
     expect(mid.endTime).toEqual({ hour: 18, minute: 0 });
-    // Segunda: o plantão de domingo (24 h) termina 07:59, então o intervalo começa um minuto antes.
-    expect(cover.some((s) => s.days.includes('m') && s.label === 'Cobertura base 07:59-18:00')).toBe(true);
+    // Segunda: o plantão de domingo (24 h) termina 07:59 no Splunk, mas o intervalo comercial começa às 08:00 como nos outros dias.
+    expect(cover.some((s) => s.label === 'Cobertura base 07:59-18:00')).toBe(false);
     // O minuto entre 07:59 e 08:00 do fim de semana não ganha turno.
     expect(cover.every((s) => !s.days.includes('sa') && !s.days.includes('su'))).toBe(true);
   });

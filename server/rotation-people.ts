@@ -60,6 +60,7 @@ export const ensurePeopleRotation = (
   config: ConfigDto,
   planShifts: PlanShift[],
   now: Date,
+  members?: string[],
 ): Promise<PeopleRefresh | Failure> =>
   withProvisionLock(deps, teamId, 'rotation', async (): Promise<PeopleRefresh | Failure> => {
     const hours = await deps.withSchema((tx) => loadWeekdayHours(tx, teamId));
@@ -69,6 +70,7 @@ export const ensurePeopleRotation = (
       baseUsername: config.baseUsername,
       now,
       horizonDays: config.horizonDays,
+      members,
     });
     if (plan.shifts.length === 0) return failure(422, 'validation_error', 'A equipe não tem horário de plantão cadastrado.');
     const applied = await deps.withSchema(
@@ -123,6 +125,12 @@ export const ensurePeopleRotation = (
       throw err;
     }
   });
+
+/** A policy tem algum passo apontando para a rotation `slug`? */
+export async function policyUsesRotation(provider: OnCallProvider, policySlug: string, slug: string): Promise<boolean> {
+  const policy = await provider.getPolicy(policySlug);
+  return policy.steps.some((st) => st.entries.some((e) => e.type === 'rotation_group' && e.rotationSlug === slug));
+}
 
 /** Plantões publicados na janela, já com o usuário do Splunk de cada pessoa (quem não é achado fica de fora). */
 export async function loadPlanShifts(

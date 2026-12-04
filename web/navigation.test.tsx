@@ -25,6 +25,7 @@ const CONFIG: SplunkConfig = {
   rotationSlug: 'rtg-1',
   rotationOutdated: false,
   peopleRotation: false,
+  unifiedPolicy: false,
   rotation: [],
   reminders: [],
   secrets: {
