@@ -165,7 +165,7 @@ export async function runBusinessRouting(deps: BusinessDeps): Promise<number> {
       (tx) => tx<DueRow[]>`
         select team_id::text as team_id, escalation_policy, business_policy, routing_mode, routing_attempt_at
         from team_config
-        where enabled and business_hours_enabled and business_policy <> '' and escalation_policy <> ''`,
+        where enabled and not unified_policy and business_hours_enabled and business_policy <> '' and escalation_policy <> ''`,
     );
     const now = deps.now();
     for (const r of rows) {

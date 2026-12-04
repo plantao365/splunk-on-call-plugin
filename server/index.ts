@@ -406,6 +406,35 @@ export default definePlugin({
       });
     });
 
+    router.put('/unified-policy', auth.requirePermission(PERMISSION.manageConfig), async (c) => {
+      const teamId = teamOf(c);
+      if (!teamId) return noTeam(c);
+      if (!cipher) return unavailable(c);
+      const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+      if (typeof body?.enabled !== 'boolean') {
+        return c.json({ error: 'validation_error', message: 'Informe se a policy única está ligada.' }, 422);
+      }
+      const enabled = body.enabled;
+      if (enabled) {
+        // A routing key volta para a policy do plantão e a virada por horário sai de cena.
+        const off = await setBusinessHours({ ...syncDeps(cipher), now: () => new Date() }, teamId, false);
+        if (!off.ok) return c.json({ error: off.error, message: off.message }, off.status);
+      }
+      await ctx.withSchema(
+        (tx) =>
+          enabled
+            ? tx`update team_config set unified_policy = true, people_rotation = true, workhours_applied = null,
+                   sync_requested_at = now(), updated_at = now() where team_id = ${teamId}`
+            : tx`update team_config set unified_policy = false, sync_requested_at = now(), updated_at = now()
+                 where team_id = ${teamId}`,
+      );
+      await audit(c, teamId, 'policy.unified', { enabled });
+      return c.json({
+        enabled,
+        message: enabled ? 'Policy única ligada.' : 'Policy única desligada.',
+      });
+    });
+
     router.post('/routing-key', auth.requirePermission(PERMISSION.manageConfig), async (c) => {
       const teamId = teamOf(c);
       if (!teamId) return noTeam(c);

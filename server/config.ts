@@ -75,6 +75,8 @@ export interface ConfigDto {
   rotationOutdated: boolean;
   /** Rotation com as pessoas reais do plantão (em vez de só o usuário base com overrides). */
   peopleRotation: boolean;
+  /** Policy única: horário comercial na rotation e feriado, exceção e férias por override. */
+  unifiedPolicy: boolean;
   /** Sem turnos publicados: rotation removida e passo 1 da policy só com o fallback. */
   coverageReleased: boolean;
   /** Horários da rotation, derivados do cadastro de escala (somente leitura). */
@@ -121,6 +123,7 @@ interface Row {
   rotation_applied?: unknown;
   coverage_released?: boolean;
   people_rotation?: boolean;
+  unified_policy?: boolean;
   reminders?: unknown;
   business_hours_enabled?: boolean;
   business_policy?: string;
@@ -142,6 +145,7 @@ export const DEFAULT_CONFIG: ConfigDto = {
   rotationSlug: '',
   rotationOutdated: false,
   peopleRotation: false,
+  unifiedPolicy: false,
   coverageReleased: false,
   rotation: [],
   reminders: [],
@@ -282,6 +286,7 @@ const toDto = (r: Row, coverage: CoverageGroup[] = [], currentMode: RoutingMode 
     (r.rotation_slug ?? '') !== '' &&
     isRotationOutdated(r.rotation_applied, coverage, r.base_username),
   peopleRotation: r.people_rotation === true,
+  unifiedPolicy: r.unified_policy === true,
   coverageReleased: r.coverage_released === true,
   rotation: coverage,
   reminders: readReminders(r.reminders),

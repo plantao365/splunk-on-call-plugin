@@ -173,6 +173,7 @@ export interface SplunkConfig {
   /** Horários mudaram depois de a rotation ser criada no Splunk. */
   rotationOutdated: boolean;
   peopleRotation: boolean;
+  unifiedPolicy: boolean;
   /** Horários da rotation, derivados do cadastro de escala. */
   rotation: CoverageGroup[];
   reminders: ReminderRule[];

@@ -82,7 +82,7 @@ export interface MemberLink {
   username: string | null;
 }
 
-interface Person {
+export interface Person {
   id: string;
   name: string;
   email: string;
@@ -92,7 +92,7 @@ interface Person {
  * Quem recebe chamada do Splunk segue o core: convite aceito (pendente só com includePendingMembers; recusado
  * nunca), participa do rodízio e já ingressou na equipe (joined_at).
  */
-const loadPeople = (deps: IntegrationDeps, teamId: string) =>
+export const loadPeople = (deps: IntegrationDeps, teamId: string) =>
   deps.withSchema(async (tx) => {
     const [parameters] = await tx<{ include_pending: boolean }[]>`
       select include_pending_members as include_pending from team_parameters where team_id = ${teamId}`;

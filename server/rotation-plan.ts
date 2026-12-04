@@ -117,6 +117,35 @@ function regularIntervals(hours: Map<number, WeekdayHour>): (Interval & { head: 
   return out;
 }
 
+/** Intervalos (em minutos) de cada dia da semana fora das janelas regulares do plantão: o horário comercial. */
+export function weekGaps(hours: Map<number, WeekdayHour>): Map<number, [number, number][]> {
+  const covered = Array.from({ length: 7 }, () => new Array<boolean>(1440).fill(false));
+  for (const iv of regularIntervals(hours)) for (let m = iv.from; m < iv.to; m++) covered[iv.weekday]![m] = true;
+  // Plantão de 24 h termina um minuto antes no Splunk, mas esse minuto não é horário comercial.
+  for (const [weekday, h] of hours) {
+    if (h.start !== h.end) continue;
+    if (h.start === 0) covered[weekday]![1439] = true;
+    else covered[(weekday + 1) % 7]![h.start * 60 - 1] = true;
+  }
+  const out = new Map<number, [number, number][]>();
+  for (let weekday = 0; weekday < 7; weekday++) {
+    const list: [number, number][] = [];
+    let m = 0;
+    while (m < 1440) {
+      if (covered[weekday]![m]) {
+        m++;
+        continue;
+      }
+      let end = m;
+      while (end < 1440 && !covered[weekday]![end]) end++;
+      if (end - m >= MIN_GAP_MINUTES) list.push([m, end]);
+      m = end;
+    }
+    if (list.length > 0) out.set(weekday, list);
+  }
+  return out;
+}
+
 export interface PlanInput {
   hours: Map<number, WeekdayHour>;
   shifts: PlanShift[];
@@ -124,6 +153,8 @@ export interface PlanInput {
   now: Date;
   /** Dias de horizonte da sincronização; as listas cobrem pelo menos isso, mais uma semana. */
   horizonDays: number;
+  /** Policy única: usuários do Splunk que recebem chamada no horário comercial (um turno por membro nos intervalos fora do plantão). */
+  members?: string[];
 }
 
 export function buildPeoplePlan(input: PlanInput): PeoplePlan {
@@ -182,36 +213,23 @@ export function buildPeoplePlan(input: PlanInput): PeoplePlan {
   }
 
   // Cobertura base: o que sobra da semana fora das janelas regulares, com o usuário base.
-  const covered = Array.from({ length: 7 }, () => new Array<boolean>(1440).fill(false));
-  for (const iv of intervals) for (let m = iv.from; m < iv.to; m++) covered[iv.weekday]![m] = true;
   const gapsByKey = new Map<string, { days: number[]; from: number; to: number }>();
-  for (const weekday of order) {
-    let m = 0;
-    while (m < 1440) {
-      if (covered[weekday]![m]) {
-        m++;
-        continue;
-      }
-      let end = m;
-      while (end < 1440 && !covered[weekday]![end]) end++;
-      if (end - m >= MIN_GAP_MINUTES) {
-        const key = `${m}-${end}`;
-        const g = gapsByKey.get(key) ?? { days: [], from: m, to: end };
-        g.days.push(weekday);
-        gapsByKey.set(key, g);
-      }
-      m = end;
+  for (const [weekday, list] of weekGaps(hours)) {
+    for (const [from, to] of list) {
+      const key = `${from}-${to}`;
+      const g = gapsByKey.get(key) ?? { days: [], from, to };
+      g.days.push(weekday);
+      gapsByKey.set(key, g);
     }
   }
+  const memberList = [...new Set(input.members ?? [])];
   for (const g of gapsByKey.values()) {
-    shifts.push(
-      base(
-        `Cobertura base ${hhmm(g.from)}-${hhmm(g.to)}`,
-        g.days.map((d) => WEEK_CODE[d]!),
-        g.from,
-        g.to,
-      ),
-    );
+    const days = g.days.sort((a, b) => order.indexOf(a) - order.indexOf(b)).map((d) => WEEK_CODE[d]!);
+    shifts.push(base(`Cobertura base ${hhmm(g.from)}-${hhmm(g.to)}`, days, g.from, g.to));
+    // Policy única: no horário comercial cada membro tem o próprio turno (turnos sobrepostos tocam todos).
+    for (const username of memberList) {
+      shifts.push({ ...base(`Comercial ${hhmm(g.from)}-${hhmm(g.to)} (${username})`, days, g.from, g.to), usernames: [username] });
+    }
   }
 
   const deviations = input.shifts.filter((s) => {

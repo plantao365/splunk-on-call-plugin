@@ -8,7 +8,10 @@ import { getConfig, readSecrets, type ConfigDto } from './config.js';
 import type { SecretCipher } from './crypto.js';
 import { withProvisionLock } from './locks.js';
 import { applyPolicy } from './policy.js';
-import { ensurePeopleRotation } from './rotation-people.js';
+import { loadWeekdayHours } from './coverage.js';
+import { ensurePeopleRotation, policyUsesRotation } from './rotation-people.js';
+import type { PlanShift } from './rotation-plan.js';
+import { buildMemberOverrides, loadAbsences, loadUnifiedMembers, type UnifiedMember } from './unified.js';
 import { releaseCoverage, type ReleaseOutcome } from './release.js';
 import { ensureRoutingKeyOnSync } from './routing-key.js';
 import { fillSplunkTeamName } from './team-name.js';
@@ -50,6 +53,8 @@ export interface Managed {
   startsAt: Date;
   endsAt: Date;
   assignedUsername: string;
+  /** Usuário original do override quando difere do usuário base da equipe (policy única: o membro substituído). */
+  baseUsername?: string;
   /** Quando o plugin registrou o override (ausente = idade desconhecida). */
   createdAt?: Date;
 }
@@ -57,6 +62,8 @@ export interface Managed {
 export interface Desired {
   shift: Shift;
   username: string;
+  /** Usuário original do override; ausente = usuário base da equipe. */
+  baseUsername?: string;
 }
 
 export interface AssignmentResult {
@@ -69,8 +76,8 @@ export interface AssignmentResult {
   error?: string;
 }
 
-const keyOf = (start: Date, end: Date, username: string) =>
-  `${start.toISOString()}|${end.toISOString()}|${username}`;
+const keyOf = (start: Date, end: Date, username: string, base?: string) =>
+  `${start.toISOString()}|${end.toISOString()}|${username}${base ? `|${base}` : ''}`;
 
 export interface Plan {
   create: Desired[];
@@ -84,7 +91,7 @@ export interface Plan {
 export function reconcile(desired: Desired[], managed: Managed[], now: Date): Plan {
   const byKey = new Map<string, Managed>();
   for (const m of managed) {
-    const key = keyOf(m.startsAt, m.endsAt, m.assignedUsername);
+    const key = keyOf(m.startsAt, m.endsAt, m.assignedUsername, m.baseUsername);
     if (!byKey.has(key)) byKey.set(key, m); // duplicata idêntica não é mantida: cai em `remove`
   }
   const used = new Set<string>();
@@ -92,7 +99,7 @@ export function reconcile(desired: Desired[], managed: Managed[], now: Date): Pl
   const earliest = now.getTime() + MIN_LEAD_MS;
 
   for (const d of desired) {
-    const key = keyOf(d.shift.startsAt, d.shift.endsAt, d.username);
+    const key = keyOf(d.shift.startsAt, d.shift.endsAt, d.username, d.baseUsername);
     const existing = byKey.get(key);
     if (existing && !used.has(key)) {
       used.add(key);
@@ -143,10 +150,17 @@ interface Loaded {
   managed: Managed[];
 }
 
-export const loadManaged = async (tx: PluginTx, teamId: string, policy: string): Promise<Managed[]> =>
+export const loadManaged = async (
+  tx: PluginTx,
+  teamId: string,
+  policy: string,
+  defaultBase?: string,
+): Promise<Managed[]> =>
   (
-    await tx<{ public_id: string; starts_at: Date; ends_at: Date; assigned_username: string; created_at: Date }[]>`
-      select public_id, starts_at, ends_at, assigned_username, created_at from managed_overrides
+    await tx<
+      { public_id: string; starts_at: Date; ends_at: Date; assigned_username: string; base_username: string; created_at: Date }[]
+    >`
+      select public_id, starts_at, ends_at, assigned_username, base_username, created_at from managed_overrides
       where team_id = ${teamId} and policy_slug = ${policy} and ends_at > now()
       order by starts_at`
   ).map((r) => ({
@@ -154,6 +168,7 @@ export const loadManaged = async (tx: PluginTx, teamId: string, policy: string):
     startsAt: r.starts_at,
     endsAt: r.ends_at,
     assignedUsername: r.assigned_username,
+    baseUsername: defaultBase !== undefined && r.base_username !== defaultBase ? r.base_username : undefined,
     createdAt: r.created_at,
   }));
 
@@ -169,16 +184,17 @@ export function adoptable(
   baseUsername: string,
   policySlug: string,
 ): Managed[] {
-  const wanted = new Set(desired.map((d) => keyOf(d.shift.startsAt, d.shift.endsAt, d.username)));
+  const wanted = new Set(desired.map((d) => keyOf(d.shift.startsAt, d.shift.endsAt, d.username, d.baseUsername)));
   const ids = new Set(known.map((m) => m.publicId));
   const adopted: Managed[] = [];
   for (const o of remote) {
-    if (ids.has(o.publicId) || o.username !== baseUsername) continue;
+    if (ids.has(o.publicId)) continue;
+    const base = o.username === baseUsername ? undefined : o.username;
     const start = new Date(o.start);
     const end = new Date(o.end);
     for (const a of o.assignments) {
-      if (a.policySlug === policySlug && wanted.has(keyOf(start, end, a.username))) {
-        adopted.push({ publicId: o.publicId, startsAt: start, endsAt: end, assignedUsername: a.username });
+      if (a.policySlug === policySlug && wanted.has(keyOf(start, end, a.username, base))) {
+        adopted.push({ publicId: o.publicId, startsAt: start, endsAt: end, assignedUsername: a.username, baseUsername: base });
         break;
       }
     }
@@ -224,7 +240,7 @@ export async function syncTeam(
       config,
       secrets,
       shifts: await loadShifts(tx, teamId, startedAt, to, config.handoffOffsetMinutes),
-      managed: await loadManaged(tx, teamId, config.escalationPolicy),
+      managed: await loadManaged(tx, teamId, config.escalationPolicy, config.baseUsername),
     };
   });
   if ('status' in loaded) return loaded;
@@ -294,6 +310,13 @@ export async function syncTeam(
     // de data, troca de horário) continua como override sobre o usuário base.
     let overrides = desired;
     if (config.peopleRotation && config.splunkTeamSlug && desired.length > 0) {
+      // Policy única: os membros que recebem no horário comercial entram na rotation, um turno cada.
+      let unifiedMembers: UnifiedMember[] = [];
+      if (config.unifiedPolicy) {
+        // Sem a lista de membros a rotation seria recriada sem eles e os overrides de membro seriam apagados:
+        // falha a execução inteira (nada muda) e a próxima repete do mesmo ponto.
+        unifiedMembers = await loadUnifiedMembers(deps, provider, teamId);
+      }
       const people = await ensurePeopleRotation(
         deps,
         provider,
@@ -301,6 +324,7 @@ export async function syncTeam(
         config,
         desired.map((d) => ({ startsAt: d.shift.startsAt, endsAt: d.shift.endsAt, username: d.username })),
         startedAt,
+        config.unifiedPolicy ? unifiedMembers.map((m) => m.username) : undefined,
       );
       if ('plan' in people) {
         const exceptions = new Set(people.plan.deviations.map((s) => keyOf(s.startsAt, s.endsAt, s.username)));
@@ -313,6 +337,23 @@ export async function syncTeam(
           // Primeira rotation de pessoas: liga o passo 1 da policy a ela.
           if (!config.rotationSlug) await applyPolicy(deps, teamId, {});
         }
+        if (config.unifiedPolicy) {
+          // O passo 1 da policy precisa apontar para a rotation (a jornada de trabalho antiga o trocava por usuários).
+          const linked = await policyUsesRotation(provider, config.escalationPolicy, people.slug);
+          if (!linked) {
+            const relinked = await applyPolicy(deps, teamId, {});
+            if (!relinked.ok) {
+              throw new ProviderError('invalid', `Policy não religada à rotação: ${relinked.message}`);
+            }
+            if (!relinked.unchanged) changed = true;
+          }
+          const memberOverrides = await unifiedOverrides(deps, teamId, config, people.plan.deviations, unifiedMembers, startedAt);
+          overrides = [...overrides, ...memberOverrides];
+        }
+      } else if (config.unifiedPolicy) {
+        // Na policy única os overrides de membro dependem da rotation: não há como cobrir sem ela, e seguir
+        // apagaria os overrides já criados (e os recriaria na execução seguinte).
+        throw new ProviderError('unavailable', `Rotação da policy única não atualizada: ${people.message}`);
       } else {
         // Sem a rotation de pessoas, os overrides cobrem tudo, como sem a opção.
         deps.logger.warn({ teamId, error: people.error }, 'Rotação com as pessoas não atualizada: overrides cobrem todos os plantões');
@@ -333,7 +374,7 @@ export async function syncTeam(
         (tx) => tx`
           insert into managed_overrides
             (public_id, team_id, policy_slug, base_username, assigned_username, starts_at, ends_at)
-          values (${a.publicId}, ${teamId}, ${config.escalationPolicy}, ${config.baseUsername},
+          values (${a.publicId}, ${teamId}, ${config.escalationPolicy}, ${a.baseUsername ?? config.baseUsername},
                   ${a.assignedUsername}, ${a.startsAt}, ${a.endsAt})
           on conflict (public_id) do nothing`,
       );
@@ -377,7 +418,7 @@ export async function syncTeam(
       let publicId: string | null = null;
       try {
         publicId = await provider.createOverride({
-          username: config.baseUsername,
+          username: d.baseUsername ?? config.baseUsername,
           start: d.shift.startsAt.toISOString(),
           end: d.shift.endsAt.toISOString(),
         });
@@ -386,7 +427,7 @@ export async function syncTeam(
           (tx) => tx`
             insert into managed_overrides
               (public_id, team_id, policy_slug, base_username, assigned_username, starts_at, ends_at)
-            values (${publicId!}, ${teamId}, ${config.escalationPolicy}, ${config.baseUsername},
+            values (${publicId!}, ${teamId}, ${config.escalationPolicy}, ${d.baseUsername ?? config.baseUsername},
                     ${d.username}, ${d.shift.startsAt}, ${d.shift.endsAt})
             on conflict (public_id) do nothing`,
         );
@@ -528,6 +569,33 @@ const RELEASE_NOTE: Record<ReleaseOutcome | 'busy', string> = {
   blocked: ' Cobertura mantida: a política tem passos que o plugin não criou.',
   busy: ' Cobertura não esvaziada: outra operação na política estava em andamento.',
 };
+
+/** Overrides sobre os membros no horário comercial (exceção de data e ausência), prontos para o reconcile. */
+async function unifiedOverrides(
+  deps: SyncDeps,
+  teamId: string,
+  config: ConfigDto,
+  deviations: PlanShift[],
+  members: UnifiedMember[],
+  now: Date,
+): Promise<Desired[]> {
+  if (members.length === 0) return [];
+  const to = horizonEnd(now, config.horizonDays);
+  const { hours, absences } = await deps.withSchema(async (tx) => ({
+    hours: await loadWeekdayHours(tx, teamId),
+    absences: await loadAbsences(
+      tx,
+      members.map((m) => m.userId),
+      now,
+      to,
+    ),
+  }));
+  return buildMemberOverrides({ hours, members, deviations, absences, now, horizonDays: config.horizonDays }).map((o) => ({
+    shift: { startsAt: o.start, endsAt: o.end, userId: o.member.userId, userName: o.member.name, email: '' },
+    username: o.replacement,
+    baseUsername: o.member.username,
+  }));
+}
 
 const removedRow = (m: Managed) => ({
   start: m.startsAt.toISOString(),
