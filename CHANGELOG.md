@@ -1,3 +1,8 @@
+# [v1.16.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.15.0...v1.16.0) (2026-12-04)
+
+## ✨ New Features
+- [`110b243`](https://github.com/plantao365/splunk-on-call-plugin/commit/110b243)  feat(business-hours): time todo no expediente e plantonista + fallback fora dele
+
 # [v1.15.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.14.0...v1.15.0) (2026-12-04)
 
 ## ✨ New Features
