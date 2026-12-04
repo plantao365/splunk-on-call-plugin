@@ -4,6 +4,7 @@ import { api, EmptyState, FormSection, PageHeader, toast, usePermissions } from 
 import {
   apiPath,
   formatDateTime,
+  formatDay,
   handoffText,
   PERMISSION,
   runPath,
@@ -198,9 +199,24 @@ export function StatusPage() {
         <FormSection title="Situação da integração" description="Como a chamada é trocada e quando a escala é lida.">
           <p role="status">
             {status.enabled
-              ? `Integração ativa${status.handoffOffsetMinutes === undefined ? '' : `: a chamada troca ${handoffText(status.handoffOffsetMinutes)}`}.`
+              ? 'Integração ativa.'
               : 'Credenciais configuradas, mas a integração está desativada.'}
           </p>
+          {status.horizonDays !== undefined && (
+            <ul className="splunk-params" aria-label="Parâmetros considerados na sincronização">
+              <li>
+                <strong>Janela de leitura da escala:</strong> próximos {status.horizonDays}{' '}
+                {status.horizonDays === 1 ? 'dia' : 'dias'}
+                {status.horizonEndsOn ? ` (até ${formatDay(status.horizonEndsOn)})` : ''}. Plantões depois dessa data só são enviados
+                ao Splunk quando entrarem na janela.
+              </li>
+              {status.handoffOffsetMinutes !== undefined && (
+                <li>
+                  <strong>Troca da chamada:</strong> {handoffText(status.handoffOffsetMinutes)}.
+                </li>
+              )}
+            </ul>
+          )}
           {status.enabled && status.stale && (
             <p className="alert" role="alert">
               Sem sincronização com sucesso há mais de 12 horas

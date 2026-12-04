@@ -152,6 +152,7 @@ describe('PUT /config', () => {
   const body = {
     enabled: false,
     handoffOffsetMinutes: 0,
+    horizonDays: 14,
     apiUrl: 'https://api.victorops.com',
     escalationPolicy: '',
     baseUsername: '',

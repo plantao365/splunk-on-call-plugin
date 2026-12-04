@@ -1,6 +1,6 @@
 import { definePlugin, type PluginEnv } from '@plantao365/plugin-sdk';
 import type { Context } from 'hono';
-import { nextRefreshAt } from './refresh.js';
+import { horizonEnd, localDateString, nextRefreshAt } from './refresh.js';
 import { getConfig, listTeamMembers, normalizeApiUrl, parseConfigInput, readSecrets, saveConfig } from './config.js';
 import { createSecretCipher, parseKeyring, SecretConfigError, type SecretCipher } from './crypto.js';
 import { registerSyncEvents } from './events.js';
@@ -92,6 +92,8 @@ export default definePlugin({
         configured,
         enabled: config.enabled,
         handoffOffsetMinutes: config.handoffOffsetMinutes,
+        horizonDays: config.horizonDays,
+        horizonEndsOn: localDateString(horizonEnd(new Date(), config.horizonDays)),
         lastRun: last,
         nextSyncAt: nextSync,
         lastSuccessAt: success ? success.toISOString() : null,

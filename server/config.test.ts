@@ -11,6 +11,7 @@ const OUTSIDER = '22222222-2222-4222-8222-222222222222';
 const valid = {
   enabled: true,
   handoffOffsetMinutes: -15,
+  horizonDays: 14,
   apiUrl: 'https://api.victorops.com',
   escalationPolicy: 'pol-abc',
   baseUsername: 'plantao365-base',
@@ -55,6 +56,11 @@ describe('parseConfigInput', () => {
     expect(value?.fallbackUserIds).toEqual([MEMBER]);
   });
 
+  it('aceita os extremos do horizonte (1 e 90 dias)', () => {
+    expect(parseConfigInput({ ...valid, horizonDays: 1 }).value?.horizonDays).toBe(1);
+    expect(parseConfigInput({ ...valid, horizonDays: 90 }).value?.horizonDays).toBe(90);
+  });
+
   it('credencial ausente ou vazia significa manter a guardada', () => {
     const { value } = parseConfigInput({ ...valid, apiId: '', apiKey: undefined, routingKey: null });
     expect(value?.secrets).toEqual({});
@@ -65,6 +71,11 @@ describe('parseConfigInput', () => {
     ['troca antes do limite', { handoffOffsetMinutes: -721 }],
     ['troca fracionada', { handoffOffsetMinutes: 1.5 }],
     ['troca em texto', { handoffOffsetMinutes: '15' }],
+    ['horizonte zero', { horizonDays: 0 }],
+    ['horizonte acima do teto', { horizonDays: 91 }],
+    ['horizonte fracionado', { horizonDays: 7.5 }],
+    ['horizonte em texto', { horizonDays: '14' }],
+    ['horizonte ausente', { horizonDays: undefined }],
     ['endereço', { apiUrl: 'http://x.com' }],
     ['fallback não uuid', { fallbackUserIds: ['abc'] }],
     ['fallback demais', { fallbackUserIds: Array(21).fill(MEMBER) }],
@@ -98,17 +109,18 @@ function fakeTx(opts: { existing?: Record<string, unknown>; members?: string[] }
         team_id: 't1',
         enabled: params[1],
         handoff_offset_minutes: params[2],
-        api_url: params[3],
-        api_id_enc: params[4],
-        api_key_enc: params[5],
-        routing_key_enc: params[6],
-        api_id_hint: params[7],
-        api_key_hint: params[8],
-        routing_key_hint: params[9],
-        escalation_policy: params[10],
-        base_username: params[11],
-        fallback_user_ids: params[12],
-        fallback_delay_minutes: params[13],
+        horizon_days: params[3],
+        api_url: params[4],
+        api_id_enc: params[5],
+        api_key_enc: params[6],
+        routing_key_enc: params[7],
+        api_id_hint: params[8],
+        api_key_hint: params[9],
+        routing_key_hint: params[10],
+        escalation_policy: params[11],
+        base_username: params[12],
+        fallback_user_ids: params[13],
+        fallback_delay_minutes: params[14],
         updated_at: new Date('2026-12-02T10:00:00Z'),
       },
     ]);
@@ -132,7 +144,7 @@ describe('saveConfig', () => {
     for (const plain of ['id-12345678', 'key-abcdefgh', 'route-zzzz9999']) {
       expect(sent).not.toContain(plain);
     }
-    const [apiIdEnc, apiKeyEnc, routingEnc] = insert().params.slice(4, 7) as string[];
+    const [apiIdEnc, apiKeyEnc, routingEnc] = insert().params.slice(5, 8) as string[];
     expect(cipher.decrypt(apiKeyEnc!, { teamId: 't1', field: 'api_key' })).toBe('key-abcdefgh');
     expect(cipher.decrypt(apiIdEnc!, { teamId: 't1', field: 'api_id' })).toBe('id-12345678');
     expect(cipher.decrypt(routingEnc!, { teamId: 't1', field: 'routing_key' })).toBe('route-zzzz9999');
@@ -159,7 +171,7 @@ describe('saveConfig', () => {
     const { tx, insert } = fakeTx({ existing, members: [MEMBER] });
     const result = await saveConfig(tx, cipher, 't1', input({ secrets: {} }), 'u1');
     expect(result.ok && result.secretsChanged).toEqual([]);
-    expect(insert().params.slice(4, 10)).toEqual([
+    expect(insert().params.slice(5, 11)).toEqual([
       'enc-id',
       stored,
       'enc-route',

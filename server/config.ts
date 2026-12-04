@@ -1,6 +1,6 @@
 import type { PluginTx } from '@plantao365/plugin-sdk';
 import { maskSecret, type SecretCipher } from './crypto.js';
-import { MAX_OFFSET_MINUTES } from './refresh.js';
+import { DEFAULT_HORIZON_DAYS, MAX_HORIZON_DAYS, MAX_OFFSET_MINUTES } from './refresh.js';
 import { loadCoverage, type CoverageGroup } from './coverage.js';
 import { isRotationOutdated, readReminders, type ReminderRule } from './settings.js';
 
@@ -37,6 +37,8 @@ export interface ConfigInput {
   enabled: boolean;
   /** Minutos entre o início do plantão e a troca da chamada: negativo = antes, positivo = depois. */
   handoffOffsetMinutes: number;
+  /** Quantos dias à frente a escala publicada é lida e agendada no Splunk. */
+  horizonDays: number;
   apiUrl: string;
   escalationPolicy: string;
   /** Usuário "base" da policy dedicada: os overrides do plugin recaem sobre ele. */
@@ -56,6 +58,7 @@ export interface SecretState {
 export interface ConfigDto {
   enabled: boolean;
   handoffOffsetMinutes: number;
+  horizonDays: number;
   apiUrl: string;
   escalationPolicy: string;
   baseUsername: string;
@@ -78,6 +81,7 @@ interface Row {
   team_id: string;
   enabled: boolean;
   handoff_offset_minutes: number;
+  horizon_days?: number;
   api_url: string;
   api_id_enc: string | null;
   api_key_enc: string | null;
@@ -99,6 +103,7 @@ interface Row {
 export const DEFAULT_CONFIG: ConfigDto = {
   enabled: false,
   handoffOffsetMinutes: 0,
+  horizonDays: DEFAULT_HORIZON_DAYS,
   apiUrl: DEFAULT_API_URL,
   escalationPolicy: '',
   baseUsername: '',
@@ -169,6 +174,11 @@ export function parseConfigInput(body: unknown): { value?: ConfigInput; errors: 
     errors.push(`A troca da chamada deve ficar entre ${MAX_OFFSET_MINUTES} minutos antes e ${MAX_OFFSET_MINUTES} depois do início do plantão.`);
   }
 
+  const horizon = body.horizonDays;
+  if (typeof horizon !== 'number' || !Number.isInteger(horizon) || horizon < 1 || horizon > MAX_HORIZON_DAYS) {
+    errors.push(`O horizonte de sincronização deve ficar entre 1 e ${MAX_HORIZON_DAYS} dias.`);
+  }
+
   let apiUrl = '';
   if (typeof body.apiUrl !== 'string') errors.push('Informe o endereço da API.');
   else if (body.apiUrl.trim()) {
@@ -212,6 +222,7 @@ export function parseConfigInput(body: unknown): { value?: ConfigInput; errors: 
     value: {
       enabled,
       handoffOffsetMinutes: offset as number,
+      horizonDays: horizon as number,
       apiUrl,
       escalationPolicy: policy!,
       baseUsername: base!,
@@ -225,6 +236,7 @@ export function parseConfigInput(body: unknown): { value?: ConfigInput; errors: 
 const toDto = (r: Row, coverage: CoverageGroup[] = []): ConfigDto => ({
   enabled: r.enabled,
   handoffOffsetMinutes: r.handoff_offset_minutes,
+  horizonDays: r.horizon_days ?? DEFAULT_HORIZON_DAYS,
   apiUrl: r.api_url,
   escalationPolicy: r.escalation_policy,
   baseUsername: r.base_username,
@@ -310,17 +322,18 @@ export async function saveConfig(
 
   const [row] = await tx<Row[]>`
     insert into team_config (
-      team_id, enabled, handoff_offset_minutes, api_url,
+      team_id, enabled, handoff_offset_minutes, horizon_days, api_url,
       api_id_enc, api_key_enc, routing_key_enc, api_id_hint, api_key_hint, routing_key_hint,
       escalation_policy, base_username, fallback_user_ids, fallback_delay_minutes, updated_by, updated_at
     ) values (
-      ${teamId}, ${input.enabled}, ${input.handoffOffsetMinutes}, ${input.apiUrl},
+      ${teamId}, ${input.enabled}, ${input.handoffOffsetMinutes}, ${input.horizonDays}, ${input.apiUrl},
       ${enc.apiId}, ${enc.apiKey}, ${enc.routingKey}, ${hint.apiId}, ${hint.apiKey}, ${hint.routingKey},
       ${input.escalationPolicy}, ${input.baseUsername}, ${input.fallbackUserIds}::uuid[], ${input.fallbackDelayMinutes},
       ${actorId}, now()
     )
     on conflict (team_id) do update set
       enabled = excluded.enabled, handoff_offset_minutes = excluded.handoff_offset_minutes,
+      horizon_days = excluded.horizon_days,
       api_url = excluded.api_url,
       api_id_enc = excluded.api_id_enc, api_key_enc = excluded.api_key_enc,
       routing_key_enc = excluded.routing_key_enc,

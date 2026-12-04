@@ -251,7 +251,7 @@ export async function syncTeam(
       await tx`update team_config set sync_lock_until = null where team_id = ${teamId}`;
       return skipped('Integração desativada ou incompleta.');
     }
-    const to = horizonEnd(startedAt);
+    const to = horizonEnd(startedAt, config.horizonDays);
     return {
       config,
       secrets,
@@ -447,7 +447,7 @@ export async function syncTeam(
 
   // Fase C: grava o histórico, solta a trava e, se deu problema, avisa o fallback.
   const finishedAt = deps.now();
-  const period = [localDateString(startedAt), localDateString(horizonEnd(startedAt))] as const;
+  const period = [localDateString(startedAt), localDateString(horizonEnd(startedAt, config.horizonDays))] as const;
   return deps.withSchema(async (tx): Promise<RunSummary> => {
     let fallbackApplied = false;
     if ((status === 'failed' || status === 'partial') && config.fallbackUserIds.length > 0) {

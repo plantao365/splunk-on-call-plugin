@@ -17,6 +17,8 @@ import {
   HANDOFF_DIRECTION_LABEL,
   handoffOffsetOf,
   handoffText,
+  DEFAULT_HORIZON_DAYS,
+  MAX_HORIZON_DAYS,
   MAX_OFFSET_MINUTES,
   FORM_SECRET_FIELDS,
   SECRET_LABEL,
@@ -47,6 +49,7 @@ const STEP_OF_FIELD: Partial<Record<keyof ConfigValues, ConfigStep>> = {
   baseUsername: "team",
   escalationPolicy: "team",
   handoffMinutes: "esc",
+  horizonDays: "esc",
   fallbackDelayMinutes: "esc",
 };
 
@@ -203,6 +206,7 @@ export function ConfigForm() {
         {
           enabled: values.enabled,
           handoffOffsetMinutes: handoffOffsetOf(values),
+          horizonDays: Number(values.horizonDays),
           apiUrl: values.apiUrl.trim(),
           escalationPolicy: values.escalationPolicy.trim(),
           baseUsername: values.baseUsername.trim(),
@@ -596,6 +600,28 @@ export function ConfigForm() {
             )}
             {step === "esc" && (
               <>
+                <FormSection
+                  title="Janela de sincronização"
+                  description="Quantos dias à frente da data de hoje o plugin lê a escala publicada e agenda no Splunk. Plantões além dessa janela só entram quando ela os alcançar."
+                >
+                  <div className="ui-fields">
+                    <label className="ui-field">
+                      Dias à frente
+                      <input
+                        type="number"
+                        min={1}
+                        max={MAX_HORIZON_DAYS}
+                        value={values.horizonDays}
+                        aria-invalid={errors.horizonDays ? true : undefined}
+                        onChange={(e) => set({ horizonDays: e.target.value })}
+                      />
+                      {fieldError("horizonDays")}
+                    </label>
+                    <p className="ui-field ui-field--wide muted">
+                      Sugerido: {DEFAULT_HORIZON_DAYS} dias. Máximo: {MAX_HORIZON_DAYS} dias. Quanto maior a janela, mais chamadas ao Splunk em cada sincronização.
+                    </p>
+                  </div>
+                </FormSection>
                 <FormSection
                   title="Escalonamento"
                   description="Se o plantonista não atender no tempo abaixo, a chamada escala para o fallback."
