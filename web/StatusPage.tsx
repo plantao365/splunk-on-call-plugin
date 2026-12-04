@@ -47,12 +47,14 @@ export function setupSteps(config: SplunkConfig): SetupStep[] {
     {
       id: 'team',
       title: T.titles.team,
-      state: !policyReady ? 'todo' : config.secrets.routingKey.set ? 'ok' : 'warn',
+      state: !policyReady ? 'todo' : config.routingKeyLinked ? 'ok' : config.enabled ? 'warn' : 'todo',
       detail: !policyReady
         ? T.details.teamTodo
-        : config.secrets.routingKey.set
-          ? T.details.teamOk(config.escalationPolicy, config.splunkTeamSlug)
-          : T.details.teamNoKey(config.escalationPolicy, config.splunkTeamSlug),
+        : config.routingKeyLinked
+          ? T.details.teamOk
+          : config.enabled
+            ? T.details.teamNoKey
+            : T.details.teamKeyPending,
       to: tabPath('config', 'team'),
     },
     {
@@ -64,7 +66,7 @@ export function setupSteps(config: SplunkConfig): SetupStep[] {
           ? T.details.rotTodo
           : config.rotationOutdated
             ? T.details.rotOutdated
-            : T.details.rotOk(config.rotationSlug),
+            : T.details.rotOk,
       to: tabPath('config', 'rot'),
     },
     {

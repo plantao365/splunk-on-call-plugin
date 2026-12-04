@@ -1,3 +1,6 @@
+import type { PluginLogger, PluginSql } from '@plantao365/plugin-sdk';
+import { markRoutingKeyLinked, saveRoutingKey } from './config.js';
+import type { SecretCipher } from './crypto.js';
 import { ProviderError, type OnCallProvider } from './provider/types.js';
 
 /** Nome padrão da routing key de uma equipe: `plantao365-<equipe>` em minúsculas, sem acento. */
@@ -44,5 +47,45 @@ export async function ensureRoutingKey(
   } catch (err) {
     if (existing || !(err instanceof ProviderError) || err.code !== 'invalid') throw err;
     return link(await find());
+  }
+}
+
+interface LinkDeps {
+  withSchema<T>(fn: (tx: PluginSql) => Promise<T>): Promise<T>;
+  cipher: SecretCipher;
+  logger: Pick<PluginLogger, 'info' | 'warn'>;
+}
+
+/**
+ * Chamada pela sincronização: se a routing key ainda não está marcada como ligada, garante-a no
+ * Splunk (a salva na configuração, ou `plantao365-<equipe>`) e grava a marca que apaga o alerta da
+ * Visão geral. Best effort: nunca lança nem falha o sync; conflito ou erro deixam o alerta aceso.
+ */
+export async function ensureRoutingKeyOnSync(
+  deps: LinkDeps,
+  provider: OnCallProvider,
+  teamId: string,
+  policy: string,
+  savedKey: string | null,
+): Promise<EnsureRoutingKeyResult | 'failed'> {
+  try {
+    const teamName = await deps.withSchema(
+      async (tx) => (await tx<{ name: string }[]>`select name from teams where id = ${teamId}`)[0]?.name ?? 'equipe',
+    );
+    const key = savedKey ?? defaultRoutingKey(teamName);
+    const result = await ensureRoutingKey(provider, key, policy, { appendToExisting: savedKey !== null });
+    if (result === 'conflict') {
+      deps.logger.warn({ teamId, policy }, 'Routing key padrão já aponta para outra policy: não alterada');
+      return result;
+    }
+    await deps.withSchema(async (tx) => {
+      if (savedKey === null) await saveRoutingKey(tx, deps.cipher, teamId, key, null);
+      await markRoutingKeyLinked(tx, teamId);
+    });
+    deps.logger.info({ teamId, policy, result }, 'Routing key da policy garantida pela sincronização');
+    return result;
+  } catch (err) {
+    deps.logger.warn({ teamId, err: err instanceof Error ? err.message : 'unknown' }, 'Sync não conseguiu garantir a routing key');
+    return 'failed';
   }
 }

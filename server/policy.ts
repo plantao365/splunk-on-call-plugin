@@ -1,6 +1,6 @@
 import type { PluginLogger, PluginSql } from '@plantao365/plugin-sdk';
 import { withProvisionLock } from './locks.js';
-import { getConfig, readSecrets, saveRoutingKey } from './config.js';
+import { getConfig, markRoutingKeyLinked, readSecrets, saveRoutingKey } from './config.js';
 import { defaultRoutingKey, ensureRoutingKey } from './routing-key.js';
 import type { SecretCipher } from './crypto.js';
 import {
@@ -116,11 +116,14 @@ async function linkRoutingKeyOnCreate(
         routingKeyWarning: `A routing key "${key}" já existe no Splunk apontando para outra política. Informe outra na tela Rotação.`,
       };
     }
-    if (saved === null && actorId) {
-      await deps.withSchema((tx) => saveRoutingKey(tx, deps.cipher, teamId, key, actorId)).catch(() => {
+    await deps
+      .withSchema(async (tx) => {
+        if (saved === null && actorId) await saveRoutingKey(tx, deps.cipher, teamId, key, actorId);
+        if (saved !== null || actorId) await markRoutingKeyLinked(tx, teamId);
+      })
+      .catch(() => {
         deps.logger.warn({ teamId }, 'Routing key ligada, mas não foi possível salvá-la na configuração');
       });
-    }
     deps.logger.info({ teamId, policySlug, result }, 'Routing key da policy garantida');
     return { routingKey: key };
   } catch (err) {

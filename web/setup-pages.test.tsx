@@ -33,6 +33,7 @@ const CONFIG: SplunkConfig = {
     apiKey: { set: true, hint: '••••2' },
     routingKey: { set: true, hint: '••••3' },
   },
+  routingKeyLinked: true,
   updatedAt: null,
 };
 

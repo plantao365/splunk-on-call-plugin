@@ -35,6 +35,7 @@ const EMPTY: SplunkConfig = {
     apiKey: { set: false, hint: null },
     routingKey: { set: false, hint: null },
   },
+  routingKeyLinked: false,
   updatedAt: null,
 };
 const CONFIGURED: SplunkConfig = {

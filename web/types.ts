@@ -153,6 +153,8 @@ export interface SplunkConfig {
   rotation: CoverageGroup[];
   reminders: ReminderRule[];
   secrets: Record<SecretField, SecretState>;
+  /** A integração já ligou a routing key à política no Splunk. */
+  routingKeyLinked: boolean;
   updatedAt: string | null;
 }
 

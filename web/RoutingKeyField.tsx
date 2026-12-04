@@ -18,9 +18,13 @@ export function RoutingKeyField({ config, onChange }: { config: SplunkConfig; on
       await api.post(apiPath('/routing-key'), typed ? { routingKey: typed } : {}, {
         successMessage: 'Routing key ligada à política.',
       });
-      if (typed) {
-        onChange({ ...config, secrets: { ...config.secrets, routingKey: { set: true, hint: `••••${typed.slice(-4)}` } } });
-      }
+      onChange({
+        ...config,
+        routingKeyLinked: true,
+        secrets: typed
+          ? { ...config.secrets, routingKey: { set: true, hint: `••••${typed.slice(-4)}` } }
+          : config.secrets,
+      });
       setRoutingKey('');
     } catch {
       // erro exibido pelo toast do host
