@@ -256,7 +256,10 @@ describe('applyPolicy: rotation automática', () => {
   });
 
   it('já com rotation salva: não cria outra', async () => {
-    const t = setup({ splunk_team_slug: 'team-abc', rotation_slug: 'rtg-1' });
+    const t = setup(
+      { splunk_team_slug: 'team-abc', rotation_slug: 'rtg-1' },
+      { listRotations: vi.fn(async () => [{ slug: 'rtg-1', label: 'Plantão365 - Infra', shiftCount: 2 }]) },
+    );
     await applyPolicy(t.deps, 't1', { teamSlug: 'team-abc' });
     expect(t.provider.createRotation).not.toHaveBeenCalled();
   });

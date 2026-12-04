@@ -348,7 +348,11 @@ export default definePlugin({
         slug: result.slug,
         created: result.created,
         outdated: result.outdated,
-        message: result.created ? 'Rotação criada no Splunk.' : 'A rotação já existe no Splunk.',
+        message: result.recreated
+          ? 'A rotação estava sem turnos e foi recriada no Splunk. Aplique a política de novo para ligá-la ao passo 1.'
+          : result.created
+            ? 'Rotação criada no Splunk.'
+            : 'A rotação já existe no Splunk.',
       });
     });
 

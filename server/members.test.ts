@@ -223,6 +223,25 @@ describe('rotation', () => {
     expect(again.provider.createRotation).not.toHaveBeenCalled();
   });
 
+  it('rotation existente sem turnos: apaga e recria (idempotente)', async () => {
+    const listRotations = vi
+      .fn()
+      .mockResolvedValueOnce([{ slug: 'rtg-vazia', label: 'Plantão365 - Infra', id: 5, shiftCount: 0 }])
+      .mockResolvedValue([{ slug: 'rtg-novo', label: 'Plantão365 - Infra', shiftCount: 2 }]);
+    const t = setup({ rotation_slug: 'rtg-vazia' }, { listRotations });
+    expect(await applyRotation(t.deps, 't1', NOW)).toEqual({ ok: true, slug: 'rtg-novo', created: true, outdated: false, recreated: true });
+    expect(t.provider.deleteRotation).toHaveBeenCalledWith('team-a', expect.objectContaining({ slug: 'rtg-vazia', id: 5 }));
+    expect(t.provider.createRotation).toHaveBeenCalledTimes(1);
+  });
+
+  it('rotation existente com turnos (ou contagem desconhecida): não apaga', async () => {
+    for (const shiftCount of [3, undefined]) {
+      const t = setup({}, { listRotations: vi.fn(async () => [{ slug: 'rtg-1', label: 'Plantão365 - Infra', ...(shiftCount === undefined ? {} : { shiftCount }) }]) });
+      expect(await applyRotation(t.deps, 't1', NOW)).toMatchObject({ ok: true, slug: 'rtg-1', created: false });
+      expect(t.provider.deleteRotation).not.toHaveBeenCalled();
+    }
+  });
+
   it('avisa quando os horários mudaram depois da criação (sem endpoint de atualização)', async () => {
     const applied = {
       windows: [{ days: ['m', 't', 'w', 'th', 'f'], start: '19:00', end: '08:00' }],
