@@ -156,16 +156,12 @@ describe('etapa Rotação', () => {
     expect(screen.getByRole('link', { name: /Horário do plantão/ }).getAttribute('href')).toBe('/schedule-admin?tab=times');
   });
 
-  it('cria a rotação no Splunk e mostra o slug', async () => {
-    const host = setupHost({
-      [`GET ${API}/config`]: { available: true, config: CONFIG },
-      [`POST ${API}/rotation`]: { slug: 'rtg-1', created: true },
-    });
-    const user = userEvent.setup();
+  it('a rotação é criada ao aplicar a política: sem seção nem botão de criar na etapa', async () => {
+    setupHost({ [`GET ${API}/config`]: { available: true, config: CONFIG } });
     renderRotation();
-    await user.click(await screen.findByRole('button', { name: 'Criar rotação no Splunk' }));
-    expect(await screen.findByText(/Rotação criada \(rtg-1\)/)).toBeTruthy();
-    expect(host.writes()[0]![1]).toBe(`${API}/rotation`);
+    await screen.findByRole('table', { name: 'Horários de cobertura' });
+    expect(screen.queryByRole('button', { name: /criar rotação|verificar rotação/i })).toBeNull();
+    expect(screen.queryByText('Rotação no Splunk')).toBeNull();
   });
 
   it('a routing key não fica mais na etapa Rotação', async () => {

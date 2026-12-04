@@ -109,7 +109,7 @@ describe('applyPolicy: criar', () => {
         { timeoutMinutes: 10, usernames: ['fabio', 'fatima'] },
       ],
     });
-    const saved = t.writes.find((w) => w.sql.includes('update team_config'))!;
+    const saved = t.writes.find((w) => w.sql.includes('escalation_policy'))!;
     expect(saved.params).toContain('pol-novo');
     expect(t.provider.updatePolicySteps).not.toHaveBeenCalled();
   });
@@ -233,6 +233,45 @@ describe('policy com a rotation do plugin', () => {
     expect(hasCustomEntries(policy, 'rtg-1')).toBe(false);
     expect(hasCustomEntries(policy, 'rtg-2')).toBe(true);
     expect(hasCustomEntries(policy)).toBe(true);
+  });
+});
+
+describe('applyPolicy: rotation automática', () => {
+  it('cria a rotation do plugin antes dos passos e o passo 1 a aciona', async () => {
+    const t = setup({ splunk_team_slug: 'team-abc' });
+    const result = await applyPolicy(t.deps, 't1', { teamSlug: 'team-abc' });
+    expect(result).toMatchObject({ ok: true, created: true });
+    expect(t.provider.createRotation).toHaveBeenCalledTimes(1);
+    expect(t.provider.createPolicy).toHaveBeenCalledWith(
+      expect.objectContaining({ steps: [expect.objectContaining({ timeoutMinutes: 0, rotationSlug: 'rtg-novo' }), expect.anything()] }),
+    );
+  });
+
+  it('grava o time escolhido antes de criar a rotation (ela lê o time da configuração)', async () => {
+    const t = setup();
+    await applyPolicy(t.deps, 't1', { teamSlug: 'team-abc' });
+    const first = t.writes.find((w) => w.sql.includes('update team_config'))!;
+    expect(first.sql).toContain('splunk_team_slug');
+    expect(first.params).toContain('team-abc');
+  });
+
+  it('já com rotation salva: não cria outra', async () => {
+    const t = setup({ splunk_team_slug: 'team-abc', rotation_slug: 'rtg-1' });
+    await applyPolicy(t.deps, 't1', { teamSlug: 'team-abc' });
+    expect(t.provider.createRotation).not.toHaveBeenCalled();
+  });
+
+  it('falha ao criar a rotation não bloqueia a política: segue com o usuário base', async () => {
+    const t = setup(
+      { splunk_team_slug: 'team-abc' },
+      { createRotation: vi.fn(async () => { throw new ProviderError('invalid', 'Splunk recusou o pedido.', 400); }) },
+    );
+    const result = await applyPolicy(t.deps, 't1', { teamSlug: 'team-abc' });
+    expect(result).toMatchObject({ ok: true, created: true });
+    expect(t.provider.createPolicy).toHaveBeenCalledWith(
+      expect.objectContaining({ steps: [expect.not.objectContaining({ rotationSlug: expect.anything() }), expect.anything()] }),
+    );
+    expect(t.deps.logger.warn).toHaveBeenCalled();
   });
 });
 

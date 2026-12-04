@@ -1,5 +1,6 @@
 import type { PluginLogger, PluginSql } from '@plantao365/plugin-sdk';
 import { withProvisionLock } from './locks.js';
+import { applyRotation } from './rotation.js';
 import { getConfig, markRoutingKeyLinked, readSecrets, saveRoutingKey } from './config.js';
 import { defaultRoutingKey, ensureRoutingKey } from './routing-key.js';
 import type { SecretCipher } from './crypto.js';
@@ -171,6 +172,31 @@ export const applyPolicy = (deps: PolicyDeps, teamId: string, input: ApplyPolicy
     return result;
   });
 
+/**
+ * Garante a rotation do plugin antes de montar os passos: o passo 1 aciona a rotation. Melhor esforço:
+ * sem rotation (time ainda não escolhido, sem horário de plantão, falha no Splunk) a política segue com
+ * o usuário base e a próxima aplicação tenta de novo. O time escolhido é gravado antes porque a
+ * criação da rotation lê o time da configuração.
+ */
+async function ensureOwnRotation(deps: PolicyDeps, teamId: string, loaded: Loaded, teamSlug: string): Promise<string> {
+  if (loaded.rotationSlug) return loaded.rotationSlug;
+  if (!teamSlug) return '';
+  try {
+    if (teamSlug !== loaded.splunkTeamSlug) {
+      await deps.withSchema(
+        (tx) => tx`update team_config set splunk_team_name = '', splunk_team_slug = ${teamSlug},
+          updated_at = now() where team_id = ${teamId}`,
+      );
+    }
+    const result = await applyRotation(deps, teamId);
+    if (result.ok) return result.slug;
+    deps.logger.warn({ teamId, error: result.error }, 'Rotação do plugin não criada ao aplicar a política');
+  } catch (err) {
+    deps.logger.warn({ teamId, err }, 'Falha ao garantir a rotação do plugin ao aplicar a política');
+  }
+  return '';
+}
+
 async function doApplyPolicy(deps: PolicyDeps, teamId: string, input: ApplyPolicyInput): Promise<ApplyPolicyResult> {
   const loaded = await deps.withSchema(async (tx): Promise<Loaded | null> => {
     const config = await getConfig(tx, teamId);
@@ -229,6 +255,7 @@ async function doApplyPolicy(deps: PolicyDeps, teamId: string, input: ApplyPolic
     if (missing.length > 0) {
       return fail(422, 'fallback_user_missing', `Sem conta no Splunk (pelo e-mail): ${missing.join(', ')}.`);
     }
+    loaded.rotationSlug = await ensureOwnRotation(deps, teamId, loaded, teamSlug);
     const steps = buildSteps(loaded.baseUsername, fallbackUsernames, loaded.delay, loaded.rotationSlug);
 
     // Já existe uma policy com esse nome no time (criada numa execução que caiu antes de salvar o slug)?
