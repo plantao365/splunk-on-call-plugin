@@ -379,7 +379,20 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
         })),
       });
       if (!res.ok) await fail(res, 'a rotação');
-      // A resposta traz só o id numérico do grupo; o slug (rtg-...) vem da listagem do time.
+      // O Splunk responde 200 e descarta em silêncio o turno que ele não aceita (ex.: janela que cruza
+      // a meia-noite). Rotation sem turnos não escala ninguém: desfaz e falha para a próxima tentativa.
+      const created = await json<{ id?: number; shifts?: unknown[] }>(res);
+      if (Array.isArray(created.shifts) && created.shifts.length < input.shifts.length) {
+        if (created.id !== undefined) {
+          await request('DELETE', `/api-public/v1/teams/${encodeURIComponent(input.teamSlug)}/rotations/${created.id}`).catch(() => undefined);
+        }
+        throw new ProviderError(
+          'invalid',
+          `Splunk descartou turnos da rotação (${created.shifts.length} de ${input.shifts.length} criados).`,
+          res.status,
+        );
+      }
+      // A resposta traz o id numérico do grupo; o slug (rtg-...) vem da listagem do time.
       const groups = await this.listRotations(input.teamSlug);
       const slug = groups.find((g) => g.label === input.label)?.slug;
       if (!slug) throw new ProviderError('unavailable', 'Splunk não devolveu o slug da rotação.', res.status);

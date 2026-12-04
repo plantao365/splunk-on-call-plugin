@@ -101,6 +101,24 @@ describe('rotations e routing key', () => {
     expect(shift.mask.time).toEqual([{ start: { hour: 18, minute: 0 }, end: { hour: 8, minute: 0 } }]);
   });
 
+  it('desfaz e falha se o Splunk descartar turnos da rotation', async () => {
+    const { provider, calls } = setup([
+      { status: 200, body: { id: 9, label: 'x', shifts: [] } },
+      { status: 200, body: {} },
+    ]);
+    await expect(
+      provider.createRotation({
+        teamSlug: 'team-a',
+        label: 'x',
+        shifts: [
+          { label: 'Noite', timezone: 'America/Sao_Paulo', start: 1_700_000_000_000, duration: 7, days: ['m'], startTime: { hour: 18, minute: 0 }, endTime: { hour: 8, minute: 0 }, usernames: ['base'] },
+        ],
+      }),
+    ).rejects.toThrow(/descartou turnos/);
+    expect(calls[1]!.url).toBe('https://api.victorops.com/api-public/v1/teams/team-a/rotations/9');
+    expect(calls[1]!.init.method).toBe('DELETE');
+  });
+
   it('falha se o Splunk não listar a rotation criada', async () => {
     const { provider } = setup([
       { status: 200, body: {} },
