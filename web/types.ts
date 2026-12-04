@@ -88,6 +88,15 @@ export interface SplunkStatus {
   lastSuccessAt?: string | null;
   /** Sem sucesso há mais de 12 h com a integração ativa. */
   stale?: boolean;
+  /** Plantão de hoje na escala publicada (para o alerta da Visão geral). */
+  onCall?: {
+    hasShiftToday: boolean;
+    activeNow: boolean;
+    /** Início do próximo plantão na janela de leitura; null = nenhum. */
+    nextShiftAt: string | null;
+    /** Cobertura do Splunk esvaziada por falta de escala (só o fallback é acionado). */
+    coverageReleased: boolean;
+  };
 }
 
 export const formatDateTime = (iso: string) =>

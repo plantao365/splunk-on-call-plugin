@@ -117,6 +117,31 @@ describe('rotations e routing key', () => {
     await expect(provider.deleteRotation('team-a', { slug: 'rtg-2' })).resolves.toBeUndefined();
   });
 
+  it('POST sem turnos na resposta: confere pela listagem, apaga pelo groupId e falha se faltarem turnos', async () => {
+    const { provider, calls } = setup([
+      { status: 200, body: { groupId: 55 } },
+      { status: 200, body: { rotationGroups: [{ groupId: 55, slug: 'rtg-9', label: 'x', shifts: [{}] }] } },
+      { status: 200, body: {} },
+    ]);
+    const shift = { label: 'Noite', timezone: 'America/Sao_Paulo', start: 1_700_000_000_000, duration: 7, days: ['m' as const], startTime: { hour: 18, minute: 0 }, endTime: { hour: 8, minute: 0 }, usernames: ['base'] };
+    await expect(provider.createRotation({ teamSlug: 'team-a', label: 'x', shifts: [shift, shift, shift, shift] })).rejects.toThrow(
+      /1 de 4 criados/,
+    );
+    expect(calls[2]!.url).toBe('https://api.victorops.com/api-public/v1/teams/team-a/rotations/55');
+    expect(calls[2]!.init.method).toBe('DELETE');
+  });
+
+  it('lê o id numérico do grupo em groupId (formato real do Splunk) e apaga por ele', async () => {
+    const { provider, calls } = setup([
+      { status: 200, body: { rotationGroups: [{ groupId: 167883, slug: 'rtg-1', label: 'A', shifts: [{}] }] } },
+      { status: 200, body: {} },
+    ]);
+    const [group] = await provider.listRotations('team-a');
+    expect(group).toEqual({ slug: 'rtg-1', label: 'A', id: 167883, shiftCount: 1 });
+    await provider.deleteRotation('team-a', group!);
+    expect(calls[1]!.url).toBe('https://api.victorops.com/api-public/v1/teams/team-a/rotations/167883');
+  });
+
   it('desfaz e falha se o Splunk descartar turnos da rotation', async () => {
     const { provider, calls } = setup([
       { status: 200, body: { id: 9, label: 'x', shifts: [] } },

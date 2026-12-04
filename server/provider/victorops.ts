@@ -359,13 +359,14 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
     async listRotations(teamSlug) {
       const res = await request('GET', `/api-public/v1/teams/${encodeURIComponent(teamSlug)}/rotations`);
       if (!res.ok) await fail(res, 'as rotações');
-      const data = await json<{ rotationGroups?: { id?: number; slug?: string; label?: string; shifts?: unknown }[] }>(res);
+      const data = await json<{ rotationGroups?: { groupId?: number; id?: number; slug?: string; label?: string; shifts?: unknown }[] }>(res);
       return (data.rotationGroups ?? [])
-        .filter((g): g is { id?: number; slug: string; label?: string; shifts?: unknown } => Boolean(g.slug))
+        .filter((g): g is { groupId?: number; id?: number; slug: string; label?: string; shifts?: unknown } => Boolean(g.slug))
         .map((g) => ({
           slug: g.slug,
           label: g.label ?? '',
-          ...(typeof g.id === 'number' ? { id: g.id } : {}),
+          // O Splunk devolve o id numérico do grupo em `groupId` (o DELETE só aceita ele, não o slug).
+          ...(typeof (g.groupId ?? g.id) === 'number' ? { id: (g.groupId ?? g.id) as number } : {}),
           ...(Array.isArray(g.shifts) ? { shiftCount: g.shifts.length } : {}),
         }));
     },
@@ -393,10 +394,11 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
       if (!res.ok) await fail(res, 'a rotação');
       // O Splunk responde 200 e descarta em silêncio o turno que ele não aceita (ex.: janela que cruza
       // a meia-noite). Rotation sem turnos não escala ninguém: desfaz e falha para a próxima tentativa.
-      const created = await json<{ id?: number; shifts?: unknown[] }>(res);
+      const created = await json<{ groupId?: number; id?: number; shifts?: unknown[] }>(res);
+      const createdId = created.groupId ?? created.id;
       if (Array.isArray(created.shifts) && created.shifts.length < input.shifts.length) {
-        if (created.id !== undefined) {
-          await request('DELETE', `/api-public/v1/teams/${encodeURIComponent(input.teamSlug)}/rotations/${created.id}`).catch(() => undefined);
+        if (createdId !== undefined) {
+          await request('DELETE', `/api-public/v1/teams/${encodeURIComponent(input.teamSlug)}/rotations/${createdId}`).catch(() => undefined);
         }
         throw new ProviderError(
           'invalid',
@@ -406,9 +408,21 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
       }
       // A resposta traz o id numérico do grupo; o slug (rtg-...) vem da listagem do time.
       const groups = await this.listRotations(input.teamSlug);
-      const slug = groups.find((g) => g.label === input.label)?.slug;
-      if (!slug) throw new ProviderError('unavailable', 'Splunk não devolveu o slug da rotação.', res.status);
-      return slug;
+      const group = groups.find((g) => g.label === input.label);
+      if (!group) throw new ProviderError('unavailable', 'Splunk não devolveu o slug da rotação.', res.status);
+      // A resposta do POST nem sempre traz os turnos: confere pela listagem e desfaz se faltarem.
+      if (group.shiftCount !== undefined && group.shiftCount < input.shifts.length) {
+        const id = group.id ?? createdId;
+        if (id !== undefined) {
+          await request('DELETE', `/api-public/v1/teams/${encodeURIComponent(input.teamSlug)}/rotations/${id}`).catch(() => undefined);
+        }
+        throw new ProviderError(
+          'invalid',
+          `Splunk descartou turnos da rotação (${group.shiftCount} de ${input.shifts.length} criados).`,
+          res.status,
+        );
+      }
+      return group.slug;
     },
 
     async listRoutingKeys() {
