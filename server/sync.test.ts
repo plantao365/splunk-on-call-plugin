@@ -119,7 +119,10 @@ interface World {
   locked?: boolean;
   shifts?: { starts_at: Date; ends_at: Date; user_id: string; name: string; email: string }[];
   hadShifts?: boolean;
-  managed?: { public_id: string; starts_at: Date; ends_at: Date; assigned_username: string }[];
+  managed?: { public_id: string; starts_at: Date; ends_at: Date; assigned_username: string; base_username?: string }[];
+  /** Membros que recebem no horário comercial (policy única). */
+  people?: { id: string; name: string; email: string }[];
+  peopleFail?: boolean;
 }
 
 /** Banco falso: responde por trecho do SQL e registra escritas. */
@@ -143,6 +146,10 @@ function fakeWorld(world: World) {
       return Promise.resolve([{ id: 'f1', email: 'fallback@x.com', name: 'Fábio' }]);
     }
     if (sql.includes('from teams')) return Promise.resolve([{ name: 'Infra' }]);
+    if (sql.includes('from team_parameters')) return Promise.resolve([{ include_pending: false }]);
+    if (sql.includes('from team_members')) {
+      return world.peopleFail ? Promise.reject(new Error('db fora')) : Promise.resolve(world.people ?? []);
+    }
     writes.push({ sql, params });
     if (sql.includes('insert into sync_runs')) return Promise.resolve([{ id: 'run-1' }]);
     return Promise.resolve([]);
@@ -646,5 +653,97 @@ describe('syncTeam com rotação das pessoas', () => {
     const result = await syncTeam(t.deps, 't1', 'scheduled');
     expect(t.provider.createOverride).toHaveBeenCalledTimes(2);
     expect(result.status).toBe('success');
+  });
+});
+
+describe('syncTeam com policy única', () => {
+  const EXCEPTION = shift('2026-12-04T15:00:00Z', '2026-12-05T11:00:00Z'); // sexta 12h às 8h de sábado, plantonista ana
+  const rowOf = (s: Shift) => ({ starts_at: s.startsAt, ends_at: s.endsAt, user_id: s.userId, name: s.userName, email: s.email });
+  const unifiedConfig = () =>
+    configRow({ people_rotation: true, unified_policy: true, splunk_team_slug: 'team-a', rotation_slug: 'rtg-old' });
+  const PEOPLE = [
+    { id: 'u-bia', name: 'Bia', email: 'bia@x.com' },
+    { id: 'u-cris', name: 'Cris', email: 'cris@x.com' },
+  ];
+  const linkedPolicy = {
+    getPolicy: vi.fn(async () => ({
+      slug: 'pol-abc',
+      steps: [{ timeoutMinutes: 0, entries: [{ type: 'rotation_group' as const, username: null, rotationSlug: 'rtg-novo' }] }],
+    })),
+  };
+  const MEMBER_WINDOW = { start: '2026-12-04T15:00:00.000Z', end: '2026-12-04T21:00:00.000Z' };
+
+  it('membros entram na rotação e a exceção no horário comercial vira override sobre cada membro', async () => {
+    const t = setup({ config: unifiedConfig(), shifts: [rowOf(EXCEPTION)], people: PEOPLE }, linkedPolicy);
+    const result = await syncTeam(t.deps, 't1', 'scheduled');
+
+    const rotation = vi.mocked(t.provider.createRotation).mock.calls[0]![0];
+    expect(rotation.shifts.filter((s) => s.label.startsWith('Comercial')).map((s) => s.usernames)).toEqual([['bia'], ['cris']]);
+    expect(t.provider.createOverride).toHaveBeenCalledWith({ username: 'bia', ...MEMBER_WINDOW });
+    expect(t.provider.createOverride).toHaveBeenCalledWith({ username: 'cris', ...MEMBER_WINDOW });
+    expect(t.provider.createOverride).toHaveBeenCalledWith(expect.objectContaining({ username: 'plantao365-base' }));
+    expect(result.status).toBe('success');
+  });
+
+  it('idempotente: overrides de membro já criados são mantidos, nada é recriado nem apagado', async () => {
+    const t = setup(
+      {
+        config: unifiedConfig(),
+        shifts: [rowOf(EXCEPTION)],
+        people: PEOPLE,
+        managed: [
+          { public_id: 'o-bia', starts_at: new Date(MEMBER_WINDOW.start), ends_at: new Date(MEMBER_WINDOW.end), assigned_username: 'ana', base_username: 'bia' },
+          { public_id: 'o-cris', starts_at: new Date(MEMBER_WINDOW.start), ends_at: new Date(MEMBER_WINDOW.end), assigned_username: 'ana', base_username: 'cris' },
+          { public_id: 'o-base', starts_at: EXCEPTION.startsAt, ends_at: EXCEPTION.endsAt, assigned_username: 'ana', base_username: 'plantao365-base' },
+        ],
+      },
+      linkedPolicy,
+    );
+    await syncTeam(t.deps, 't1', 'scheduled');
+    expect(t.provider.createOverride).not.toHaveBeenCalled();
+    expect(t.provider.deleteOverride).not.toHaveBeenCalled();
+  });
+
+  it('falha ao carregar os membros: a execução falha e nada muda no Splunk', async () => {
+    const t = setup({ config: unifiedConfig(), shifts: [rowOf(EXCEPTION)], peopleFail: true }, linkedPolicy);
+    const result = await syncTeam(t.deps, 't1', 'scheduled');
+    expect(result.status).toBe('failed');
+    expect(t.provider.createRotation).not.toHaveBeenCalled();
+    expect(t.provider.createOverride).not.toHaveBeenCalled();
+    expect(t.provider.deleteOverride).not.toHaveBeenCalled();
+  });
+
+  it('falha ao criar a rotação: não apaga overrides de membro já criados', async () => {
+    const t = setup(
+      {
+        config: unifiedConfig(),
+        shifts: [rowOf(EXCEPTION)],
+        people: PEOPLE,
+        managed: [
+          { public_id: 'o-bia', starts_at: new Date(MEMBER_WINDOW.start), ends_at: new Date(MEMBER_WINDOW.end), assigned_username: 'ana', base_username: 'bia' },
+        ],
+      },
+      { ...linkedPolicy, createRotation: vi.fn(async () => { throw new ProviderError('invalid', 'recusado', 400); }) },
+    );
+    const result = await syncTeam(t.deps, 't1', 'scheduled');
+    expect(result.status).toBe('failed');
+    expect(t.provider.deleteOverride).not.toHaveBeenCalled();
+  });
+
+  it('policy que o plugin não consegue religar: falha com mensagem clara, sem alterar a policy', async () => {
+    const t = setup(
+      { config: unifiedConfig(), shifts: [rowOf(EXCEPTION)], people: PEOPLE },
+      {
+        getPolicy: vi.fn(async () => ({
+          slug: 'pol-abc',
+          steps: [{ timeoutMinutes: 0, entries: [{ type: 'webhook' as const, username: null }] }],
+        })),
+      },
+    );
+    const result = await syncTeam(t.deps, 't1', 'scheduled');
+    expect(result.status).toBe('failed');
+    expect(result.message).toContain('Policy não religada');
+    expect(t.provider.updatePolicySteps).not.toHaveBeenCalled();
+    expect(t.provider.createOverride).not.toHaveBeenCalled();
   });
 });

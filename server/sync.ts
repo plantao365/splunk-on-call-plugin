@@ -313,10 +313,9 @@ export async function syncTeam(
       // Policy única: os membros que recebem no horário comercial entram na rotation, um turno cada.
       let unifiedMembers: UnifiedMember[] = [];
       if (config.unifiedPolicy) {
-        unifiedMembers = await loadUnifiedMembers(deps, provider, teamId).catch((err) => {
-          deps.logger.warn({ teamId, error: messageOf(err) }, 'Membros do horário comercial não carregados');
-          return [];
-        });
+        // Sem a lista de membros a rotation seria recriada sem eles e os overrides de membro seriam apagados:
+        // falha a execução inteira (nada muda) e a próxima repete do mesmo ponto.
+        unifiedMembers = await loadUnifiedMembers(deps, provider, teamId);
       }
       const people = await ensurePeopleRotation(
         deps,
@@ -340,14 +339,21 @@ export async function syncTeam(
         }
         if (config.unifiedPolicy) {
           // O passo 1 da policy precisa apontar para a rotation (a jornada de trabalho antiga o trocava por usuários).
-          const linked = await policyUsesRotation(provider, config.escalationPolicy, people.slug).catch(() => true);
+          const linked = await policyUsesRotation(provider, config.escalationPolicy, people.slug);
           if (!linked) {
-            await applyPolicy(deps, teamId, {});
-            changed = true;
+            const relinked = await applyPolicy(deps, teamId, {});
+            if (!relinked.ok) {
+              throw new ProviderError('invalid', `Policy não religada à rotação: ${relinked.message}`);
+            }
+            if (!relinked.unchanged) changed = true;
           }
           const memberOverrides = await unifiedOverrides(deps, teamId, config, people.plan.deviations, unifiedMembers, startedAt);
           overrides = [...overrides, ...memberOverrides];
         }
+      } else if (config.unifiedPolicy) {
+        // Na policy única os overrides de membro dependem da rotation: não há como cobrir sem ela, e seguir
+        // apagaria os overrides já criados (e os recriaria na execução seguinte).
+        throw new ProviderError('unavailable', `Rotação da policy única não atualizada: ${people.message}`);
       } else {
         // Sem a rotation de pessoas, os overrides cobrem tudo, como sem a opção.
         deps.logger.warn({ teamId, error: people.error }, 'Rotação com as pessoas não atualizada: overrides cobrem todos os plantões');
