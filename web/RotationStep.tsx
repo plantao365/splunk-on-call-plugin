@@ -1,7 +1,12 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api, FormSection } from '@plantao365/web-sdk';
-import { apiPath, SCHEDULE_TIMES_PATH, tabPath, type SplunkConfig } from './types';
+import { apiPath, SCHEDULE_TIMES_PATH, tabPath, type RoutingMode, type SplunkConfig } from './types';
+
+const MODE_LABEL: Record<RoutingMode, string> = {
+  business: 'horário comercial (time todo)',
+  oncall: 'plantão (plantonista e fallback)',
+};
 
 /** Etapa Rotação: horários (lidos do cadastro de escala), criação no Splunk. */
 export function RotationStep({ config, onChange }: { config: SplunkConfig; onChange(config: SplunkConfig): void }) {
@@ -20,6 +25,33 @@ export function RotationStep({ config, onChange }: { config: SplunkConfig; onCha
       // erro exibido pelo toast do host
     } finally {
       setRemoteBusy(false);
+    }
+  };
+
+  const [businessBusy, setBusinessBusy] = useState(false);
+  const bh = config.businessHours;
+
+  const setBusinessHours = async (enabled: boolean) => {
+    setBusinessBusy(true);
+    try {
+      const result = await api.put<{ enabled: boolean; policySlug: string; mode: RoutingMode | null }>(
+        apiPath('/business-hours'),
+        { enabled },
+        { successMessage: enabled ? 'Horário comercial ligado.' : 'Horário comercial desligado.' },
+      );
+      onChange({
+        ...config,
+        businessHours: {
+          enabled: result.enabled,
+          policySlug: result.policySlug,
+          appliedMode: result.mode,
+          currentMode: config.businessHours.currentMode,
+        },
+      });
+    } catch {
+      // erro exibido pelo toast do host
+    } finally {
+      setBusinessBusy(false);
     }
   };
 
@@ -91,6 +123,49 @@ export function RotationStep({ config, onChange }: { config: SplunkConfig; onCha
             </div>
           </div>
         )}
+      </FormSection>
+      <FormSection
+        title="Horário comercial"
+        description="No expediente, a chamada toca para o time todo ao mesmo tempo. Fora dele, em fins de semana e feriados, só o plantonista e o fallback."
+      >
+        {config.escalationPolicy === '' || config.splunkTeamSlug === '' ? (
+          <p className="muted">
+            Crie a política do plantão em <Link to={tabPath('config', 'team')}>Time e política</Link> antes.
+          </p>
+        ) : (
+          <div className="ui-fields">
+            <div className="ui-field ui-field--wide">
+              {bh.enabled
+                ? `Ligado (${bh.policySlug}). Agora vale ${bh.currentMode ? MODE_LABEL[bh.currentMode] : '—'}.`
+                : 'Desligado: a routing key aponta sempre para a política do plantão.'}
+              <span className="splunk-inline">
+                <button
+                  type="button"
+                  className="btn sm"
+                  disabled={businessBusy}
+                  onClick={() => void setBusinessHours(true)}
+                >
+                  {bh.enabled ? 'Atualizar membros' : 'Ligar horário comercial'}
+                </button>
+                {bh.enabled && (
+                  <button
+                    type="button"
+                    className="btn sm"
+                    disabled={businessBusy}
+                    onClick={() => void setBusinessHours(false)}
+                  >
+                    Desligar
+                  </button>
+                )}
+              </span>
+            </div>
+          </div>
+        )}
+        <p className="muted">
+          O expediente é o que sobra fora da janela do plantão acima, em dias úteis; feriados do cadastro de feriados
+          contam como plantão o dia todo. A routing key vira sozinha na troca de horário (conferida a cada minuto).
+          "Atualizar membros" reaplica o time na política do horário comercial quando alguém entra ou sai.
+        </p>
       </FormSection>
     </>
   );

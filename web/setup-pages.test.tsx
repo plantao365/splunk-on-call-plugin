@@ -37,6 +37,7 @@ const CONFIG: SplunkConfig = {
     routingKey: { set: true, hint: '••••3' },
   },
   routingKeyLinked: true,
+  businessHours: { enabled: false, policySlug: '', appliedMode: null, currentMode: 'business' },
   updatedAt: null,
 };
 
@@ -189,6 +190,44 @@ describe('etapa Rotação', () => {
     setupHost({ [`GET ${API}/config`]: { available: true, config: CONFIG } });
     renderRotation();
     expect(await screen.findByText(/Feriados e exceções por data não cabem na rotação/)).toBeTruthy();
+  });
+});
+
+describe('etapa Rotação: horário comercial', () => {
+  it('desligado: explica e liga pelo botão, mostrando o modo vigente', async () => {
+    const host = setupHost({
+      [`GET ${API}/config`]: { available: true, config: CONFIG },
+      [`PUT ${API}/business-hours`]: { enabled: true, policySlug: 'pol-comercial', mode: 'business' },
+    });
+    const user = userEvent.setup();
+    renderRotation();
+    expect(await screen.findByText(/Desligado: a routing key aponta sempre para a política do plantão/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Desligar' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Ligar horário comercial' }));
+    expect(await screen.findByText(/Ligado \(pol-comercial\)\. Agora vale horário comercial \(time todo\)/)).toBeTruthy();
+    expect(host.writes()[0]).toEqual(['PUT', `${API}/business-hours`, { enabled: true }]);
+  });
+
+  it('ligado: mostra o plantão vigente, atualiza membros e desliga', async () => {
+    const on = { enabled: true, policySlug: 'pol-comercial', appliedMode: 'oncall', currentMode: 'oncall' };
+    const host = setupHost({
+      [`GET ${API}/config`]: { available: true, config: { ...CONFIG, businessHours: on } },
+      [`PUT ${API}/business-hours`]: { enabled: false, policySlug: 'pol-comercial', mode: null },
+    });
+    const user = userEvent.setup();
+    renderRotation();
+    expect(await screen.findByText(/Agora vale plantão \(plantonista e fallback\)/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Atualizar membros' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Desligar' }));
+    expect(await screen.findByText(/Desligado: a routing key aponta sempre/)).toBeTruthy();
+    expect(host.writes()[0]).toEqual(['PUT', `${API}/business-hours`, { enabled: false }]);
+  });
+
+  it('sem política do plantão pede para criá-la antes', async () => {
+    setupHost({ [`GET ${API}/config`]: { available: true, config: { ...CONFIG, escalationPolicy: '' } } });
+    renderRotation();
+    expect(await screen.findByText(/Crie a política do plantão em/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Ligar horário comercial' })).toBeNull();
   });
 });
 

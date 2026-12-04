@@ -38,6 +38,7 @@ const EMPTY: SplunkConfig = {
     routingKey: { set: false, hint: null },
   },
   routingKeyLinked: false,
+  businessHours: { enabled: false, policySlug: '', appliedMode: null, currentMode: 'business' },
   updatedAt: null,
 };
 const CONFIGURED: SplunkConfig = {

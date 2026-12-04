@@ -1,7 +1,8 @@
 import type { PluginTx } from '@plantao365/plugin-sdk';
 import { maskSecret, type SecretCipher } from './crypto.js';
 import { DEFAULT_HORIZON_DAYS, MAX_HORIZON_DAYS, MAX_OFFSET_MINUTES } from './refresh.js';
-import { loadCoverage, type CoverageGroup } from './coverage.js';
+import { loadCoverage, loadWeekdayHours, type CoverageGroup } from './coverage.js';
+import { loadHolidays, routingModeAt, type RoutingMode } from './routing-mode.js';
 import { isRotationOutdated, readReminders, type ReminderRule } from './settings.js';
 
 /*
@@ -78,7 +79,19 @@ export interface ConfigDto {
   secrets: Record<SecretField, SecretState>;
   /** A routing key já foi confirmada apontando para a policy no Splunk (gravado na integração). */
   routingKeyLinked: boolean;
+  businessHours: BusinessHoursDto;
   updatedAt: string | null;
+}
+
+/** Horário comercial: policy do time todo e virada da routing key conforme os cadastros do Plantão365. */
+export interface BusinessHoursDto {
+  enabled: boolean;
+  /** Policy do horário comercial (slug `pol-...`); vazia = ainda não criada. */
+  policySlug: string;
+  /** Último modo aplicado à routing key; null = ainda não aplicado. */
+  appliedMode: RoutingMode | null;
+  /** Modo vigente agora, pelos horários e feriados do Plantão365; null sem integração. */
+  currentMode: RoutingMode | null;
 }
 
 interface Row {
@@ -103,6 +116,9 @@ interface Row {
   rotation_slug?: string;
   rotation_applied?: unknown;
   reminders?: unknown;
+  business_hours_enabled?: boolean;
+  business_policy?: string;
+  routing_mode?: RoutingMode | null;
   updated_at: Date;
 }
 
@@ -127,6 +143,7 @@ export const DEFAULT_CONFIG: ConfigDto = {
     routingKey: { set: false, hint: null },
   },
   routingKeyLinked: false,
+  businessHours: { enabled: false, policySlug: '', appliedMode: null, currentMode: null },
   updatedAt: null,
 };
 
@@ -241,7 +258,7 @@ export function parseConfigInput(body: unknown): { value?: ConfigInput; errors: 
   };
 }
 
-const toDto = (r: Row, coverage: CoverageGroup[] = []): ConfigDto => ({
+const toDto = (r: Row, coverage: CoverageGroup[] = [], currentMode: RoutingMode | null = null): ConfigDto => ({
   enabled: r.enabled,
   handoffOffsetMinutes: r.handoff_offset_minutes,
   horizonDays: r.horizon_days ?? DEFAULT_HORIZON_DAYS,
@@ -264,12 +281,20 @@ const toDto = (r: Row, coverage: CoverageGroup[] = []): ConfigDto => ({
     routingKey: { set: r.routing_key_enc !== null, hint: r.routing_key_hint },
   },
   routingKeyLinked: r.routing_key_linked_at != null && r.routing_key_enc !== null,
+  businessHours: {
+    enabled: r.business_hours_enabled === true,
+    policySlug: r.business_policy ?? '',
+    appliedMode: r.routing_mode ?? null,
+    currentMode,
+  },
   updatedAt: r.updated_at.toISOString(),
 });
 
 export async function getConfig(tx: PluginTx, teamId: string): Promise<ConfigDto> {
   const [row] = await tx<Row[]>`select * from team_config where team_id = ${teamId}`;
-  return row ? toDto(row, await loadCoverage(tx, teamId)) : DEFAULT_CONFIG;
+  if (!row) return DEFAULT_CONFIG;
+  const currentMode = routingModeAt(new Date(), await loadWeekdayHours(tx, teamId), await loadHolidays(tx));
+  return toDto(row, await loadCoverage(tx, teamId), currentMode);
 }
 
 export type SaveResult =

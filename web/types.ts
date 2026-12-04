@@ -169,7 +169,18 @@ export interface SplunkConfig {
   secrets: Record<SecretField, SecretState>;
   /** A integração já ligou a routing key à política no Splunk. */
   routingKeyLinked: boolean;
+  businessHours: BusinessHoursConfig;
   updatedAt: string | null;
+}
+
+export type RoutingMode = 'business' | 'oncall';
+
+/** Horário comercial: policy do time todo e virada da routing key pelos horários do Plantão365. */
+export interface BusinessHoursConfig {
+  enabled: boolean;
+  policySlug: string;
+  appliedMode: RoutingMode | null;
+  currentMode: RoutingMode | null;
 }
 
 /** Dias da semana com o mesmo horário de plantão (um turno da rotation). */
