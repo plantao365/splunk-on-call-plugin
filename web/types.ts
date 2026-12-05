@@ -12,11 +12,12 @@ export const PERMISSION = {
   runSync: `${PLUGIN_ID}.sync:run`,
 } as const;
 
-export type RunStatus = 'success' | 'partial' | 'failed' | 'skipped';
+export type RunStatus = 'running' | 'success' | 'partial' | 'failed' | 'skipped';
 export type RunTrigger = 'scheduled' | 'manual' | 'schedule-impact';
 export type AssignmentAction = 'created' | 'kept' | 'removed' | 'failed' | 'skipped' | 'deferred';
 
 export const STATUS_LABEL: Record<RunStatus, string> = {
+  running: 'Em andamento',
   success: 'Sucesso',
   partial: 'Parcial',
   failed: 'Falhou',
@@ -105,6 +106,7 @@ export const formatDateTime = (iso: string) =>
 /** Frase curta com o resultado, para o cartão de status. */
 export const runSummary = (run: Run): string => {
   const { created, removed, failed, skipped, deferred = 0 } = run.counts;
+  if (run.status === 'running') return 'Sincronização iniciada: lendo a escala e atualizando o Splunk. Pode levar alguns minutos.';
   if (run.status === 'failed') return run.errorMessage ?? 'Não foi possível trocar quem recebe a chamada.';
   if (run.status === 'skipped') return run.errorMessage ?? 'Nada a fazer.';
   const parts = [`${created} criado(s)`, `${removed} removido(s)`];

@@ -9,7 +9,8 @@ import type { SecretCipher } from './crypto.js';
 import { withProvisionLock } from './locks.js';
 import { applyPolicy } from './policy.js';
 import { removeBusinessPolicy } from './business-hours.js';
-import { loadWeekdayHours } from './coverage.js';
+import { loadCoverage, loadWeekdayHours } from './coverage.js';
+import { replaceRotation } from './rotation.js';
 import { ensurePeopleRotation, policyUsesRotation } from './rotation-people.js';
 import type { PlanShift } from './rotation-plan.js';
 import { buildMemberOverrides, loadAbsences, loadUnifiedMembers, type UnifiedMember } from './unified.js';
@@ -45,7 +46,8 @@ const HEARTBEAT_MS = 5 * 60_000;
 const PRUNE_MIN_AGE_MS = 10 * 60_000;
 
 export type SyncTrigger = 'scheduled' | 'manual' | 'schedule-impact';
-export type RunStatus = 'success' | 'partial' | 'failed' | 'skipped';
+/** `running`: registrada ao iniciar; vira o resultado quando a execução termina. */
+export type RunStatus = 'running' | 'success' | 'partial' | 'failed' | 'skipped';
 /** `deferred`: ficou para a próxima execução porque o tempo desta acabou (não é falha). */
 export type AssignmentAction = 'created' | 'kept' | 'removed' | 'failed' | 'skipped' | 'deferred';
 
@@ -145,6 +147,7 @@ export interface RunSummary {
 }
 
 interface Loaded {
+  runId: string;
   config: ConfigDto;
   secrets: { apiId: string; apiKey: string; routingKey: string | null };
   shifts: Shift[];
@@ -237,7 +240,19 @@ export async function syncTeam(
       return skipped('Integração desativada ou incompleta.');
     }
     const to = horizonEnd(startedAt, config.horizonDays);
+    // Travada a equipe, qualquer registro "em andamento" é de uma execução que caiu antes de terminar.
+    await tx`
+      update sync_runs
+      set status = 'failed', error_code = 'interrupted',
+          error_message = 'Execução interrompida antes de terminar.', finished_at = now()
+      where team_id = ${teamId} and status = 'running'`;
+    // A execução pode levar minutos: o histórico mostra que ela começou sem esperar o fim.
+    const [started] = await tx<{ id: string }[]>`
+      insert into sync_runs (team_id, trigger, period_start, period_end, status, started_at)
+      values (${teamId}, ${trigger}, ${localDateString(startedAt)}, ${localDateString(to)}, 'running', ${startedAt})
+      returning id::text as id`;
     return {
+      runId: started!.id,
       config,
       secrets,
       shifts: await loadShifts(tx, teamId, startedAt, to, config.handoffOffsetMinutes),
@@ -290,6 +305,22 @@ export async function syncTeam(
       if (!restored.ok) throw new ProviderError('unavailable', `Cobertura do Splunk não restaurada: ${restored.message}`);
       deps.logger.info({ teamId }, 'Escala publicada de novo: cobertura do Splunk restaurada');
       changed = true;
+    }
+
+    // Rotation só com o usuário base: a API não a atualiza, então horários novos recriam a rotation (senão a
+    // etapa Rotação ficaria em "Atenção" para sempre). Falha aqui não derruba a sincronização dos plantões.
+    if (!config.peopleRotation && config.rotationSlug && config.rotationOutdated && config.splunkTeamSlug) {
+      try {
+        const replaced = await withProvisionLock(deps, teamId, 'rotation', async () => {
+          const coverage = await deps.withSchema((tx) => loadCoverage(tx, teamId));
+          await replaceRotation(deps, provider!, teamId, config, coverage, { slug: config.rotationSlug }, startedAt);
+          return true;
+        });
+        if (replaced === true) changed = true;
+      } catch (err) {
+        if (err instanceof ProviderError && SYSTEMIC.includes(err.code)) throw err;
+        deps.logger.warn({ teamId, err: err instanceof Error ? err.message : 'unknown' }, 'Rotação desatualizada não recriada');
+      }
     }
 
     const usernames = new Map<string, string | null>();
@@ -512,21 +543,19 @@ export async function syncTeam(
     }
   }
 
-  // Fase C: grava o histórico, solta a trava e, se deu problema, avisa o fallback.
+  // Fase C: conclui o registro do histórico, solta a trava e, se deu problema, avisa o fallback.
   const finishedAt = deps.now();
-  const period = [localDateString(startedAt), localDateString(horizonEnd(startedAt, config.horizonDays))] as const;
   return deps.withSchema(async (tx): Promise<RunSummary> => {
     let fallbackApplied = false;
     if ((status === 'failed' || status === 'partial') && config.fallbackUserIds.length > 0) {
       fallbackApplied = (await notifyFallback(deps, tx, teamId, config, status, errorMessage, results, startedAt)) > 0;
     }
-    const [run] = await tx<{ id: string }[]>`
-      insert into sync_runs
-        (team_id, trigger, period_start, period_end, status, changed, fallback_applied,
-         assignments, error_code, error_message, started_at, finished_at)
-      values (${teamId}, ${trigger}, ${period[0]}, ${period[1]}, ${status}, ${changed}, ${fallbackApplied},
-              ${JSON.stringify(results)}::text::jsonb, ${errorCode}, ${errorMessage}, ${startedAt}, ${finishedAt})
-      returning id::text as id`;
+    await tx`
+      update sync_runs
+      set status = ${status}, changed = ${changed}, fallback_applied = ${fallbackApplied},
+          assignments = ${JSON.stringify(results)}::text::jsonb, error_code = ${errorCode},
+          error_message = ${errorMessage}, finished_at = ${finishedAt}
+      where id = ${loaded.runId}`;
     // Falha numa execução disparada por mudança na escala: pede nova tentativa daqui a ~1 hora.
     if (deferred > 0 && status !== 'failed') {
       // Continua o que sobrou logo (depois do debounce), sem esperar a releitura periódica.
@@ -558,7 +587,7 @@ export async function syncTeam(
       'Sincronização com o Splunk concluída',
     );
     return {
-      id: run!.id,
+      id: loaded.runId,
       status,
       trigger,
       changed,

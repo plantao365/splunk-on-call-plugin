@@ -47,7 +47,7 @@ export async function repointPolicy(
 }
 
 /** Data e hora de São Paulo, para o rótulo da rotation (o Splunk identifica pelo slug, o rótulo só informa). */
-const stampOf = (now: Date) => new Date(now.getTime() - 3 * 3600_000).toISOString().slice(0, 16).replace('T', ' ');
+export const stampOf = (now: Date) => new Date(now.getTime() - 3 * 3600_000).toISOString().slice(0, 16).replace('T', ' ');
 
 /**
  * Garante que a rotation do Splunk reflita o plano atual: se nada mudou (e ela existe), não faz nada; senão
