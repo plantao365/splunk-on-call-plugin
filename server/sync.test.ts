@@ -745,6 +745,17 @@ describe('syncTeam com policy única', () => {
     expect(t.provider.deleteOverride).not.toHaveBeenCalled();
   });
 
+  it('apaga a policy do horário comercial que sobrou (e não mexe nela de novo depois de apagada)', async () => {
+    const withBusiness = () => ({ ...unifiedConfig(), business_policy: 'pol-comercial', business_hours_enabled: false });
+    const t = setup({ config: withBusiness(), shifts: [rowOf(EXCEPTION)], people: PEOPLE }, linkedPolicy);
+    await syncTeam(t.deps, 't1', 'scheduled');
+    expect(t.provider.deletePolicy).toHaveBeenCalledWith('pol-comercial');
+
+    const again = setup({ config: unifiedConfig(), shifts: [rowOf(EXCEPTION)], people: PEOPLE }, linkedPolicy);
+    await syncTeam(again.deps, 't1', 'scheduled');
+    expect(again.provider.deletePolicy).not.toHaveBeenCalled();
+  });
+
   it('falha ao carregar os membros: a execução falha e nada muda no Splunk', async () => {
     const t = setup({ config: unifiedConfig(), shifts: [rowOf(EXCEPTION)], peopleFail: true }, linkedPolicy);
     const result = await syncTeam(t.deps, 't1', 'scheduled');

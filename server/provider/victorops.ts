@@ -27,6 +27,7 @@ import {
  *  - GET|POST /api-public/v1/teams/{team}/rotations                (rotations; cria com turnos)
  *  - POST /api-public/v1/org/routing-keys {routingKey,targets}     (routing key -> policy)
  *  - GET  /api-public/v1/overrides | /policies | /org/routing-keys (reconciliação antes de criar)
+ *  - DELETE /api-public/v1/policies/{policy}                       (apaga a policy do horário comercial)
  */
 
 const MIN_INTERVAL_MS = 550;
@@ -510,6 +511,12 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
       const { slug } = await json<{ slug?: string }>(res);
       if (!slug) throw new ProviderError('unavailable', 'Splunk não devolveu o slug da política.', res.status);
       return slug;
+    },
+
+    async deletePolicy(policySlug) {
+      const res = await request('DELETE', `/api-public/v1/policies/${encodeURIComponent(policySlug)}`);
+      if (res.status === 404) return;
+      if (!res.ok) await fail(res, 'a política de escalonamento');
     },
 
     async updatePolicySteps(policySlug, steps) {

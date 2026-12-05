@@ -53,6 +53,41 @@ export async function pointRoutingKey(
   return 'updated';
 }
 
+export type RemovePolicyResult = { ok: true; deleted: boolean; message?: string } | Failure;
+
+/**
+ * Apaga a policy do horário comercial que o plugin criou (policy única). Só apaga com o horário comercial já
+ * desligado e sem routing key apontando para ela; senão deixa como está e diz o motivo. Idempotente: sem policy
+ * registrada, não faz nada; 404 no Splunk conta como já apagada.
+ */
+export const removeBusinessPolicy = (deps: BusinessDeps, teamId: string): Promise<RemovePolicyResult> =>
+  withProvisionLock(deps, teamId, 'business-hours', async (): Promise<RemovePolicyResult> => {
+    const connected = await connect(deps, teamId, { needTeam: false });
+    if (!connected.ok) return connected;
+    const { provider, config } = connected.conn;
+    const slug = config.businessHours.policySlug;
+    if (!slug) return { ok: true, deleted: false };
+    if (config.businessHours.enabled || slug === config.escalationPolicy) {
+      return { ok: true, deleted: false, message: 'Horário comercial ainda ligado: a policy não foi apagada.' };
+    }
+    try {
+      const inUse = (await provider.listRoutingKeys()).some((k) => k.policySlugs.includes(slug));
+      if (inUse) {
+        return { ok: true, deleted: false, message: 'Uma routing key ainda aponta para a policy do horário comercial: não foi apagada.' };
+      }
+      await provider.deletePolicy(slug);
+      await deps.withSchema(
+        (tx) => tx`update team_config set business_policy = '', routing_mode = null, routing_attempt_at = null,
+          updated_at = now() where team_id = ${teamId}`,
+      );
+      deps.logger.info({ teamId, slug }, 'Policy do horário comercial apagada (policy única)');
+      return { ok: true, deleted: true };
+    } catch (err) {
+      if (err instanceof ProviderError) return fromProviderError(err);
+      throw err;
+    }
+  });
+
 export type BusinessResult = { ok: true; policySlug: string; enabled: boolean; mode: RoutingMode | null } | Failure;
 
 /** Liga (cria/atualiza a policy do time todo e vira a key pelo horário) ou desliga o horário comercial. */
@@ -71,6 +106,9 @@ async function doSetBusinessHours(deps: BusinessDeps, teamId: string, enabled: b
   if (!connected.ok) return connected;
   const { provider, config, routingKey: savedKey } = connected.conn;
   if (!config.escalationPolicy) return failure(422, 'config_incomplete', 'Crie a política do plantão antes.');
+  if (enabled && config.unifiedPolicy) {
+    return failure(409, 'unified_policy_on', 'A policy única está ligada: desligue-a antes de usar o horário comercial por virada de key.');
+  }
   const key = await resolveKey(deps, teamId, savedKey);
 
   try {

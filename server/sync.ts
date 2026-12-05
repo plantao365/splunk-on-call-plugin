@@ -8,6 +8,7 @@ import { getConfig, readSecrets, type ConfigDto } from './config.js';
 import type { SecretCipher } from './crypto.js';
 import { withProvisionLock } from './locks.js';
 import { applyPolicy } from './policy.js';
+import { removeBusinessPolicy } from './business-hours.js';
 import { loadCoverage, loadWeekdayHours } from './coverage.js';
 import { replaceRotation } from './rotation.js';
 import { ensurePeopleRotation, policyUsesRotation } from './rotation-people.js';
@@ -378,6 +379,13 @@ export async function syncTeam(
             }
             if (!relinked.unchanged) changed = true;
           }
+          // Policy do horário comercial que sobrou da virada por key: apaga (idempotente; falha só é registrada).
+          if (config.businessHours.policySlug) {
+            const removed = await removeBusinessPolicy({ ...deps, now: () => startedAt }, teamId).catch(() => null);
+            if (removed && !removed.ok) {
+              deps.logger.warn({ teamId, error: removed.message }, 'Policy do horário comercial não apagada');
+            }
+          }
           const memberOverrides = await unifiedOverrides(deps, teamId, config, people.plan.deviations, unifiedMembers, startedAt);
           overrides = [...overrides, ...memberOverrides];
         }
@@ -619,7 +627,7 @@ async function unifiedOverrides(
       to,
     ),
   }));
-  return buildMemberOverrides({ hours, members, deviations, absences, now, horizonDays: config.horizonDays }).map((o) => ({
+  return buildMemberOverrides({ hours, members, deviations, absences, now, horizonDays: config.horizonDays, baseUsername: config.baseUsername }).map((o) => ({
     shift: { startsAt: o.start, endsAt: o.end, userId: o.member.userId, userName: o.member.name, email: '' },
     username: o.replacement,
     baseUsername: o.member.username,

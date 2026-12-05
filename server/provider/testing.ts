@@ -16,6 +16,7 @@ export const extraProviderFakes = (): Pick<
   | 'listRoutingKeys'
   | 'listOverrides'
   | 'listPolicies'
+  | 'deletePolicy'
 > => ({
   findUserByEmail: vi.fn(async (email: string) => ({ username: email.split('@')[0]!, verified: true })),
   inviteUser: vi.fn(async () => undefined),
@@ -29,4 +30,5 @@ export const extraProviderFakes = (): Pick<
   listRoutingKeys: vi.fn(async () => []),
   listOverrides: vi.fn(async () => []),
   listPolicies: vi.fn(async () => []),
+  deletePolicy: vi.fn(async () => undefined),
 });
