@@ -22,6 +22,18 @@ describe('buildPeoplePlan com membros', () => {
     expect(comercial[0]!.days).toEqual(['m', 't', 'w', 'th', 'f']);
   });
 
+  it('usuário base que também é membro não ganha cobertura base (aparece uma vez só)', () => {
+    const plan = buildPeoplePlan({ hours: HOURS(), shifts: [], baseUsername: 'ana', now: NOW, horizonDays: 14, members: ['ana', 'bia'] });
+    expect(plan.shifts.some((s) => s.label.startsWith('Cobertura base'))).toBe(false);
+    const ana = plan.shifts.filter((s) => s.usernames.includes('ana') && s.label.startsWith('Comercial'));
+    expect(ana).toHaveLength(1);
+  });
+
+  it('usuário base fora dos membros mantém a cobertura base', () => {
+    const plan = buildPeoplePlan({ hours: HOURS(), shifts: [], baseUsername: 'base', now: NOW, horizonDays: 14, members: ['ana'] });
+    expect(plan.shifts.some((s) => s.label.startsWith('Cobertura base'))).toBe(true);
+  });
+
   it('sem membros não cria turno de horário comercial', () => {
     const plan = buildPeoplePlan({ hours: HOURS(), shifts: [], baseUsername: 'base', now: NOW, horizonDays: 14 });
     expect(plan.shifts.some((s) => s.label.startsWith('Comercial'))).toBe(false);
@@ -43,6 +55,12 @@ describe('buildMemberOverrides', () => {
     expect(out.every((o) => o.replacement === 'dino')).toBe(true);
     expect(out[0]!.start).toEqual(sp('2026-12-08T08:00'));
     expect(out[0]!.end).toEqual(sp('2026-12-08T18:00'));
+  });
+
+  it('usuário base que também é membro não ganha override de membro (o do plantão sobre a base já o cobre)', () => {
+    const holiday: PlanShift = { startsAt: sp('2026-12-08T08:00'), endsAt: sp('2026-12-09T08:00'), username: 'dino' };
+    const out = buildMemberOverrides({ ...base, members: [ana, bia], deviations: [holiday], absences: [], baseUsername: 'ana' });
+    expect(out.map((o) => o.member.username)).toEqual(['bia']);
   });
 
   it('plantonista que também é membro não substitui a si mesmo', () => {

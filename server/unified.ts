@@ -94,6 +94,8 @@ export interface MemberOverridesInput {
   absences: Absence[];
   now: Date;
   horizonDays: number;
+  /** Usuário base: quando é também membro, o override do plantão sobre ele já cobre o horário comercial. */
+  baseUsername?: string;
 }
 
 /** Overrides sobre os membros no horário comercial. Função pura. */
@@ -118,7 +120,7 @@ export function buildMemberOverrides(input: MemberOverridesInput): MemberOverrid
         const end = Math.min(slot.end, dev.endsAt.getTime());
         if (end - start < MIN_OVERRIDE_MS) continue;
         for (const member of members) {
-          if (member.username === dev.username) continue;
+          if (member.username === dev.username || member.username === input.baseUsername) continue;
           out.push({ start: new Date(start), end: new Date(end), member, replacement: dev.username });
         }
       }

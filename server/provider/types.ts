@@ -162,6 +162,8 @@ export interface OnCallProvider {
   /** Policies da organização com o time de cada uma. */
   listPolicies(): Promise<PolicySummary[]>;
   getPolicy(policySlug: string): Promise<PolicyInfo>;
+  /** Apaga a policy; 404 conta como já apagada. */
+  deletePolicy(policySlug: string): Promise<void>;
   /** Cria a policy e devolve o slug. */
   createPolicy(input: { name: string; teamSlug: string; steps: PolicyStep[] }): Promise<string>;
   /** Substitui TODOS os passos da policy. */

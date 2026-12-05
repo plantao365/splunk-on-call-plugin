@@ -14,7 +14,7 @@ import { connect, inviteMember, listMemberLinks, listTeamUsers } from './members
 import { listReminderLog, runReminders, type ReminderDeps } from './reminders.js';
 import { applyRotation, linkRoutingKey } from './rotation.js';
 import { fillSplunkTeamName } from './team-name.js';
-import { runBusinessRouting, setBusinessHours, type BusinessDeps } from './business-hours.js';
+import { removeBusinessPolicy, runBusinessRouting, setBusinessHours, type BusinessDeps } from './business-hours.js';
 import {
   isSlug,
   isUsername,
@@ -415,10 +415,13 @@ export default definePlugin({
         return c.json({ error: 'validation_error', message: 'Informe se a policy única está ligada.' }, 422);
       }
       const enabled = body.enabled;
+      let businessPolicy: Awaited<ReturnType<typeof removeBusinessPolicy>> | null = null;
       if (enabled) {
         // A routing key volta para a policy do plantão e a virada por horário sai de cena.
         const off = await setBusinessHours({ ...syncDeps(cipher), now: () => new Date() }, teamId, false);
         if (!off.ok) return c.json({ error: off.error, message: off.message }, off.status);
+        // A policy do horário comercial deixa de ter uso: apaga (a sincronização tenta de novo se falhar aqui).
+        businessPolicy = await removeBusinessPolicy({ ...syncDeps(cipher), now: () => new Date() }, teamId);
       }
       await ctx.withSchema(
         (tx) =>
@@ -431,6 +434,7 @@ export default definePlugin({
       await audit(c, teamId, 'policy.unified', { enabled });
       return c.json({
         enabled,
+        businessPolicyRemoved: businessPolicy?.ok ? businessPolicy.deleted : false,
         message: enabled ? 'Policy única ligada.' : 'Policy única desligada.',
       });
     });

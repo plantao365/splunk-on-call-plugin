@@ -225,7 +225,8 @@ export function buildPeoplePlan(input: PlanInput): PeoplePlan {
   const memberList = [...new Set(input.members ?? [])];
   for (const g of gapsByKey.values()) {
     const days = g.days.sort((a, b) => order.indexOf(a) - order.indexOf(b)).map((d) => WEEK_CODE[d]!);
-    shifts.push(base(`Cobertura base ${hhmm(g.from)}-${hhmm(g.to)}`, days, g.from, g.to));
+    // O usuário base já tem turno de membro quando é também um membro: um segundo turno o listaria duas vezes.
+    if (!memberList.includes(baseUsername)) shifts.push(base(`Cobertura base ${hhmm(g.from)}-${hhmm(g.to)}`, days, g.from, g.to));
     // Policy única: no horário comercial cada membro tem o próprio turno (turnos sobrepostos tocam todos).
     for (const username of memberList) {
       shifts.push({ ...base(`Comercial ${hhmm(g.from)}-${hhmm(g.to)} (${username})`, days, g.from, g.to), usernames: [username] });
