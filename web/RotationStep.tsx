@@ -191,7 +191,7 @@ export function RotationStep({ config, onChange }: { config: SplunkConfig; onCha
                 <button
                   type="button"
                   className="btn sm"
-                  disabled={businessBusy}
+                  disabled={businessBusy || config.unifiedPolicy}
                   onClick={() => void setBusinessHours(true)}
                 >
                   {bh.enabled ? 'Atualizar membros' : 'Ligar horário comercial'}
@@ -209,6 +209,9 @@ export function RotationStep({ config, onChange }: { config: SplunkConfig; onCha
               </span>
             </div>
           </div>
+        )}
+        {config.unifiedPolicy && (
+          <p className="muted">Com a policy única ligada o horário comercial vai na própria rotação; esta opção fica indisponível.</p>
         )}
         <p className="muted">
           O expediente é o que sobra fora da janela do plantão acima, em dias úteis; feriados do cadastro de feriados

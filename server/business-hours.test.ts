@@ -1,7 +1,14 @@
 import { randomBytes } from 'node:crypto';
 import type { PluginSql } from '@plantao365/plugin-sdk';
 import { describe, expect, it, vi } from 'vitest';
-import { buildBusinessSteps, pointRoutingKey, runBusinessRouting, setBusinessHours, type BusinessDeps } from './business-hours.js';
+import {
+  buildBusinessSteps,
+  pointRoutingKey,
+  removeBusinessPolicy,
+  runBusinessRouting,
+  setBusinessHours,
+  type BusinessDeps,
+} from './business-hours.js';
 import { createSecretCipher, parseKeyring } from './crypto.js';
 import { ProviderError, type OnCallProvider, type RoutingKeyInfo } from './provider/types.js';
 import { extraProviderFakes } from './provider/testing.js';
@@ -217,6 +224,49 @@ describe('setBusinessHours: desligar', () => {
     );
     expect(await setBusinessHours(deps, 't1', false)).toMatchObject({ ok: false });
     expect(writes.some((w) => w.sql.includes('business_hours_enabled = false'))).toBe(false);
+  });
+});
+
+describe('setBusinessHours com policy única', () => {
+  it('ligar o horário comercial com a policy única ligada é recusado', async () => {
+    const { deps, provider } = setup({ unified_policy: true });
+    expect(await setBusinessHours(deps, 't1', true)).toMatchObject({ ok: false, status: 409, error: 'unified_policy_on' });
+    expect(provider.createPolicy).not.toHaveBeenCalled();
+  });
+});
+
+describe('removeBusinessPolicy', () => {
+  const off = { business_hours_enabled: false, business_policy: 'pol-comercial' };
+
+  it('apaga a policy do horário comercial e limpa o registro', async () => {
+    const { deps, provider, writes } = setup(off);
+    expect(await removeBusinessPolicy(deps, 't1')).toEqual({ ok: true, deleted: true });
+    expect(provider.deletePolicy).toHaveBeenCalledWith('pol-comercial');
+    expect(writes.some((w) => w.sql.includes("business_policy = ''"))).toBe(true);
+  });
+
+  it('idempotente: sem policy registrada não chama o Splunk', async () => {
+    const { deps, provider } = setup({ business_policy: '' });
+    expect(await removeBusinessPolicy(deps, 't1')).toEqual({ ok: true, deleted: false });
+    expect(provider.deletePolicy).not.toHaveBeenCalled();
+  });
+
+  it('routing key ainda aponta para ela: não apaga', async () => {
+    const { deps, provider } = setup(off, { listRoutingKeys: vi.fn(async () => [{ routingKey: 'rk', policySlugs: ['pol-comercial'] }]) });
+    expect(await removeBusinessPolicy(deps, 't1')).toMatchObject({ ok: true, deleted: false });
+    expect(provider.deletePolicy).not.toHaveBeenCalled();
+  });
+
+  it('horário comercial ainda ligado: não apaga', async () => {
+    const { deps, provider } = setup({ business_hours_enabled: true, business_policy: 'pol-comercial' });
+    expect(await removeBusinessPolicy(deps, 't1')).toMatchObject({ ok: true, deleted: false });
+    expect(provider.deletePolicy).not.toHaveBeenCalled();
+  });
+
+  it('falha no Splunk: devolve o erro e mantém o registro para tentar de novo', async () => {
+    const { deps, writes } = setup(off, { deletePolicy: vi.fn(async () => Promise.reject(new ProviderError('unavailable', 'fora'))) });
+    expect(await removeBusinessPolicy(deps, 't1')).toMatchObject({ ok: false });
+    expect(writes.some((w) => w.sql.includes("business_policy = ''"))).toBe(false);
   });
 });
 

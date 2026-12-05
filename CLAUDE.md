@@ -55,3 +55,14 @@ Tela Membros (`MembersPage.tsx`) foi entregue fora do padrão e corrigida depois
 ## Git
 
 - Commits Gitmoji + Conventional Commits (`✨ feat(web): ...`), assunto até 100 caracteres. Não edite `CHANGELOG.md` à mão. Nunca commite credenciais.
+
+## Releases (semantic-release)
+
+- O gitmoji do commit define a versão: `✨ feat` (minor) e `🐛 fix` (patch) publicam; `♻️ refactor` e `🔧 chore` não geram versão. Se o usuário espera versão nova ou atualização local, ao menos um commit do PR deve ser feat/fix.
+- Depois do merge, acompanhe o workflow de release até o fim e confirme que a tag e o pacote `.p365` foram publicados antes de dar como concluído.
+
+## Mapa de repositórios
+
+- Telas do plugin (config, membros, badges, histórico de avisos, StatusPage) vivem aqui; o core (API, SDK, web, kernel) é o repo `plantao360`.
+- Evento novo consumido pelo plugin (ex.: `schedule.*`) exige mudança no core também; atualize a lista de eventos em `server/events.test.ts` e a do core.
+- Rode `npm run typecheck && npm test` antes do push.
