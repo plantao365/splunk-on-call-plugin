@@ -1,3 +1,8 @@
+# [v1.21.1](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.21.0...v1.21.1) (2026-12-05)
+
+## 🐛 Bug Fixes
+- [`6cab700`](https://github.com/plantao365/splunk-on-call-plugin/commit/6cab700)  fix(policy): policy única apaga a policy do horário comercial e não duplica o usuário base
+
 # [v1.21.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.20.0...v1.21.0) (2026-12-04)
 
 ## ✨ New Features
