@@ -281,3 +281,87 @@
     animation-duration: 2s;
   }
 }
+
+.plg-splunk-on-call .splunk-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plg-splunk-on-call .splunk-tag {
+  padding: 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  font-size: 13px;
+}
+
+.plg-splunk-on-call .splunk-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.plg-splunk-on-call .splunk-mode[data-selected] {
+  border-color: var(--text);
+}
+
+.plg-splunk-on-call .splunk-mode-hint {
+  display: block;
+  font-size: 12px;
+}
+
+.plg-splunk-on-call .splunk-preview {
+  display: grid;
+  gap: var(--space);
+}
+
+.plg-splunk-on-call .splunk-preview-label {
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.plg-splunk-on-call .splunk-bar {
+  display: flex;
+  height: 20px;
+  overflow: hidden;
+  border-radius: var(--radius);
+}
+
+.plg-splunk-on-call .splunk-bar-seg--oncall {
+  background: var(--accent);
+}
+
+.plg-splunk-on-call .splunk-bar-seg--all {
+  background: var(--success);
+}
+
+.plg-splunk-on-call .splunk-bar-seg--base {
+  background: var(--border-strong);
+}
+
+.plg-splunk-on-call .splunk-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.plg-splunk-on-call .splunk-legend-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 2px;
+}

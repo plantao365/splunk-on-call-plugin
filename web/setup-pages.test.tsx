@@ -149,19 +149,20 @@ describe('etapa Rotação', () => {
   it('mostra os horários vindos da escala, somente leitura, com link para editá-los', async () => {
     setupHost({ [`GET ${API}/config`]: { available: true, config: CONFIG } });
     renderRotation();
-    const table = await screen.findByRole('table', { name: 'Horários de cobertura' });
-    expect(table.textContent).toContain('Seg, Ter, Qua, Qui, Sex');
-    expect(table.textContent).toContain('18:00');
-    expect(table.textContent).toContain('07:59');
+    const tags = await screen.findByRole('list', { name: 'Horários de cobertura' });
+    expect(tags.textContent).toContain('Seg, Ter, Qua, Qui, Sex · 18:00 a 08:00');
+    expect(tags.textContent).toContain('Sáb, Dom · 08:00 a 07:59');
     expect(screen.queryByLabelText('Início (dias de semana)')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Salvar' })).toBeNull();
-    expect(screen.getByRole('link', { name: /Horário do plantão/ }).getAttribute('href')).toBe('/schedule-admin?tab=times');
+    expect(screen.getByRole('link', { name: /Editar horário do plantão/ }).getAttribute('href')).toBe(
+      '/schedule-admin?tab=times',
+    );
   });
 
   it('a rotação é criada ao aplicar a política: sem seção nem botão de criar na etapa', async () => {
     setupHost({ [`GET ${API}/config`]: { available: true, config: CONFIG } });
     renderRotation();
-    await screen.findByRole('table', { name: 'Horários de cobertura' });
+    await screen.findByRole('list', { name: 'Horários de cobertura' });
     expect(screen.queryByRole('button', { name: /criar rotação|verificar rotação/i })).toBeNull();
     expect(screen.queryByText('Rotação no Splunk')).toBeNull();
   });
@@ -169,7 +170,7 @@ describe('etapa Rotação', () => {
   it('a routing key não fica mais na etapa Rotação', async () => {
     setupHost({ [`GET ${API}/config`]: { available: true, config: CONFIG } });
     renderRotation();
-    await screen.findByRole('table', { name: 'Horários de cobertura' });
+    await screen.findByRole('list', { name: 'Horários de cobertura' });
     expect(screen.queryByLabelText('Routing key')).toBeNull();
   });
 
@@ -184,48 +185,134 @@ describe('etapa Rotação', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('Teams > Rotations');
   });
 
-  it('feriado e exceções são explicados como override, não como turno da rotação', async () => {
+  it('feriado e exceções são explicados como override, atrás do botão de ajuda', async () => {
     setupHost({ [`GET ${API}/config`]: { available: true, config: CONFIG } });
+    const user = userEvent.setup();
     renderRotation();
-    expect(await screen.findByText(/Feriados e exceções por data não cabem na rotação/)).toBeTruthy();
+    expect(screen.queryByText(/Feriados e exceções por data não cabem na rotação/)).toBeNull();
+    await user.click(await screen.findByRole('button', { name: 'Feriados e exceções por data' }));
+    expect(screen.getByRole('dialog').textContent).toContain('Feriados e exceções por data não cabem na rotação');
+    await user.click(screen.getByRole('button', { name: 'Fechar' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('a prévia descreve quem toca em cada janela e muda com o modo escolhido', async () => {
+    setupHost({ [`GET ${API}/config`]: { available: true, config: CONFIG } });
+    const user = userEvent.setup();
+    renderRotation();
+    const weekdays = await screen.findByRole('img', { name: /^Seg, Ter, Qua, Qui, Sex:/ });
+    expect(weekdays.getAttribute('aria-label')).toContain('Usuário base 08:00 a 18:00');
+    await user.click(screen.getByRole('radio', { name: /Plantão e horário comercial/ }));
+    expect(screen.getByRole('img', { name: /^Seg, Ter, Qua, Qui, Sex:/ }).getAttribute('aria-label')).toContain(
+      'Time todo 08:00 a 18:00',
+    );
+    expect(screen.getByRole('img', { name: /^Sáb, Dom:/ }).getAttribute('aria-label')).toBe(
+      'Sáb, Dom: Plantonista 00:00 a 24:00',
+    );
   });
 });
 
-describe('etapa Rotação: horário comercial', () => {
-  it('desligado: explica e liga pelo botão, mostrando o modo vigente', async () => {
+describe('etapa Rotação: modo de chamada', () => {
+  it('só plantão em uso: nada a aplicar até escolher outro modo', async () => {
+    setupHost({ [`GET ${API}/config`]: { available: true, config: CONFIG } });
+    const user = userEvent.setup();
+    renderRotation();
+    await screen.findByRole('radio', { name: /Só plantão/ });
+    expect((screen.getByRole('radio', { name: /Só plantão/ }) as HTMLInputElement).checked).toBe(true);
+    const apply = screen.getByRole('button', { name: 'Aplicar modo' }) as HTMLButtonElement;
+    expect(apply.disabled).toBe(true);
+    await user.click(screen.getByRole('radio', { name: /Plantão e horário comercial/ }));
+    expect(apply.disabled).toBe(false);
+  });
+
+  it('escolher não grava: só aplica depois de confirmar o efeito', async () => {
     const host = setupHost({
       [`GET ${API}/config`]: { available: true, config: CONFIG },
       [`PUT ${API}/business-hours`]: { enabled: true, policySlug: 'pol-comercial', mode: 'business' },
     });
     const user = userEvent.setup();
     renderRotation();
-    expect(await screen.findByText(/Desligado: a routing key aponta sempre para a política do plantão/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Desligar' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Ligar horário comercial' }));
-    expect(await screen.findByText(/Ligado \(pol-comercial\)\. Agora vale horário comercial \(time todo\)/)).toBeTruthy();
+    await user.click(await screen.findByRole('radio', { name: /Plantão e horário comercial/ }));
+    await user.click(screen.getByRole('button', { name: 'Aplicar modo' }));
+    expect(host.writes()).toHaveLength(0);
+    expect(screen.getByRole('dialog').textContent).toContain('a routing key vira sozinha na troca de horário');
+    await user.click(screen.getByRole('button', { name: 'Aplicar' }));
+    expect(await screen.findByText(/Horário comercial ligado \(pol-comercial\)\. Agora vale horário comercial \(time todo\)/)).toBeTruthy();
+    expect(host.writes()).toEqual([['PUT', `${API}/business-hours`, { enabled: true }]]);
+  });
+
+  it('horário comercial ligado: mostra o plantão vigente e atualiza membros', async () => {
+    const on = { enabled: true, policySlug: 'pol-comercial', appliedMode: 'oncall', currentMode: 'oncall' };
+    const host = setupHost({
+      [`GET ${API}/config`]: { available: true, config: { ...CONFIG, businessHours: on } },
+      [`PUT ${API}/business-hours`]: { enabled: true, policySlug: 'pol-comercial', mode: 'oncall' },
+    });
+    const user = userEvent.setup();
+    renderRotation();
+    expect(await screen.findByText(/Agora vale plantão \(plantonista e fallback\)/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Atualizar membros' }));
+    await waitFor(() => expect(host.writes()).toHaveLength(1));
     expect(host.writes()[0]).toEqual(['PUT', `${API}/business-hours`, { enabled: true }]);
   });
 
-  it('ligado: mostra o plantão vigente, atualiza membros e desliga', async () => {
-    const on = { enabled: true, policySlug: 'pol-comercial', appliedMode: 'oncall', currentMode: 'oncall' };
+  it('do horário comercial para só plantão: desliga o horário comercial', async () => {
+    const on = { enabled: true, policySlug: 'pol-comercial', appliedMode: 'business', currentMode: 'business' };
     const host = setupHost({
       [`GET ${API}/config`]: { available: true, config: { ...CONFIG, businessHours: on } },
       [`PUT ${API}/business-hours`]: { enabled: false, policySlug: 'pol-comercial', mode: null },
     });
     const user = userEvent.setup();
     renderRotation();
-    expect(await screen.findByText(/Agora vale plantão \(plantonista e fallback\)/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Atualizar membros' })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Desligar' }));
-    expect(await screen.findByText(/Desligado: a routing key aponta sempre/)).toBeTruthy();
+    await user.click(await screen.findByRole('radio', { name: /Só plantão/ }));
+    await user.click(screen.getByRole('button', { name: 'Aplicar modo' }));
+    await user.click(screen.getByRole('button', { name: 'Aplicar' }));
+    await waitFor(() => expect(host.writes()).toHaveLength(1));
     expect(host.writes()[0]).toEqual(['PUT', `${API}/business-hours`, { enabled: false }]);
+    expect(await screen.findByText(/\(em uso\)/)).toBeTruthy();
+    expect((screen.getByRole('radio', { name: /Só plantão/ }) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('para policy única: liga e trava a rotação com as pessoas', async () => {
+    const host = setupHost({
+      [`GET ${API}/config`]: { available: true, config: CONFIG },
+      [`PUT ${API}/unified-policy`]: { enabled: true },
+    });
+    const user = userEvent.setup();
+    renderRotation();
+    await user.click(await screen.findByRole('radio', { name: /Policy única/ }));
+    await user.click(screen.getByRole('button', { name: 'Aplicar modo' }));
+    await user.click(screen.getByRole('button', { name: 'Aplicar' }));
+    expect(await screen.findByText('Obrigatória na policy única.')).toBeTruthy();
+    expect(host.writes()).toEqual([['PUT', `${API}/unified-policy`, { enabled: true }]]);
+    const people = screen.getByRole('checkbox', { name: /Mostrar as pessoas na rotação/ }) as HTMLInputElement;
+    expect(people.checked).toBe(true);
+    expect(people.disabled).toBe(true);
+  });
+
+  it('da policy única para horário comercial: desliga a policy única e liga o horário comercial', async () => {
+    const host = setupHost({
+      [`GET ${API}/config`]: { available: true, config: { ...CONFIG, unifiedPolicy: true, peopleRotation: true } },
+      [`PUT ${API}/unified-policy`]: { enabled: false },
+      [`PUT ${API}/business-hours`]: { enabled: true, policySlug: 'pol-comercial', mode: 'business' },
+    });
+    const user = userEvent.setup();
+    renderRotation();
+    await user.click(await screen.findByRole('radio', { name: /Plantão e horário comercial/ }));
+    await user.click(screen.getByRole('button', { name: 'Aplicar modo' }));
+    await user.click(screen.getByRole('button', { name: 'Aplicar' }));
+    await waitFor(() => expect(host.writes()).toHaveLength(2));
+    expect(host.writes()).toEqual([
+      ['PUT', `${API}/unified-policy`, { enabled: false }],
+      ['PUT', `${API}/business-hours`, { enabled: true }],
+    ]);
+    expect(await screen.findByText(/Horário comercial ligado \(pol-comercial\)/)).toBeTruthy();
   });
 
   it('sem política do plantão pede para criá-la antes', async () => {
     setupHost({ [`GET ${API}/config`]: { available: true, config: { ...CONFIG, escalationPolicy: '' } } });
     renderRotation();
     expect(await screen.findByText(/Crie a política do plantão em/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Ligar horário comercial' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Aplicar modo' })).toBeNull();
   });
 });
 
@@ -473,7 +560,7 @@ describe('ReminderForm', () => {
 });
 
 describe('etapa Rotação: rotação com as pessoas', () => {
-  it('desligada: explica e liga pelo botão', async () => {
+  it('desligada: explica e liga pela caixa', async () => {
     const host = setupHost({
       [`GET ${API}/config`]: { available: true, config: CONFIG },
       [`PUT ${API}/people-rotation`]: { enabled: true },
@@ -481,12 +568,12 @@ describe('etapa Rotação: rotação com as pessoas', () => {
     const user = userEvent.setup();
     renderRotation();
     expect(await screen.findByText(/Desligada: a rotação tem só o usuário base/)).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Ligar rotação com as pessoas' }));
+    await user.click(screen.getByRole('checkbox', { name: /Mostrar as pessoas na rotação/ }));
     expect(await screen.findByText(/Ligada: a rotação tem o plantonista de cada semana/)).toBeTruthy();
     expect(host.writes()[0]).toEqual(['PUT', `${API}/people-rotation`, { enabled: true }]);
   });
 
-  it('ligada: desliga pelo botão', async () => {
+  it('ligada: desliga pela caixa', async () => {
     const host = setupHost({
       [`GET ${API}/config`]: { available: true, config: { ...CONFIG, peopleRotation: true } },
       [`PUT ${API}/people-rotation`]: { enabled: false },
@@ -494,37 +581,8 @@ describe('etapa Rotação: rotação com as pessoas', () => {
     const user = userEvent.setup();
     renderRotation();
     expect(await screen.findByText(/Ligada: a rotação tem o plantonista de cada semana/)).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Desligar' }));
+    await user.click(screen.getByRole('checkbox', { name: /Mostrar as pessoas na rotação/ }));
     expect(await screen.findByText(/Desligada: a rotação tem só o usuário base/)).toBeTruthy();
     expect(host.writes()[0]).toEqual(['PUT', `${API}/people-rotation`, { enabled: false }]);
-  });
-});
-
-describe('etapa Rotação: policy única', () => {
-  it('desligada: liga pelo botão e mostra o estado ligado', async () => {
-    const host = setupHost({
-      [`GET ${API}/config`]: { available: true, config: CONFIG },
-      [`PUT ${API}/unified-policy`]: { enabled: true },
-    });
-    const user = userEvent.setup();
-    renderRotation();
-    expect(await screen.findByText(/Desligada: o horário comercial usa a policy do time todo/)).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Ligar policy única' }));
-    expect(await screen.findByText(/Ligada: a routing key fica sempre na policy do plantão/)).toBeTruthy();
-    expect(host.writes()[0]).toEqual(['PUT', `${API}/unified-policy`, { enabled: true }]);
-  });
-
-  it('ligada: desliga pelo botão', async () => {
-    const host = setupHost({
-      [`GET ${API}/config`]: { available: true, config: { ...CONFIG, unifiedPolicy: true, peopleRotation: true } },
-      [`PUT ${API}/unified-policy`]: { enabled: false },
-    });
-    const user = userEvent.setup();
-    renderRotation();
-    expect(await screen.findByText(/Ligada: a routing key fica sempre na policy do plantão/)).toBeTruthy();
-    const buttons = screen.getAllByRole('button', { name: 'Desligar' });
-    await user.click(buttons[1]!);
-    expect(await screen.findByText(/Desligada: o horário comercial usa a policy do time todo/)).toBeTruthy();
-    expect(host.writes()[0]).toEqual(['PUT', `${API}/unified-policy`, { enabled: false }]);
   });
 });
