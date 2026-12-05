@@ -220,12 +220,17 @@ export function StatusPage() {
             </ul>
           )}
           {status.enabled && status.onCall && !status.onCall.hasShiftToday && (
-            <p className="alert" role="alert">
-              Sem plantão ativo para hoje: nenhum plantão publicado cobre esta data.{' '}
-              {status.onCall.coverageReleased
-                ? 'A cobertura do Splunk foi esvaziada e só o fallback é acionado.'
-                : 'Confira se há alguém de plantão no Splunk.'}
-              {status.onCall.nextShiftAt ? ` Próximo plantão: ${formatDateTime(status.onCall.nextShiftAt)}.` : ' Nenhum plantão publicado na janela de leitura.'}
+            <p className="alert splunk-alert" role="alert">
+              <span className="splunk-alert__icon" aria-hidden="true">
+                ⚠
+              </span>
+              <span>
+                Sem plantão ativo para hoje: nenhum plantão publicado cobre esta data.{' '}
+                {status.onCall.coverageReleased
+                  ? 'A cobertura do Splunk foi esvaziada e só o fallback é acionado.'
+                  : 'Confira se há alguém de plantão no Splunk.'}
+                {status.onCall.nextShiftAt ? ` Próximo plantão: ${formatDateTime(status.onCall.nextShiftAt)}.` : ' Nenhum plantão publicado na janela de leitura.'}
+              </span>
             </p>
           )}
           {status.enabled && status.onCall?.hasShiftToday && (

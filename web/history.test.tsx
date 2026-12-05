@@ -117,7 +117,7 @@ describe('alerta de plantão de hoje', () => {
   it('sem plantão hoje e cobertura esvaziada: alerta com o motivo e o próximo plantão', async () => {
     withOnCall({ hasShiftToday: false, activeNow: false, nextShiftAt: '2026-12-10T21:00:00.000Z', coverageReleased: true });
     renderAt('/ext/splunk-on-call');
-    const alert = await screen.findByText(/Sem plantão ativo para hoje/);
+    const alert = (await screen.findByText(/Sem plantão ativo para hoje/)).closest('[role="alert"]') as HTMLElement;
     expect(alert.getAttribute('role')).toBe('alert');
     expect(alert.textContent).toContain('só o fallback é acionado');
     expect(alert.textContent).toContain('Próximo plantão:');
@@ -126,7 +126,7 @@ describe('alerta de plantão de hoje', () => {
   it('sem plantão hoje e nada na janela: avisa que não há plantão publicado', async () => {
     withOnCall({ hasShiftToday: false, activeNow: false, nextShiftAt: null, coverageReleased: false });
     renderAt('/ext/splunk-on-call');
-    const alert = await screen.findByText(/Sem plantão ativo para hoje/);
+    const alert = (await screen.findByText(/Sem plantão ativo para hoje/)).closest('[role="alert"]') as HTMLElement;
     expect(alert.textContent).toContain('Nenhum plantão publicado na janela de leitura');
   });
 
