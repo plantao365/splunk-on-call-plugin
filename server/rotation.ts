@@ -1,12 +1,13 @@
 import { withProvisionLock } from './locks.js';
 import { connect, failure, fromProviderError, type Failure, type IntegrationDeps } from './members.js';
-import { ProviderError, type RotationShiftInput, type WeekDay } from './provider/types.js';
+import { ProviderError, type OnCallProvider, type RotationInfo, type RotationShiftInput, type WeekDay } from './provider/types.js';
 import { TIME_ZONE } from './refresh.js';
 import { markRoutingKeyLinked, saveRoutingKey } from './config.js';
 import { ensureRoutingKey } from './routing-key.js';
 import { loadCoverage, type CoverageGroup } from './coverage.js';
 import { isRotationOutdated, rotationSnapshot, saveRotationSlug } from './settings.js';
-import { applyPeopleRotation } from './rotation-people.js';
+import { applyPeopleRotation, repointPolicy, stampOf } from './rotation-people.js';
+import type { ConfigDto } from './config.js';
 
 /*
  * Rotation do plugin no Splunk. Ela só define a JANELA de cobertura (os horários do plantão por dia
@@ -56,6 +57,46 @@ export function buildShifts(coverage: CoverageGroup[], baseUsername: string, now
   });
 }
 
+/**
+ * Horários mudaram: a API pública não atualiza rotation, então cria a nova, religa a policy a ela, guarda o
+ * retrato e só então apaga a antiga. Sem a policy apontando para a antiga (passo que o plugin não entende),
+ * desfaz a nova e falha: apagar a antiga deixaria a policy sem rotation.
+ */
+export async function replaceRotation(
+  deps: Pick<IntegrationDeps, 'withSchema' | 'logger'>,
+  provider: OnCallProvider,
+  teamId: string,
+  config: ConfigDto,
+  coverage: CoverageGroup[],
+  old: Pick<RotationInfo, 'slug' | 'id'>,
+  now: Date,
+): Promise<string> {
+  const shifts = buildShifts(coverage, config.baseUsername, now);
+  if (shifts.length === 0) throw new ProviderError('invalid', 'A equipe não tem horário de plantão cadastrado.');
+  const teamName = await deps.withSchema(
+    async (tx) => (await tx<{ name: string }[]>`select name from teams where id = ${teamId}`)[0]?.name ?? 'equipe',
+  );
+  const label = `Plantão365 - ${teamName} (${stampOf(now)})`.slice(0, 100);
+  const slug = await provider.createRotation({ teamSlug: config.splunkTeamSlug, label, shifts });
+  const moved = config.escalationPolicy
+    ? await repointPolicy(provider, config.escalationPolicy, old.slug, slug)
+    : false;
+  if (!moved) {
+    const created = (await provider.listRotations(config.splunkTeamSlug).catch(() => [])).find((r) => r.slug === slug);
+    if (created) await provider.deleteRotation(config.splunkTeamSlug, created).catch(() => undefined);
+    throw new ProviderError('invalid', 'A policy não aponta para a rotação anterior: ajuste os turnos no Splunk.');
+  }
+  await deps.withSchema((tx) => saveRotationSlug(tx, teamId, slug, rotationSnapshot(coverage, config.baseUsername)));
+  await provider.deleteRotation(config.splunkTeamSlug, old).catch((err) => {
+    deps.logger.warn(
+      { teamId, slug: old.slug, err: err instanceof Error ? err.message : 'unknown' },
+      'Rotação anterior não apagada: fica órfã',
+    );
+  });
+  deps.logger.info({ teamId, slug }, 'Rotação do Splunk recriada com os horários novos');
+  return slug;
+}
+
 export type RotationResult =
   | { ok: true; slug: string; created: boolean; outdated: boolean; recreated?: boolean }
   | Failure;
@@ -90,7 +131,10 @@ async function doApplyRotation(deps: IntegrationDeps, teamId: string, now: Date)
   if (shifts.length === 0) return failure(422, 'validation_error', 'A equipe não tem horário de plantão cadastrado.');
 
   try {
-    let existing = (await provider.listRotations(config.splunkTeamSlug)).find((r) => r.label === label);
+    const listed = await provider.listRotations(config.splunkTeamSlug);
+    let existing =
+      (config.rotationSlug ? listed.find((r) => r.slug === config.rotationSlug) : undefined) ??
+      listed.find((r) => r.label === label);
     let recreated = false;
     if (existing?.shiftCount === 0) {
       deps.logger.warn({ teamId, slug: existing.slug }, 'Rotação do Splunk sem turnos: recriando');
@@ -103,8 +147,11 @@ async function doApplyRotation(deps: IntegrationDeps, teamId: string, now: Date)
         async (tx) => (await tx<{ rotation_applied: unknown }[]>`select rotation_applied from team_config where team_id = ${teamId}`)[0]?.rotation_applied,
       );
       await deps.withSchema((tx) => saveRotationSlug(tx, teamId, existing.slug));
-      const outdated = isRotationOutdated(applied, coverage, config.baseUsername);
-      return { ok: true, slug: existing.slug, created: false, outdated };
+      if (isRotationOutdated(applied, coverage, config.baseUsername)) {
+        const slug = await replaceRotation(deps, provider, teamId, config, coverage, existing, now);
+        return { ok: true, slug, created: true, outdated: false, recreated: true };
+      }
+      return { ok: true, slug: existing.slug, created: false, outdated: false };
     }
     let slug: string;
     try {

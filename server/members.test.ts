@@ -254,17 +254,41 @@ describe('rotation', () => {
     }
   });
 
-  it('avisa quando os horários mudaram depois da criação (sem endpoint de atualização)', async () => {
-    const applied = {
-      windows: [{ days: ['m', 't', 'w', 'th', 'f'], start: '19:00', end: '08:00' }],
-      baseUsername: 'base',
-    };
+  const OUTDATED = {
+    windows: [{ days: ['m', 't', 'w', 'th', 'f'], start: '19:00', end: '08:00' }],
+    baseUsername: 'base',
+  };
+  const STEP = (slug: string) => ({ timeoutMinutes: 5, entries: [{ type: 'rotation_group', username: null, rotationSlug: slug }] });
+
+  it('horários mudaram depois da criação: cria a rotação nova, religa a policy e apaga a antiga', async () => {
     const t = setup(
-      { rotation_slug: 'rtg-1', rotation_applied: applied },
-      { listRotations: vi.fn(async () => [{ slug: 'rtg-1', label: 'Plantão365 - Infra' }]) },
+      { rotation_slug: 'rtg-1', rotation_applied: OUTDATED },
+      {
+        listRotations: vi.fn(async () => [{ slug: 'rtg-1', label: 'Plantão365 - Infra', id: 7 }]),
+        getPolicy: vi.fn(async () => ({ slug: 'pol-abc', steps: [STEP('rtg-1')] })),
+        updatePolicySteps: vi.fn(async () => undefined),
+      },
     );
-    expect(await applyRotation(t.deps, 't1', NOW)).toEqual({ ok: true, slug: 'rtg-1', created: false, outdated: true });
-    expect(t.provider.createRotation).not.toHaveBeenCalled();
+    expect(await applyRotation(t.deps, 't1', NOW)).toEqual({ ok: true, slug: 'rtg-novo', created: true, outdated: false, recreated: true });
+    expect(t.provider.updatePolicySteps).toHaveBeenCalledWith('pol-abc', [{ timeoutMinutes: 5, usernames: [], rotationSlug: 'rtg-novo' }]);
+    expect(t.provider.deleteRotation).toHaveBeenCalledWith('team-a', expect.objectContaining({ slug: 'rtg-1', id: 7 }));
+    expect(t.writes.some((w) => w.includes('rotation_applied'))).toBe(true);
+  });
+
+  it('policy que não aponta para a rotação antiga: desfaz a nova, mantém a antiga e falha', async () => {
+    const t = setup(
+      { rotation_slug: 'rtg-1', rotation_applied: OUTDATED },
+      {
+        listRotations: vi.fn(async () => [
+          { slug: 'rtg-1', label: 'Plantão365 - Infra', id: 7 },
+          { slug: 'rtg-novo', label: 'Plantão365 - Infra (2026-12-02 12:00)', id: 8 },
+        ]),
+        getPolicy: vi.fn(async () => ({ slug: 'pol-abc', steps: [STEP('outra')] })),
+      },
+    );
+    expect(await applyRotation(t.deps, 't1', NOW)).toMatchObject({ ok: false });
+    expect(t.provider.deleteRotation).toHaveBeenCalledTimes(1);
+    expect(t.provider.deleteRotation).toHaveBeenCalledWith('team-a', expect.objectContaining({ slug: 'rtg-novo' }));
   });
 
   it('exige usuário base', async () => {

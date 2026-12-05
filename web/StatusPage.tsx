@@ -316,11 +316,13 @@ export function StatusPage() {
                         <span className={`splunk-badge splunk-badge--${last.status}`}>{STATUS_LABEL[last.status]}</span>
                       </td>
                       <td>
-                        {last.status === 'success' || last.status === 'partial'
-                          ? last.changed
-                            ? 'A troca de quem recebe a chamada foi aplicada. '
-                            : ''
-                          : 'Não foi possível trocar quem recebe a chamada. '}
+                        {last.status === 'running'
+                          ? ''
+                          : last.status === 'success' || last.status === 'partial'
+                            ? last.changed
+                              ? 'A troca de quem recebe a chamada foi aplicada. '
+                              : ''
+                            : 'Não foi possível trocar quem recebe a chamada. '}
                         {runSummary(last)}
                       </td>
                       <td className="ui-col-actions">
