@@ -1,3 +1,8 @@
+# [v1.21.2](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.21.1...v1.21.2) (2026-12-05)
+
+## 🐛 Bug Fixes
+- [`fc08bf7`](https://github.com/plantao365/splunk-on-call-plugin/commit/fc08bf7)  fix(sync): registra início da sincronização e recria rotação desatualizada
+
 # [v1.21.1](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.21.0...v1.21.1) (2026-12-05)
 
 ## 🐛 Bug Fixes
