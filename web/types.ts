@@ -188,6 +188,9 @@ export interface SplunkConfig {
 
 export type RoutingMode = 'business' | 'oncall';
 
+/** Modo de chamada escolhido na etapa Rotação. */
+export type CallMode = 'oncall' | 'business' | 'unified';
+
 /** Horário comercial: policy do time todo e virada da routing key pelos horários do Plantão365. */
 export interface BusinessHoursConfig {
   enabled: boolean;

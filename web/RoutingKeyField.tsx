@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api } from '@plantao365/web-sdk';
+import { InfoHint } from './InfoHint';
 import { apiPath, type SplunkConfig } from './types';
 
 /**
@@ -9,6 +10,7 @@ import { apiPath, type SplunkConfig } from './types';
 export function RoutingKeyField({ config, onChange }: { config: SplunkConfig; onChange(config: SplunkConfig): void }) {
   const [routingKey, setRoutingKey] = useState('');
   const [busy, setBusy] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const isSet = config.secrets.routingKey.set;
 
   const link = async () => {
@@ -35,7 +37,23 @@ export function RoutingKeyField({ config, onChange }: { config: SplunkConfig; on
 
   return (
     <div className="ui-field ui-field--wide">
-      <label htmlFor="splunk-routing-key">Routing key</label>
+      <span className="splunk-label-row">
+        <label htmlFor="splunk-routing-key">Routing key</label>
+        {isSet && (
+          <InfoHint
+            label="Sobre a routing key"
+            title="Sobre a routing key"
+            open={helpOpen}
+            onOpen={() => setHelpOpen(true)}
+            onClose={() => setHelpOpen(false)}
+          >
+            <p>
+              Criada junto com a política: é ela que leva os incidentes ao escalonamento. Só troque se o Splunk já usa
+              outra.
+            </p>
+          </InfoHint>
+        )}
+      </span>
       <span className="splunk-inline">
         <input
           id="splunk-routing-key"
@@ -56,11 +74,12 @@ export function RoutingKeyField({ config, onChange }: { config: SplunkConfig; on
           {routingKey.trim() === '' ? 'Ligar novamente' : 'Trocar routing key'}
         </button>
       </span>
-      <span>
-        {isSet
-          ? 'Criada junto com a política: é ela que leva os incidentes ao escalonamento. Só troque se o Splunk já usa outra.'
-          : 'Sem routing key a política só recebe incidentes escalados por outra política (aviso do Splunk). Informe um nome e ligue.'}
-      </span>
+      {!isSet && (
+        <span>
+          Sem routing key a política só recebe incidentes escalados por outra política (aviso do Splunk). Informe um
+          nome e ligue.
+        </span>
+      )}
     </div>
   );
 }
