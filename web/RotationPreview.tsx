@@ -72,7 +72,10 @@ export function RotationPreview({ groups, mode }: { groups: CoverageGroup[]; mod
                   key={s.from}
                   className={`splunk-bar-seg splunk-bar-seg--${s.who}`}
                   style={{ width: `${((s.to - s.from) / DAY) * 100}%` }}
-                />
+                  aria-hidden="true"
+                >
+                  {(s.to - s.from) / DAY >= 0.14 && WHO_LABEL[s.who]}
+                </span>
               ))}
             </div>
           </div>

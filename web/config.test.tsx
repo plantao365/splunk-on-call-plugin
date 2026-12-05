@@ -146,7 +146,7 @@ describe('formulário de configuração', () => {
       'Informe a API ID para ativar.',
       'Informe a API key para ativar.',
     ]);
-    await user.click(screen.getByRole('button', { name: 'Time e política' }));
+    await user.click(screen.getByRole('button', { name: /^Time e política/ }));
     expect(screen.getAllByRole('alert').map((a) => a.textContent)).toEqual([
       'Escolha o usuário base para ativar; a política é criada em seguida pelo plugin.',
       'Clique em "Criar política no Splunk" (ou informe uma existente em Avançado) para ativar.',
@@ -161,9 +161,9 @@ describe('formulário de configuração', () => {
     await user.click(await screen.findByLabelText(/Integração ativa/));
     await user.type(screen.getByLabelText('API ID'), 'id-1');
     await user.type(screen.getByLabelText('API key'), 'key-2');
-    await user.click(screen.getByRole('button', { name: 'Time e política' }));
+    await user.click(screen.getByRole('button', { name: /^Time e política/ }));
     await user.type(screen.getByLabelText(/^Política de escalonamento/), 'pol-abc');
-    await user.click(screen.getByRole('button', { name: 'Escalonamento' }));
+    await user.click(screen.getByRole('button', { name: /^Escalonamento/ }));
     await user.click(screen.getByLabelText('Ana'));
     await user.click(screen.getByRole('button', { name: 'Salvar' }));
     await waitFor(() =>
@@ -198,7 +198,7 @@ describe('formulário de configuração', () => {
     expect(apiKey.type).toBe('password');
     expect(apiKey.placeholder).toContain('••••2222');
 
-    await user.click(screen.getByRole('button', { name: 'Escalonamento' }));
+    await user.click(screen.getByRole('button', { name: /^Escalonamento/ }));
     await user.clear(screen.getByLabelText(/Escalar para o fallback/));
     await user.type(screen.getByLabelText(/Escalar para o fallback/), '10');
     await user.click(screen.getByRole('button', { name: 'Salvar' }));
@@ -212,7 +212,7 @@ describe('formulário de configuração', () => {
     const host = setupHost(ADMIN, loadRoutes(CONFIGURED));
     const user = userEvent.setup();
     renderAt('/ext/splunk-on-call/config');
-    await user.click(await screen.findByRole('button', { name: 'Escalonamento' }));
+    await user.click(await screen.findByRole('button', { name: /^Escalonamento/ }));
     await user.selectOptions(await screen.findByLabelText('Momento da troca'), 'before');
     const minutes = screen.getByLabelText('Minutos de diferença');
     await user.clear(minutes);
@@ -227,7 +227,7 @@ describe('formulário de configuração', () => {
     const host = setupHost(ADMIN, loadRoutes(CONFIGURED));
     const user = userEvent.setup();
     renderAt('/ext/splunk-on-call/config');
-    await user.click(await screen.findByRole('button', { name: 'Escalonamento' }));
+    await user.click(await screen.findByRole('button', { name: /^Escalonamento/ }));
     const days = await screen.findByLabelText('Dias à frente');
     expect((days as HTMLInputElement).value).toBe('14');
     await user.clear(days);
@@ -246,7 +246,7 @@ describe('formulário de configuração', () => {
     const host = setupHost(ADMIN, loadRoutes(CONFIGURED));
     const user = userEvent.setup();
     renderAt('/ext/splunk-on-call/config');
-    await user.click(await screen.findByRole('button', { name: 'Escalonamento' }));
+    await user.click(await screen.findByRole('button', { name: /^Escalonamento/ }));
     await user.selectOptions(await screen.findByLabelText('Momento da troca'), 'after');
     const minutes = screen.getByLabelText('Minutos de diferença');
     await user.clear(minutes);
@@ -293,15 +293,15 @@ describe('etapas da configuração', () => {
     const host = setupHost(ADMIN, loadRoutes(CONFIGURED));
     const user = userEvent.setup();
     renderAt('/ext/splunk-on-call/config');
-    await user.click(await screen.findByRole('button', { name: 'Escalonamento' }));
+    await user.click(await screen.findByRole('button', { name: /^Escalonamento/ }));
     const minutes = screen.getByLabelText('Minutos de diferença');
     await user.clear(minutes);
     await user.type(minutes, '999');
-    await user.click(screen.getByRole('button', { name: 'Conexão' }));
+    await user.click(screen.getByRole('button', { name: /^Conexão/ }));
     expect(screen.queryByLabelText('Minutos de diferença')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Salvar' }));
     expect(screen.getByText('Informe entre 0 e 720 minutos.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Escalonamento' }).getAttribute('aria-current')).toBe('step');
+    expect(screen.getByRole('button', { name: /^Escalonamento/ }).getAttribute('aria-current')).toBe('step');
     expect(host.writes()).toEqual([]);
   });
 
@@ -387,7 +387,7 @@ describe('time e política no Splunk', () => {
         ['POST', `${API}/policy`, { teamSlug: 'team-a', name: 'Minha policy', confirmReplace: false }],
       ]),
     );
-    expect(await screen.findByRole('button', { name: 'Aplicar usuário base e fallback' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Reaplicar passos' })).toBeTruthy();
     expect((screen.getByLabelText(/^Política de escalonamento/) as HTMLInputElement).value).toBe('pol-novo');
   });
 
@@ -399,13 +399,13 @@ describe('time e política no Splunk', () => {
     });
     const user = userEvent.setup();
     renderAt('/ext/splunk-on-call/config?step=team');
-    await user.click(await screen.findByRole('button', { name: 'Aplicar usuário base e fallback' }));
+    await user.click(await screen.findByRole('button', { name: 'Reaplicar passos' }));
     expect(screen.getByText(/serão substituídos/)).toBeTruthy();
     const dialog = screen.getByRole('button', { name: 'Substituir' }).closest('.ui-dialog-actions') as HTMLElement;
     await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
     expect(host.writes()).toEqual([]);
 
-    await user.click(screen.getByRole('button', { name: 'Aplicar usuário base e fallback' }));
+    await user.click(screen.getByRole('button', { name: 'Reaplicar passos' }));
     await user.click(screen.getByRole('button', { name: 'Substituir' }));
     await waitFor(() =>
       expect(host.writes()).toEqual([['POST', `${API}/policy`, { teamSlug: 'team-a', confirmReplace: true }]]),
