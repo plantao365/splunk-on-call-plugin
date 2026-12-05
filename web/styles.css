@@ -558,3 +558,19 @@
   display: flex;
   align-items: center;
 }
+
+.plg-splunk-on-call .splunk-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space);
+  border-width: 2px;
+  border-color: var(--danger);
+  background: color-mix(in oklch, var(--danger) 18%, var(--surface));
+  font-weight: 600;
+}
+
+.plg-splunk-on-call .splunk-alert__icon {
+  flex: none;
+  font-size: 1.5em;
+  line-height: 1;
+}
