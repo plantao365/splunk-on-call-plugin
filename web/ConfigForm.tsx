@@ -10,7 +10,8 @@ import {
 } from "@plantao365/web-sdk";
 import { InfoHint } from "./InfoHint";
 import { RotationStep } from "./RotationStep";
-import { RoutingKeyField } from "./RoutingKeyField";
+import { RoutingKeyOverride, RoutingKeyRow } from "./RoutingKeyField";
+import { StateRow } from "./StateRow";
 import { SplunkTeamPicker } from "./SplunkTeamPicker";
 import {
   apiPath,
@@ -75,6 +76,20 @@ const SECRET_HELP: Record<
     ],
   },
 };
+
+/** Etapa pronta (ponto verde) ou com pendência (ponto âmbar) no menu lateral. */
+function stepOk(id: ConfigStep, c: SplunkConfig): boolean {
+  switch (id) {
+    case "conn":
+      return c.secrets.apiId.set && c.secrets.apiKey.set;
+    case "team":
+      return c.escalationPolicy !== "" && c.baseUsername !== "" && c.secrets.routingKey.set;
+    case "rot":
+      return c.escalationPolicy !== "" && !c.rotationOutdated;
+    default:
+      return true;
+  }
+}
 
 interface ConfigResponse {
   available: boolean;
@@ -391,7 +406,12 @@ export function ConfigForm() {
               aria-current={step === s.id ? "step" : undefined}
               onClick={() => setStep(s.id)}
             >
+              <span
+                className={`splunk-dot${stepOk(s.id, config) ? "" : " splunk-dot--warn"}`}
+                aria-hidden="true"
+              />
               {s.label}
+              {!stepOk(s.id, config) && <span className="sr-only"> (pendente)</span>}
             </button>
           ))}
         </nav>
@@ -458,8 +478,8 @@ export function ConfigForm() {
             {step === "team" && (
               <>
                 <FormSection
-                  title="Time e política"
-                  description="O plugin cria e mantém a política dedicada: usuário base no primeiro passo e fallback no seguinte."
+                  title="Estado da integração"
+                  description="O plugin cria e mantém a política: usuário base no primeiro passo, fallback no seguinte."
                 >
                   {!(config.secrets.apiId.set && config.secrets.apiKey.set) ? (
                     <p className="muted">
@@ -469,7 +489,7 @@ export function ConfigForm() {
                       Splunk": o plugin cria e guarda o slug sozinho.
                     </p>
                   ) : (
-                    <div className="ui-fields">
+                    <div className="splunk-rows">
                       <SplunkTeamPicker
                         current={config.splunkTeamSlug}
                         currentName={config.splunkTeamName}
@@ -480,18 +500,87 @@ export function ConfigForm() {
                           })
                         }
                       />
-                      {config.splunkTeamSlug !== "" && (
+                      {canManagePolicy && config.escalationPolicy && (
+                        <StateRow
+                          label="Política"
+                          tag="Criada"
+                          action={
+                            <button
+                              type="button"
+                              className="btn sm"
+                              disabled={policyBusy}
+                              onClick={() => setConfirmingApply(true)}
+                            >
+                              Reaplicar passos
+                            </button>
+                          }
+                        >
+                          <span className="splunk-mono">{config.escalationPolicy}</span>
+                        </StateRow>
+                      )}
+                      {canManagePolicy && !config.escalationPolicy && (
+                        <StateRow
+                          label="Política"
+                          tag="Não criada"
+                          tone="warn"
+                          action={
+                            <button
+                              type="button"
+                              className="btn sm"
+                              disabled={policyBusy}
+                              onClick={() => void applyPolicy(false)}
+                            >
+                              Criar política no Splunk
+                            </button>
+                          }
+                        >
+                          <input
+                            type="text"
+                            aria-label="Nome da política"
+                            placeholder="Plantão365 - nome da equipe"
+                            value={policyName}
+                            onChange={(e) => setPolicyName(e.target.value)}
+                          />
+                        </StateRow>
+                      )}
+                      {config.escalationPolicy && (
+                        <RoutingKeyRow
+                          config={config}
+                          onChange={(next) => setLoaded({ ...loaded, config: next })}
+                        />
+                      )}
+                    </div>
+                  )}
+                  {config.secrets.apiId.set &&
+                    config.secrets.apiKey.set &&
+                    !canManagePolicy && (
+                      <p className="muted">
+                        Escolha o time e o usuário base para criar a política.
+                      </p>
+                    )}
+                  {config.splunkTeamSlug === "" && fieldError("baseUsername")}
+                  {fieldError("escalationPolicy")}
+                  {routingKeyWarning && (
+                    <p className="muted" role="status">
+                      {routingKeyWarning}
+                    </p>
+                  )}
+                </FormSection>
+                {config.secrets.apiId.set &&
+                  config.secrets.apiKey.set &&
+                  config.splunkTeamSlug !== "" && (
+                    <FormSection
+                      title="Quem recebe quando ninguém está de plantão"
+                      description="Usuário base: primeiro passo da política. Prefira uma conta de serviço."
+                    >
+                      <div className="splunk-field-narrow">
                         <label className="ui-field">
                           Usuário base da política
                           <select
                             value={values.baseUsername}
                             disabled={policyBusy || teamUsers === null}
-                            aria-invalid={
-                              errors.baseUsername ? true : undefined
-                            }
-                            onChange={(e) =>
-                              void chooseBaseUser(e.target.value)
-                            }
+                            aria-invalid={errors.baseUsername ? true : undefined}
+                            onChange={(e) => void chooseBaseUser(e.target.value)}
                           >
                             <option value="">Escolha um usuário do time</option>
                             {values.baseUsername !== "" &&
@@ -517,94 +606,30 @@ export function ConfigForm() {
                           )}
                           {fieldError("baseUsername")}
                         </label>
-                      )}
-                    </div>
-                  )}
-                  {config.splunkTeamSlug === "" && fieldError("baseUsername")}
-                  {canManagePolicy && config.escalationPolicy && (
-                    <div className="ui-fields">
-                      <div className="ui-field ui-field--wide">
-                        Política
-                        <div className="splunk-inline">
-                          <strong className="splunk-value">
-                            {config.escalationPolicy}
-                          </strong>
-                          <button
-                            type="button"
-                            className="btn sm"
-                            disabled={policyBusy}
-                            onClick={() => setConfirmingApply(true)}
-                          >
-                            Aplicar usuário base e fallback
-                          </button>
-                        </div>
-                        <span>
-                          Aplicar substitui os passos da política pelo usuário
-                          base e pelo fallback.
-                        </span>
                       </div>
-                    </div>
+                    </FormSection>
                   )}
-                  {canManagePolicy && !config.escalationPolicy && (
-                    <div className="ui-fields">
-                      <label className="ui-field">
-                        Nome da política
-                        <input
-                          type="text"
-                          placeholder="Plantão365 - nome da equipe"
-                          value={policyName}
-                          onChange={(e) => setPolicyName(e.target.value)}
-                        />
-                      </label>
-                      <button
-                        type="button"
-                        className="btn sm"
-                        disabled={policyBusy}
-                        onClick={() => void applyPolicy(false)}
-                      >
-                        Criar política no Splunk
-                      </button>
-                    </div>
-                  )}
-                  {config.secrets.apiId.set &&
-                    config.secrets.apiKey.set &&
-                    !canManagePolicy && (
-                      <p className="muted">
-                        Escolha o time e o usuário base para criar a política.
-                      </p>
-                    )}
-                  {fieldError("escalationPolicy")}
-                  {config.escalationPolicy && (
-                    <div className="ui-fields">
-                      <RoutingKeyField
-                        config={config}
-                        onChange={(next) => setLoaded({ ...loaded, config: next })}
-                      />
-                    </div>
-                  )}
-                  {routingKeyWarning && (
-                    <p className="muted" role="status">
-                      {routingKeyWarning}
-                    </p>
-                  )}
-                  <details>
-                    <summary>Avançado: usar uma política que já existe</summary>
+                <details className="ui-section splunk-advanced">
+                  <summary>Avançado: usar uma política que já existe</summary>
+                  <div className="splunk-advanced-body">
                     <label className="ui-field">
                       Política de escalonamento (slug)
                       <input
                         type="text"
                         placeholder="pol-xxxxxxxxxxxxxxxx"
                         value={values.escalationPolicy}
-                        aria-invalid={
-                          errors.escalationPolicy ? true : undefined
-                        }
-                        onChange={(e) =>
-                          set({ escalationPolicy: e.target.value })
-                        }
+                        aria-invalid={errors.escalationPolicy ? true : undefined}
+                        onChange={(e) => set({ escalationPolicy: e.target.value })}
                       />
                     </label>
-                  </details>
-                </FormSection>
+                    {config.escalationPolicy && (
+                      <RoutingKeyOverride
+                        config={config}
+                        onChange={(next) => setLoaded({ ...loaded, config: next })}
+                      />
+                    )}
+                  </div>
+                </details>
               </>
             )}
             {step === "esc" && (

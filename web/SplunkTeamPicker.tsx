@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '@plantao365/web-sdk';
+import { StateRow } from './StateRow';
 import { apiPath, type SplunkTeam } from './types';
 
 interface Props {
@@ -54,15 +55,17 @@ export function SplunkTeamPicker({ current, currentName = '', onSaved }: Props) 
 
   if (!editing) {
     return (
-      <div className="ui-field">
-        Time do Splunk
-        <div className="splunk-inline">
-          <strong className="splunk-value">{teams?.find((t) => t.slug === current)?.name || currentName || current}</strong>
+      <StateRow
+        label="Time"
+        tag="Ligado"
+        action={
           <button type="button" className="btn sm" onClick={() => setEditing(true)}>
             Trocar
           </button>
-        </div>
-      </div>
+        }
+      >
+        <strong>{teams?.find((t) => t.slug === current)?.name || currentName || current}</strong>
+      </StateRow>
     );
   }
   if (error) {

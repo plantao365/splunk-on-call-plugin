@@ -17,17 +17,51 @@ const MODE_LABEL: Record<RoutingMode, string> = {
   oncall: 'plantão (plantonista e fallback)',
 };
 
-const CALL_MODES: { id: CallMode; label: string; hint: string }[] = [
+type HelpId = 'schedule' | 'overrides' | 'business' | 'unified' | 'people';
+
+interface ModeHelp {
+  id: HelpId;
+  title: string;
+  body: ReactNode;
+}
+
+const BUSINESS_HELP: ModeHelp = {
+  id: 'business',
+  title: 'Como funciona o horário comercial',
+  body: (
+    <p>
+      O expediente é o que sobra fora da janela do plantão, em dias úteis; feriados do cadastro de feriados contam
+      como plantão o dia todo. A routing key vira sozinha na troca de horário (conferida a cada minuto).
+      &quot;Atualizar membros&quot; reaplica o time na política do horário comercial quando alguém entra ou sai.
+    </p>
+  ),
+};
+
+const UNIFIED_HELP: ModeHelp = {
+  id: 'unified',
+  title: 'Como funciona a policy única',
+  body: (
+    <p>
+      Liga também a rotação com as pessoas e desliga o horário comercial por virada de key e a jornada de trabalho.
+      No expediente tocam todos os membros que participam do rodízio; fora dele, só o plantonista e o fallback. O
+      usuário base fica como cobertura dos overrides: use uma conta de serviço dedicada, não a de uma pessoa.
+    </p>
+  ),
+};
+
+const CALL_MODES: { id: CallMode; label: string; hint: string; help?: ModeHelp }[] = [
   { id: 'oncall', label: 'Só plantão', hint: 'A routing key aponta sempre para a política do plantão.' },
   {
     id: 'business',
     label: 'Plantão e horário comercial',
     hint: 'No expediente toca o time todo. A routing key vira sozinha na troca de horário.',
+    help: BUSINESS_HELP,
   },
   {
     id: 'unified',
     label: 'Policy única',
     hint: 'Uma policy só: expediente para todos e plantão para cada pessoa na sua janela.',
+    help: UNIFIED_HELP,
   },
 ];
 
@@ -44,8 +78,6 @@ export function callModeOf(config: SplunkConfig): CallMode {
   return config.businessHours.enabled ? 'business' : 'oncall';
 }
 
-type HelpId = 'schedule' | 'overrides' | 'business' | 'unified' | 'people';
-
 /** Etapa Rotação: cobertura (lida do cadastro de escala), modo de chamada e prévia. A rotation no Splunk é criada ao aplicar a política. */
 export function RotationStep({ config, onChange }: { config: SplunkConfig; onChange(config: SplunkConfig): void }) {
   const [busy, setBusy] = useState(false);
@@ -58,8 +90,15 @@ export function RotationStep({ config, onChange }: { config: SplunkConfig; onCha
   const selected = picked ?? current;
   const noPolicy = config.escalationPolicy === '' || config.splunkTeamSlug === '';
 
-  const hint = (id: HelpId, title: string, body: ReactNode) => (
-    <InfoHint label={title} title={title} open={help === id} onOpen={() => setHelp(id)} onClose={() => setHelp(null)}>
+  const hint = (id: HelpId, title: string, body: ReactNode, text?: string) => (
+    <InfoHint
+      label={text ?? title}
+      title={title}
+      text={text}
+      open={help === id}
+      onOpen={() => setHelp(id)}
+      onClose={() => setHelp(null)}
+    >
       {body}
     </InfoHint>
   );
@@ -170,6 +209,7 @@ export function RotationStep({ config, onChange }: { config: SplunkConfig; onCha
               Para mudar, edite o horário do plantão em Gestão &gt; Escala &gt; Horário do plantão. Fim menor que o
               início atravessa a meia-noite; plantão de 24 h termina um minuto antes do início.
             </p>,
+            'Como ler os horários',
           )}
           {hint(
             'overrides',
@@ -178,6 +218,7 @@ export function RotationStep({ config, onChange }: { config: SplunkConfig; onCha
               Feriados e exceções por data não cabem na rotação do Splunk (a máscara dos turnos só tem dia da semana e
               horário): quem cobre é o override gerado a partir do plantão publicado no Plantão365.
             </p>,
+            'Por que feriados e exceções ficam fora da rotação',
           )}
         </p>
       </FormSection>
@@ -193,60 +234,41 @@ export function RotationStep({ config, onChange }: { config: SplunkConfig; onCha
         ) : (
           <>
             <fieldset className="ui-choice-group">
-              <legend>Modo de chamada</legend>
+              <legend className="sr-only">Modo de chamada</legend>
               {CALL_MODES.map((m) => (
-                <label key={m.id} className="ui-choice splunk-mode" data-selected={selected === m.id || undefined}>
-                  <input
-                    type="radio"
-                    name="splunk-call-mode"
-                    checked={selected === m.id}
-                    onChange={() => setPicked(m.id === current ? null : m.id)}
-                  />
-                  <span>
-                    <strong>{m.label}</strong>
-                    {m.id === current && ' (em uso)'}
-                    <span className="muted splunk-mode-hint">{m.hint}</span>
-                  </span>
-                </label>
+                <div key={m.id} className="splunk-mode-row">
+                  <label className="ui-choice splunk-mode" data-selected={selected === m.id || undefined}>
+                    <input
+                      type="radio"
+                      name="splunk-call-mode"
+                      checked={selected === m.id}
+                      onChange={() => setPicked(m.id === current ? null : m.id)}
+                    />
+                    <span>
+                      <span className="splunk-mode-title">
+                        <strong>{m.label}</strong>
+                        {m.id === 'unified' && <span className="splunk-state splunk-state--ok">Recomendado</span>}
+                        {m.id === current && <span className="splunk-state splunk-state--info">Em uso</span>}
+                      </span>
+                      <span className="muted splunk-mode-hint">{m.hint}</span>
+                    </span>
+                  </label>
+                  {m.help && hint(m.help.id, m.help.title, m.help.body)}
+                </div>
               ))}
             </fieldset>
-            <p className="splunk-links muted">
-              {bh.enabled && (
-                <span>
-                  Horário comercial ligado ({bh.policySlug}). Agora vale{' '}
-                  {bh.currentMode ? MODE_LABEL[bh.currentMode] : '—'}.
-                </span>
-              )}
-              {hint(
-                'business',
-                'Como funciona o horário comercial',
-                <p>
-                  O expediente é o que sobra fora da janela do plantão, em dias úteis; feriados do cadastro de
-                  feriados contam como plantão o dia todo. A routing key vira sozinha na troca de horário (conferida a
-                  cada minuto). &quot;Atualizar membros&quot; reaplica o time na política do horário comercial quando
-                  alguém entra ou sai.
-                </p>,
-              )}
-              {hint(
-                'unified',
-                'Como funciona a policy única',
-                <p>
-                  Liga também a rotação com as pessoas e desliga o horário comercial por virada de key e a jornada de
-                  trabalho. No expediente tocam todos os membros que participam do rodízio; fora dele, só o plantonista
-                  e o fallback. O usuário base fica como cobertura dos overrides: use uma conta de serviço dedicada,
-                  não a de uma pessoa.
-                </p>,
-              )}
-            </p>
+            {bh.enabled && (
+              <p className="muted splunk-status">
+                Horário comercial ligado ({bh.policySlug}). Agora vale{' '}
+                {bh.currentMode ? MODE_LABEL[bh.currentMode] : '—'}.
+              </p>
+            )}
             <div className="splunk-inline">
-              <button
-                type="button"
-                className="btn sm"
-                disabled={busy || selected === current}
-                onClick={() => setConfirming(true)}
-              >
-                Aplicar modo
-              </button>
+              {selected !== current && (
+                <button type="button" className="btn sm" disabled={busy} onClick={() => setConfirming(true)}>
+                  Aplicar modo
+                </button>
+              )}
               {current === 'business' && selected === 'business' && (
                 <button type="button" className="btn sm" disabled={busy} onClick={() => void refreshMembers()}>
                   Atualizar membros
@@ -261,9 +283,10 @@ export function RotationStep({ config, onChange }: { config: SplunkConfig; onCha
         title="Rotação com as pessoas"
         description="As telas Rotations e On-Call Schedule do Splunk mostram quem está de plantão em cada dia."
       >
-        <label className="ui-choice">
+        <label className="ui-choice splunk-switch">
           <input
             type="checkbox"
+            role="switch"
             checked={config.peopleRotation}
             disabled={peopleBusy || config.unifiedPolicy}
             onChange={(e) => void setPeopleRotation(e.target.checked)}
