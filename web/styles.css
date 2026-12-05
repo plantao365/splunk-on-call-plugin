@@ -9,6 +9,10 @@
   font-weight: 600;
 }
 
+.plg-splunk-on-call .splunk-badge--running {
+  --plg-badge-bg: var(--accent);
+}
+
 .plg-splunk-on-call .splunk-badge--success {
   --plg-badge-bg: var(--success);
 }

@@ -188,7 +188,8 @@ function setup(world: World, providerOver: Partial<OnCallProvider> = {}) {
 
 const ROW_ANA = { starts_at: FUTURE.startsAt, ends_at: FUTURE.endsAt, user_id: 'u-ana', name: 'Ana', email: 'ana@x.com' };
 
-const runWrite = (writes: { sql: string; params: unknown[] }[]) => writes.find((w) => w.sql.includes('insert into sync_runs'))!;
+/** Conclusão do registro do histórico (o `update` com o resultado). */
+const runWrite = (writes: { sql: string; params: unknown[] }[]) => writes.find((w) => w.sql.includes('update sync_runs') && w.sql.includes('set status = ?'))!;
 
 describe('syncTeam', () => {
   it('cria overrides do usuário base atribuídos ao plantonista e grava o histórico', async () => {
@@ -215,6 +216,46 @@ describe('syncTeam', () => {
     expect(JSON.stringify(runWrite(t.writes).params)).not.toContain(API_KEY);
     // libera a trava ao final
     expect(t.writes.some((w) => w.sql.includes('set sync_lock_until = null'))).toBe(true);
+  });
+
+  it('registra o início como "em andamento" antes de falar com o Splunk e conclui o mesmo registro no fim', async () => {
+    const order: string[] = [];
+    const t = setup(
+      { config: configRow(), shifts: [ROW_ANA] },
+      {
+        healthCheck: vi.fn(async () => {
+          order.push('splunk');
+        }),
+      },
+    );
+    const result = await syncTeam(t.deps, 't1', 'manual');
+    const start = t.writes.find((w) => w.sql.includes('insert into sync_runs'))!;
+    expect(start.sql).toContain("'running'");
+    expect(start.params).toContain('manual');
+    expect(t.writes.indexOf(start)).toBeLessThan(t.writes.indexOf(runWrite(t.writes)));
+    expect(runWrite(t.writes).params).toContain('run-1');
+    expect(result.id).toBe('run-1');
+    expect(result.status).toBe('success');
+    // execuções que caíram sem terminar são encerradas como falha
+    expect(t.writes.some((w) => w.sql.includes("status = 'running'") && w.sql.includes("set status = 'failed'"))).toBe(true);
+  });
+
+  it('rotação desatualizada que não pôde ser recriada não derruba a sincronização dos plantões', async () => {
+    const applied = { windows: [{ days: ['m'], start: '19:00', end: '08:00' }], baseUsername: 'plantao365-base' };
+    const t = setup({
+      config: configRow({ rotation_slug: 'rtg-1', splunk_team_slug: 'team-1', rotation_applied: applied }),
+      shifts: [ROW_ANA],
+    });
+    const result = await syncTeam(t.deps, 't1', 'schedule-impact');
+    expect(result.status).toBe('success');
+    expect(t.provider.createOverride).toHaveBeenCalledTimes(1);
+    expect(t.deps.logger.warn).toHaveBeenCalledWith(expect.anything(), 'Rotação desatualizada não recriada');
+  });
+
+  it('trava ocupada: não cria registro de histórico', async () => {
+    const t = setup({ config: configRow(), locked: false });
+    expect((await syncTeam(t.deps, 't1', 'scheduled')).status).toBe('skipped');
+    expect(t.writes.some((w) => w.sql.includes('insert into sync_runs'))).toBe(false);
   });
 
   it('sem mudança quando já está tudo criado (idempotente)', async () => {
