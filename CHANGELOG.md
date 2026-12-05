@@ -1,3 +1,8 @@
+# [v1.22.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.21.2...v1.22.0) (2026-12-05)
+
+## ✨ New Features
+- [`08b61ea`](https://github.com/plantao365/splunk-on-call-plugin/commit/08b61ea)  feat(web): nova etapa Rotação com modo de chamada único e prévia da semana
+
 # [v1.21.2](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.21.1...v1.21.2) (2026-12-05)
 
 ## 🐛 Bug Fixes
