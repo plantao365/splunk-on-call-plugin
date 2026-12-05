@@ -1,3 +1,8 @@
+# [v1.24.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.23.0...v1.24.0) (2026-12-05)
+
+## ✨ New Features
+- [`12d68ce`](https://github.com/plantao365/splunk-on-call-plugin/commit/12d68ce)  feat(web): destaca aviso de sem plantão ativo hoje
+
 # [v1.23.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.22.0...v1.23.0) (2026-12-05)
 
 ## ✨ New Features
