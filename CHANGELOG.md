@@ -1,3 +1,8 @@
+# [v1.23.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.22.0...v1.23.0) (2026-12-05)
+
+## ✨ New Features
+- [`4ab137d`](https://github.com/plantao365/splunk-on-call-plugin/commit/4ab137d)  feat(web): Time e política e Rotação seguem o mockup aprovado
+
 # [v1.22.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.21.2...v1.22.0) (2026-12-05)
 
 ## ✨ New Features
