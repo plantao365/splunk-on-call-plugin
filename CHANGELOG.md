@@ -1,3 +1,9 @@
+# [v1.24.2](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.24.1...v1.24.2) (2026-12-07)
+
+## 🐛 Bug Fixes
+- [`9b1ff18`](https://github.com/plantao365/splunk-on-call-plugin/commit/9b1ff18)  fix(rotation): compara rotação aplicada sem depender da ordem das chaves 
+- [`325c92e`](https://github.com/plantao365/splunk-on-call-plugin/commit/325c92e)  fix(deps): atualiza plugin-sdk vendorizado com ctx.core
+
 # [v1.24.1](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.24.0...v1.24.1) (2026-12-07)
 
 ## 🐛 Bug Fixes
