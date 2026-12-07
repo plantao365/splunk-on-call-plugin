@@ -323,6 +323,33 @@ describe('syncTeam', () => {
     expect(result.status).toBe('failed');
   });
 
+  it('5xx só na atribuição falha o item com o usuário e segue para o próximo turno', async () => {
+    const t = setup(
+      {
+        config: configRow(),
+        shifts: [
+          { starts_at: FUTURE.startsAt, ends_at: FUTURE.endsAt, user_id: 'u-ana', name: 'Ana', email: 'ana@x.com' },
+          { starts_at: FUTURE.startsAt, ends_at: FUTURE.endsAt, user_id: 'u-bia', name: 'Bia', email: 'bia@x.com' },
+        ],
+      },
+      {
+        createOverride: vi.fn(async () => 'ovr-9'),
+        assignOverride: vi.fn(async (_id: string, _policy: string, username: string) => {
+          if (username === 'ana') throw new ProviderError('unavailable', 'Splunk indisponível (HTTP 500 em PUT /x).', 500);
+        }),
+      },
+    );
+    const result = await syncTeam(t.deps, 't1', 'scheduled');
+    expect(t.provider.deleteOverride).toHaveBeenCalledWith('ovr-9');
+    expect(t.provider.createOverride).toHaveBeenCalledTimes(2);
+    expect(result.assignments.find((a) => a.userName === 'Ana')).toMatchObject({
+      action: 'failed',
+      error: expect.stringContaining('ana'),
+    });
+    expect(result.assignments.find((a) => a.userName === 'Bia')).toMatchObject({ action: 'created' });
+    expect(result.status).toBe('partial');
+  });
+
   it('erro de credencial: falha, nada é criado, a trava é solta e o fallback é avisado', async () => {
     const t = setup(
       { config: configRow(), shifts: [{ starts_at: FUTURE.startsAt, ends_at: FUTURE.endsAt, user_id: 'u-ana', name: 'Ana', email: 'ana@x.com' }] },
