@@ -536,6 +536,10 @@ export async function syncTeam(
     if (err instanceof ProviderError) {
       errorCode = err.code;
       errorMessage = err.message;
+      deps.logger.warn(
+        { teamId, correlationId, trigger, code: err.code, status: err.status, err: err.message },
+        'Sync do Splunk falhou',
+      );
     } else {
       errorCode = 'internal';
       errorMessage = 'Erro inesperado na sincronização.';

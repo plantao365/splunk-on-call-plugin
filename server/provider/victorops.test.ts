@@ -247,6 +247,21 @@ describe('limite e retry', () => {
     await expect(c.provider.healthCheck('p')).rejects.toMatchObject({ code: 'unavailable' });
   });
 
+  it('mensagem do 5xx traz método, endpoint (sem query) e motivo do Splunk', async () => {
+    const a = setup([
+      { status: 500, body: { message: 'rotation backend down' } },
+      { status: 500, body: { message: 'rotation backend down' } },
+      { status: 500, body: { message: 'rotation backend down' } },
+    ]);
+    await expect(a.provider.findUsernameByEmail('ana@x.com')).rejects.toThrow(
+      'Splunk indisponível (HTTP 500 em GET /api-public/v2/user: rotation backend down).',
+    );
+    const b = setup([{ status: 503 }]);
+    await expect(b.provider.createRoutingKey('rk', 'pol')).rejects.toThrow(
+      'Splunk indisponível (HTTP 503 em POST /api-public/v1/org/routing-keys); o recurso pode ter sido criado.',
+    );
+  });
+
   it('4xx não é refeito', async () => {
     const { provider, calls } = setup([{ status: 422 }]);
     await expect(provider.healthCheck('p')).rejects.toBeInstanceOf(ProviderError);
