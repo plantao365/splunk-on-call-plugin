@@ -11,6 +11,8 @@ import { findDueTeams } from './job.js';
 import { applyPolicy } from './policy.js';
 import type { OnCallProvider } from './provider/types.js';
 import { getRun, lastRun, lastSuccessAt, listRuns } from './runs.js';
+import type { CoverageGroup } from './coverage.js';
+import { isRotationOutdated, rotationSnapshot, saveRotationSlug } from './settings.js';
 import { syncTeam, type SyncDeps } from './sync.js';
 
 /*
@@ -192,6 +194,22 @@ describe.skipIf(!url)('SQL no Postgres real', () => {
       const result = await saveDefault({ fallbackUserIds: [ids.fabio, ids.outsider] });
       expect(result).toEqual({ ok: false, errors: ['O fallback só aceita membros da equipe.'] });
       expect(await withSchema((tx) => getConfig(tx, ids.team))).toMatchObject({ enabled: false });
+    });
+
+    it('rotação gravada no jsonb não aparece como desatualizada após a ida e volta', async () => {
+      await withSchema((tx) => tx`insert into team_config (team_id) values (${ids.team})`);
+      const coverage = [
+        { days: ['m', 't', 'w', 'th', 'f'], label: 'Seg a Sex', start: '18:00', end: '08:00' },
+        { days: ['sa', 'su'], label: 'Sáb, Dom', start: '08:00', end: '07:59' },
+      ] as CoverageGroup[];
+      const snapshot = rotationSnapshot(coverage, 'plantao365-base');
+      await withSchema((tx) => saveRotationSlug(tx, ids.team, 'rot-1', snapshot));
+      const [row] = await withSchema((tx) => tx<{ applied: { windows: unknown[] } }[]>`
+        select rotation_applied as applied from team_config where team_id = ${ids.team}`);
+      // o jsonb reordena as chaves (mais curtas primeiro), então a string muda
+      expect(JSON.stringify(row!.applied.windows)).not.toBe(JSON.stringify(snapshot.windows));
+      expect(isRotationOutdated(row!.applied, coverage, 'plantao365-base')).toBe(false);
+      expect(isRotationOutdated(row!.applied, coverage, 'outro')).toBe(true);
     });
 
     it('credencial cifrada para uma equipe não abre em outra (AAD)', async () => {

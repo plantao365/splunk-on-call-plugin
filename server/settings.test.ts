@@ -44,6 +44,21 @@ describe('rotação desatualizada', () => {
     expect(isRotationOutdated(applied, coverage, 'outro')).toBe(true);
   });
 
+  it('ignora a ordem das chaves (jsonb do Postgres reordena ao gravar)', () => {
+    const reordered = {
+      baseUsername: 'base',
+      windows: [
+        { end: '08:00', days: ['m', 't', 'w', 'th', 'f'], start: '18:00' },
+        { end: '07:59', start: '08:00', days: ['sa', 'su'] },
+      ],
+    };
+    expect(isRotationOutdated(reordered, coverage, 'base')).toBe(false);
+    // a ordem dos dias e das janelas continua importando
+    expect(isRotationOutdated({ ...reordered, windows: [...reordered.windows].reverse() }, coverage, 'base')).toBe(true);
+    const otherDays = [{ ...reordered.windows[0]!, days: ['t', 'm'] }, reordered.windows[1]];
+    expect(isRotationOutdated({ ...reordered, windows: otherDays }, coverage, 'base')).toBe(true);
+  });
+
   it('sem registro ou no formato antigo (criada antes) não avisa', () => {
     expect(isRotationOutdated({}, coverage, 'base')).toBe(false);
     expect(isRotationOutdated(null, coverage, 'base')).toBe(false);
