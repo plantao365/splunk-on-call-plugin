@@ -1,3 +1,9 @@
+# [v1.24.3](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.24.2...v1.24.3) (2026-12-07)
+
+## 🐛 Bug Fixes
+- [`5899479`](https://github.com/plantao365/splunk-on-call-plugin/commit/5899479)  fix(sync): 5xx na atribuição falha só o turno 
+- [`3991836`](https://github.com/plantao365/splunk-on-call-plugin/commit/3991836)  fix(rotation): turnos da rotação partem do mesmo start (hoje 00:00)
+
 # [v1.24.2](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.24.1...v1.24.2) (2026-12-07)
 
 ## 🐛 Bug Fixes
