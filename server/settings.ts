@@ -126,12 +126,24 @@ export const rotationSnapshot = (coverage: CoverageGroup[], baseUsername: string
   baseUsername,
 });
 
+/** Ordena as chaves dos objetos (recursivo); arrays mantêm a ordem. O jsonb do Postgres reordena chaves ao gravar. */
+const canonical = (v: unknown): unknown =>
+  Array.isArray(v)
+    ? v.map(canonical)
+    : isObject(v)
+      ? Object.fromEntries(
+          Object.keys(v)
+            .sort()
+            .map((k) => [k, canonical(v[k])]),
+        )
+      : v;
+
 /** True quando a rotation foi criada com horários ou usuário base diferentes dos atuais. */
 export function isRotationOutdated(applied: unknown, coverage: CoverageGroup[], baseUsername: string): boolean {
   // Vazio ou no formato antigo (janelas própria do plugin): sem como comparar.
   if (!isObject(applied) || !Array.isArray(applied.windows)) return false;
   const now = rotationSnapshot(coverage, baseUsername);
-  return JSON.stringify(applied.windows) !== JSON.stringify(now.windows) || applied.baseUsername !== baseUsername;
+  return JSON.stringify(canonical(applied.windows)) !== JSON.stringify(canonical(now.windows)) || applied.baseUsername !== baseUsername;
 }
 
 export async function saveRotationSlug(tx: PluginTx, teamId: string, slug: string, snapshot?: object) {
