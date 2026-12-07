@@ -13,6 +13,8 @@ import type { OnCallProvider } from './provider/types.js';
 import { getRun, lastRun, lastSuccessAt, listRuns } from './runs.js';
 import type { CoverageGroup } from './coverage.js';
 import { isRotationOutdated, rotationSnapshot, saveRotationSlug } from './settings.js';
+import { useFakeCore } from './test-core.js';
+import type { CorePerson } from './core.js';
 import { syncTeam, type SyncDeps } from './sync.js';
 
 /*
@@ -24,6 +26,30 @@ import { syncTeam, type SyncDeps } from './sync.js';
 const url = process.env.TEST_DATABASE_URL;
 const SCHEMA = 'plugin_splunk_on_call';
 const cipher = createSecretCipher(parseKeyring(`1:${randomBytes(32).toString('base64')}`));
+
+/** Leitor do core que consulta as tabelas do host que o teste semeia (o plugin só enxerga o core por ctx.core). */
+function useCore(db: postgres.Sql) {
+  type Row = { id: string; name: string; email: string };
+  const person = (r: Row): CorePerson => ({ id: r.id, name: r.name, email: r.email });
+  const members = (teamId: string) => db<Row[]>`
+    select u.id, u.name, u.email from team_members tm join users u on u.id = tm.user_id
+    where tm.team_id = ${teamId} and u.active order by u.name`;
+  useFakeCore({
+    shifts: async (teamId, from, to) => {
+      const rows = await db<(Row & { starts_at: Date; ends_at: Date })[]>`
+        select s.starts_at, s.ends_at, u.id, u.name, u.email from shifts s
+        join schedules sc on sc.id = s.schedule_id join users u on u.id = s.user_id
+        where sc.team_id = ${teamId} and sc.status = 'published' and s.starts_at < ${to} and s.ends_at > ${from}
+        order by s.starts_at`;
+      return rows.map((r) => ({ startsAt: r.starts_at, endsAt: r.ends_at, userId: r.id, userName: r.name, email: r.email }));
+    },
+    peopleByIds: async (teamId, ids) => (await members(teamId)).map(person).filter((p) => ids.includes(p.id)),
+    teamMembers: async (teamId) => (await members(teamId)).map(({ id, name }) => ({ id, name })),
+    onRotation: async (teamId) => (await members(teamId)).map(person),
+    memberIds: async (teamId) =>
+      (await db<{ user_id: string }[]>`select user_id from team_members where team_id = ${teamId}`).map((r) => r.user_id),
+  });
+}
 
 const migrations = (direction: 'up' | 'down') =>
   readdirSync('migrations')
@@ -95,6 +121,7 @@ describe.skipIf(!url)('SQL no Postgres real', () => {
   });
 
   beforeEach(async () => {
+    useCore(sql);
     await withSchema((tx) => tx`delete from sync_runs`);
     await withSchema((tx) => tx`delete from managed_overrides`);
     await withSchema((tx) => tx`delete from team_config`);
@@ -104,6 +131,7 @@ describe.skipIf(!url)('SQL no Postgres real', () => {
     parseConfigInput({
       enabled: true,
       handoffOffsetMinutes: 0,
+      horizonDays: 14,
       apiUrl: 'https://api.victorops.com',
       escalationPolicy: 'pol-abc',
       baseUsername: 'plantao365-base',
@@ -164,13 +192,13 @@ describe.skipIf(!url)('SQL no Postgres real', () => {
       await installPluginSchema();
       const [back] = await sql<{ n: number }[]>`
         select count(*)::int as n from information_schema.tables where table_schema = ${SCHEMA}`;
-      expect(back!.n).toBe(3);
+      expect(back!.n).toBe(5);
     });
   });
 
   describe('configuração', () => {
     it('grava (insert e update), cifra no banco e devolve só dicas', async () => {
-      const first = await saveDefault();
+      const first = await saveDefault(); 
       expect(first.ok).toBe(true);
 
       const [raw] = await sql<{ api_key_enc: string; api_key_hint: string }[]>`
@@ -375,7 +403,7 @@ describe.skipIf(!url)('SQL no Postgres real', () => {
         name: 'Plantão365 - Infra',
         teamSlug: 'team-abc',
         steps: [
-          { timeoutMinutes: 0, usernames: ['plantao365-base'] },
+          { rotationSlug: 'rtg-novo', timeoutMinutes: 0, usernames: ['plantao365-base'] },
           { timeoutMinutes: 5, usernames: ['fabio'] },
         ],
       });
