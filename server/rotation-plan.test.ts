@@ -83,12 +83,17 @@ describe('buildPeoplePlan', () => {
     expect(fri.usernames.length).toBeGreaterThanOrEqual(6);
   });
 
+  it('todos os turnos partem de hoje 00:00 (start passado: o Splunk mostra a posição k da lista)', () => {
+    const starts = new Set(plan().shifts.map((s) => new Date(s.start).toISOString()));
+    expect([...starts]).toEqual(['2026-12-04T03:00:00.000Z']);
+  });
+
   it('madrugada leva o plantonista do plantão que começou na véspera', () => {
     const p = plan();
     // Sábado 00:00-08:00 é o fim do plantão de sexta; começa no sábado 05/12.
     const satTail = find(p, 'Sáb 00:00-08:00 (madrugada)');
-    expect(new Date(satTail.start).toISOString()).toBe('2026-12-05T03:00:00.000Z');
     expect(satTail.usernames[0]).toBe('edjair');
+    expect(new Date(satTail.start).toISOString()).toBe('2026-12-04T03:00:00.000Z');
     expect(satTail.days).toEqual(['sa']);
     // Segunda 00:00-07:59 é o fim do plantão de domingo (diogo).
     const monTail = find(p, 'Seg 00:00-07:59 (madrugada)');
@@ -140,6 +145,12 @@ describe('peopleRotationStale', () => {
 
   it('mesmo plano: não recria', () => {
     expect(peopleRotationStale(applied(), plan(), base, NOW, 30)).toBe(false);
+  });
+
+  it('retrato de desenho antigo (sem layout): recria', () => {
+    const old = applied();
+    delete old.layout;
+    expect(peopleRotationStale(old, plan(), base, NOW, 30)).toBe(true);
   });
 
   it('retrato ausente ou de outro formato: recria', () => {

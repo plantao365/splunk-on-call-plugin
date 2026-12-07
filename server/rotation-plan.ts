@@ -23,6 +23,13 @@ const WEEK_SHORT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 /** Gaps menores que isso (ex.: o minuto entre 07:59 e 08:00 de um plantão de 24 h) não ganham cobertura base. */
 const MIN_GAP_MINUTES = 5;
 
+/**
+ * Versão do desenho da rotation criada. Sobe quando o formato muda de um jeito que exige recriar a rotation
+ * existente (retrato sem a versão conta como desatualizado).
+ * 2: todos os turnos usam hoje 00:00 como `start`.
+ */
+const LAYOUT = 2;
+
 export interface PlanShift {
   startsAt: Date;
   endsAt: Date;
@@ -47,6 +54,7 @@ export interface PeoplePlan {
 /** Retrato do que foi criado no Splunk, para decidir se precisa recriar. */
 export interface PeopleSnapshot {
   kind: 'people';
+  layout?: number;
   baseUsername: string;
   windows: string;
   assignments: Record<string, string>;
@@ -203,7 +211,9 @@ export function buildPeoplePlan(input: PlanInput): PeoplePlan {
     shifts.push({
       label: `${WEEK_SHORT[iv.weekday]} ${hhmm(iv.from)}-${hhmm(iv.to)}${iv.head ? '' : ' (madrugada)'}`,
       timezone: TIME_ZONE,
-      start: localMidnight(firstDate),
+      // Mesmo `start` (hoje 00:00) em todos: no Splunk real, turno com `start` futuro mostra a posição k+1 da
+      // lista (o plantonista do dia anterior); com `start` já passado mostra a posição k.
+      start: localMidnight(today),
       duration: 7,
       days: [WEEK_CODE[iv.weekday]!],
       startTime: timeOf(iv.from),
@@ -244,6 +254,7 @@ export function buildPeoplePlan(input: PlanInput): PeoplePlan {
 
 export const peopleSnapshot = (plan: PeoplePlan, baseUsername: string): PeopleSnapshot => ({
   kind: 'people',
+  layout: LAYOUT,
   baseUsername,
   windows: JSON.stringify(plan.shifts.map((s) => [s.label, s.days, s.startTime, s.endTime])),
   assignments: plan.assignments,
@@ -264,6 +275,7 @@ export function peopleRotationStale(
   const a = applied as Partial<PeopleSnapshot> | null;
   if (!a || a.kind !== 'people' || typeof a.assignments !== 'object' || a.assignments === null) return true;
   const want = peopleSnapshot(plan, baseUsername);
+  if (a.layout !== LAYOUT) return true;
   if (a.baseUsername !== baseUsername || a.windows !== want.windows) return true;
   const today = localDate(now.getTime());
   if (!a.until || a.until < addDays(today, horizonDays)) return true;
