@@ -1,3 +1,4 @@
+import { core } from './core.js';
 import { withProvisionLock } from './locks.js';
 import { connect, failure, fromProviderError, listMemberLinks, type Failure, type IntegrationDeps } from './members.js';
 import { currentRoutingMode, type RoutingMode } from './routing-mode.js';
@@ -134,11 +135,7 @@ async function doSetBusinessHours(deps: BusinessDeps, teamId: string, enabled: b
     if (usernames.length === 0) {
       return failure(422, 'no_linked_members', 'Nenhum membro da equipe está vinculado ao time do Splunk. Convide-os em Membros.');
     }
-    const fallback = config.fallbackUserIds.length
-      ? await deps.withSchema(
-          (tx) => tx<{ email: string }[]>`select email from users where id = any(${config.fallbackUserIds}::uuid[]) and active`,
-        )
-      : [];
+    const fallback = await core().peopleByIds(teamId, config.fallbackUserIds);
     const fallbackUsernames: string[] = [];
     for (const person of fallback) {
       const username = await provider.findUsernameByEmail(person.email);

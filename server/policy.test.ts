@@ -2,6 +2,7 @@ import { extraProviderFakes } from './provider/testing.js';
 import { randomBytes } from 'node:crypto';
 import type { PluginSql } from '@plantao365/plugin-sdk';
 import { describe, expect, it, vi } from 'vitest';
+import { useFakeCore } from './test-core.js';
 import { createSecretCipher, parseKeyring } from './crypto.js';
 import { applyPolicy, buildSteps, hasCustomEntries, type PolicyDeps } from './policy.js';
 import { ProviderError, type OnCallProvider } from './provider/types.js';
@@ -36,11 +37,14 @@ function setup(
   ],
 ) {
   const writes: { sql: string; params: unknown[] }[] = [];
+  useFakeCore({
+    peopleByIds: async (_team, ids) =>
+      ids.length === 0 ? [] : fallbackRows.map((r, i) => ({ id: `f${i + 1}`, name: r.name, email: r.email })),
+  });
   const tx = ((strings: TemplateStringsArray, ...params: unknown[]) => {
     const sql = strings.join('?');
     if (sql.includes('integration_locks') && sql.includes('returning')) return Promise.resolve([{ team_id: 't1' }]);
     if (sql.includes('from team_config')) return Promise.resolve([configRow(configOver)]);
-    if (sql.includes('from users')) return Promise.resolve(fallbackRows);
     if (sql.includes('from teams')) return Promise.resolve([{ name: 'Infra' }]);
     writes.push({ sql, params });
     return Promise.resolve([]);

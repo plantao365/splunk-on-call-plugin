@@ -1,5 +1,7 @@
 import type { PluginEmail, PluginSql } from '@plantao365/plugin-sdk';
 import { describe, expect, it, vi } from 'vitest';
+import { shiftOf } from './test-core.js';
+import { useFakeCore } from './test-core.js';
 import {
   buildEmail,
   dueReminders,
@@ -89,15 +91,13 @@ describe('aviso depois do fim', () => {
 describe('sendTeamReminders', () => {
   function world(logged: Set<string> = new Set()) {
     const sql: string[] = [];
+    useFakeCore({
+      shifts: async () => [shiftOf('2026-12-05T21:00:00Z', '2026-12-06T11:00:00Z')],
+      peopleByIds: async () => [{ id: 'u2', name: 'Bruno', email: 'bruno@x.com' }],
+    });
     const tx = ((strings: TemplateStringsArray, ...params: unknown[]) => {
       const text = strings.join('?');
       sql.push(text);
-      if (text.includes('from shifts')) {
-        return Promise.resolve([
-          { starts_at: shift.startsAt, ends_at: shift.endsAt, user_id: 'u1', name: 'Ana', email: 'ana@x.com' },
-        ]);
-      }
-      if (text.includes('from users')) return Promise.resolve([{ id: 'u2', name: 'Bruno', email: 'bruno@x.com' }]);
       if (text.includes('from teams')) return Promise.resolve([{ name: 'Infra' }]);
       if (text.includes('insert into reminder_log')) {
         const key = `${params[1]}|${params[2]}|${params[3]}|${params[4]}`;

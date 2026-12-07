@@ -3,6 +3,7 @@ import type { Context } from 'hono';
 import { horizonEnd, localDateString, nextRefreshAt } from './refresh.js';
 import { getConfig, listTeamMembers, normalizeApiUrl, parseConfigInput, readSecrets, saveConfig } from './config.js';
 import { createSecretCipher, parseKeyring, SecretConfigError, type SecretCipher } from './crypto.js';
+import { createCoreReader, setCoreReader } from './core.js';
 import { registerSyncEvents } from './events.js';
 import { JOB_INTERVAL_MS, runDueTeams } from './job.js';
 import { onCallToday } from './today.js';
@@ -52,6 +53,8 @@ export default definePlugin({
       ctx.logger.warn({ reason: err.message }, 'Integração Splunk desabilitada: chave ausente ou inválida');
     }
     const { router, auth } = ctx;
+    // Turnos e membros vêm do ctx.core (acessos em `requires`); sem autorização o plugin não sobe.
+    setCoreReader(createCoreReader(ctx.core));
 
     const teamOf = (c: Context<PluginEnv>) => c.get('teamId');
     const noTeam = (c: Context<PluginEnv>) =>
@@ -83,7 +86,7 @@ export default definePlugin({
           config,
           last: await lastRun(tx, teamId),
           success: await lastSuccessAt(tx, teamId),
-          onCall: await onCallToday(tx, teamId, new Date(), config.horizonDays, config.handoffOffsetMinutes),
+          onCall: await onCallToday(teamId, new Date(), config.horizonDays, config.handoffOffsetMinutes),
         };
       });
       const configured =
@@ -500,7 +503,7 @@ export default definePlugin({
     router.get('/members', auth.requirePermission(PERMISSION.manageConfig), async (c) => {
       const teamId = teamOf(c);
       if (!teamId) return noTeam(c);
-      const members = await ctx.withSchema((tx) => listTeamMembers(tx, teamId));
+      const members = await listTeamMembers(teamId);
       return c.json({ members });
     });
 

@@ -1,4 +1,3 @@
-import type { PluginTx } from '@plantao365/plugin-sdk';
 import { horizonEnd } from './refresh.js';
 import { loadShifts } from './sync.js';
 
@@ -19,7 +18,6 @@ const startOfToday = (now: Date): Date => {
 };
 
 export async function onCallToday(
-  tx: PluginTx,
   teamId: string,
   now: Date,
   horizonDays: number,
@@ -27,7 +25,7 @@ export async function onCallToday(
 ): Promise<OnCallToday> {
   const dayStart = startOfToday(now);
   const dayEnd = new Date(dayStart.getTime() + 24 * 3600_000);
-  const shifts = await loadShifts(tx, teamId, dayStart, new Date(Math.max(dayEnd.getTime(), horizonEnd(now, horizonDays).getTime())), offsetMinutes);
+  const shifts = await loadShifts(teamId, dayStart, new Date(Math.max(dayEnd.getTime(), horizonEnd(now, horizonDays).getTime())), offsetMinutes);
   const today = shifts.filter((s) => s.endsAt > dayStart && s.startsAt < dayEnd);
   const next = shifts.find((s) => s.startsAt > now);
   return {

@@ -134,15 +134,12 @@ export async function policyUsesRotation(provider: OnCallProvider, policySlug: s
 
 /** Plantões publicados na janela, já com o usuário do Splunk de cada pessoa (quem não é achado fica de fora). */
 export async function loadPlanShifts(
-  deps: Pick<IntegrationDeps, 'withSchema'>,
   provider: OnCallProvider,
   teamId: string,
   config: ConfigDto,
   now: Date,
 ): Promise<PlanShift[]> {
-  const shifts = await deps.withSchema((tx) =>
-    loadShifts(tx, teamId, now, horizonEnd(now, config.horizonDays), config.handoffOffsetMinutes),
-  );
+  const shifts = await loadShifts(teamId, now, horizonEnd(now, config.horizonDays), config.handoffOffsetMinutes);
   const usernames = new Map<string, string | null>();
   const out: PlanShift[] = [];
   for (const s of shifts) {
@@ -176,7 +173,7 @@ export async function applyPeopleRotation(
         return { ok: true, slug: existing.slug, created: false, outdated: false };
       }
     }
-    const planShifts = await loadPlanShifts(deps, provider, teamId, config, now);
+    const planShifts = await loadPlanShifts(provider, teamId, config, now);
     const result = await ensurePeopleRotation(deps, provider, teamId, config, planShifts, now);
     if (!('plan' in result)) return result;
     return { ok: true, slug: result.slug, created: result.replaced, outdated: false };

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { PluginEmail, PluginLogger, PluginSql, PluginTx } from '@plantao365/plugin-sdk';
 import { horizonEnd, localDateString } from './refresh.js';
+import { core } from './core.js';
 import { loadShifts, type Shift } from './shifts.js';
 
 export { loadShifts, type Shift };
@@ -255,7 +256,7 @@ export async function syncTeam(
       runId: started!.id,
       config,
       secrets,
-      shifts: await loadShifts(tx, teamId, startedAt, to, config.handoffOffsetMinutes),
+      shifts: await loadShifts(teamId, startedAt, to, config.handoffOffsetMinutes),
       managed: await loadManaged(tx, teamId, config.escalationPolicy, config.baseUsername),
     };
   });
@@ -347,7 +348,7 @@ export async function syncTeam(
       if (config.unifiedPolicy) {
         // Sem a lista de membros a rotation seria recriada sem eles e os overrides de membro seriam apagados:
         // falha a execução inteira (nada muda) e a próxima repete do mesmo ponto.
-        unifiedMembers = await loadUnifiedMembers(deps, provider, teamId);
+        unifiedMembers = await loadUnifiedMembers(provider, teamId);
       }
       const people = await ensurePeopleRotation(
         deps,
@@ -668,9 +669,7 @@ async function notifyFallback(
   results: AssignmentResult[],
   at: Date,
 ): Promise<number> {
-  const recipients = await tx<{ id: string; email: string; name: string }[]>`
-    select id::text as id, email, name from users
-    where id = any(${config.fallbackUserIds}::uuid[]) and active`;
+  const recipients = await core().peopleByIds(teamId, config.fallbackUserIds);
   const [team] = await tx<{ name: string }[]>`select name from teams where id = ${teamId}`;
   const problems = results
     .filter((r) => r.action === 'failed' || r.action === 'skipped')

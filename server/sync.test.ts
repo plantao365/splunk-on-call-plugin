@@ -2,6 +2,7 @@ import { extraProviderFakes } from './provider/testing.js';
 import { randomBytes } from 'node:crypto';
 import type { PluginEmail, PluginSql } from '@plantao365/plugin-sdk';
 import { describe, expect, it, vi } from 'vitest';
+import { useFakeCore } from './test-core.js';
 import { createSecretCipher, parseKeyring } from './crypto.js';
 import { ProviderError, type OnCallProvider } from './provider/types.js';
 import { adoptable, reconcile, syncTeam, type Desired, type Managed, type Shift, type SyncDeps } from './sync.js';
@@ -159,6 +160,12 @@ function fakeWorld(world: World) {
 
 function setup(world: World, providerOver: Partial<OnCallProvider> = {}) {
   const { tx, writes } = fakeWorld(world);
+  useFakeCore({
+    shifts: async () =>
+      (world.shifts ?? []).map((r) => ({ startsAt: r.starts_at, endsAt: r.ends_at, userId: r.user_id, userName: r.name, email: r.email })),
+    peopleByIds: async (_teamId, ids) => (ids.length > 0 ? [{ id: 'f1', email: 'fallback@x.com', name: 'Fábio' }] : []),
+    onRotation: async () => (world.peopleFail ? Promise.reject(new Error('db fora')) : (world.people ?? [])),
+  });
   const provider: OnCallProvider = {
     healthCheck: vi.fn(async () => undefined),
     findUsernameByEmail: vi.fn(async (email: string) => email.split('@')[0]!),

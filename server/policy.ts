@@ -1,3 +1,4 @@
+import { core } from './core.js';
 import type { PluginLogger, PluginSql } from '@plantao365/plugin-sdk';
 import { withProvisionLock } from './locks.js';
 import { applyRotation } from './rotation.js';
@@ -201,10 +202,7 @@ async function doApplyPolicy(deps: PolicyDeps, teamId: string, input: ApplyPolic
     const config = await getConfig(tx, teamId);
     const secrets = await readSecrets(tx, deps.cipher, teamId).catch(() => null);
     if (!secrets || !config.apiUrl) return null;
-    const fallback = config.fallbackUserIds.length
-      ? await tx<{ name: string; email: string }[]>`
-          select name, email from users where id = any(${config.fallbackUserIds}::uuid[]) and active`
-      : [];
+    const fallback = await core().peopleByIds(teamId, config.fallbackUserIds);
     const [team] = await tx<{ name: string }[]>`select name from teams where id = ${teamId}`;
     return {
       secrets,

@@ -12,6 +12,7 @@ import {
 import { createSecretCipher, parseKeyring } from './crypto.js';
 import { ProviderError, type OnCallProvider, type RoutingKeyInfo } from './provider/types.js';
 import { extraProviderFakes } from './provider/testing.js';
+import { useFakeCore } from './test-core.js';
 
 const cipher = createSecretCipher(parseKeyring(`1:${randomBytes(32).toString('base64')}`));
 
@@ -54,6 +55,7 @@ function setup(
   now = BUSINESS_NOW,
   holidays: string[] = [],
 ) {
+  useFakeCore({ onRotation: async () => people });
   const writes: { sql: string; params: unknown[] }[] = [];
   const tx = ((strings: TemplateStringsArray, ...params: unknown[]) => {
     const sql = strings.join('?');
@@ -62,7 +64,6 @@ function setup(
     if (sql.includes('from team_config')) return Promise.resolve([configRow(configOver)]);
     if (sql.includes('shift_settings') || sql.includes('shift_weekday_times')) return Promise.resolve([]);
     if (sql.includes('from holidays')) return Promise.resolve(holidays.map((date) => ({ date })));
-    if (sql.includes('team_members')) return Promise.resolve(people);
     if (sql.includes('from teams')) return Promise.resolve([{ name: 'Infra' }]);
     writes.push({ sql, params });
     return Promise.resolve([]);

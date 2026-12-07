@@ -1,5 +1,6 @@
 import { getConfig } from './config.js';
 import { localDateString } from './refresh.js';
+import { core } from './core.js';
 import { loadManaged, loadShifts, type Managed, type Shift, type SyncDeps } from './sync.js';
 
 /*
@@ -71,7 +72,7 @@ async function alertTeam(deps: SyncDeps, row: Row, now: Date): Promise<number> {
       });
     }
     const to = new Date(now.getTime() + UNCOVERED_WINDOW_MS);
-    const shifts = await loadShifts(tx, row.team_id, now, to, config.handoffOffsetMinutes);
+    const shifts = await loadShifts(row.team_id, now, to, config.handoffOffsetMinutes);
     const missing = uncoveredShifts(shifts, await loadManaged(tx, row.team_id, config.escalationPolicy));
     if (missing.length > 0) {
       problems.push({
@@ -82,9 +83,7 @@ async function alertTeam(deps: SyncDeps, row: Row, now: Date): Promise<number> {
     }
     if (problems.length === 0) return 0;
 
-    const recipients = await tx<{ id: string; email: string; name: string }[]>`
-      select id::text as id, email, name from users
-      where id = any(${config.fallbackUserIds}::uuid[]) and active`;
+    const recipients = await core().peopleByIds(row.team_id, config.fallbackUserIds);
     const [team] = await tx<{ name: string }[]>`select name from teams where id = ${row.team_id}`;
     const day = localDateString(now);
     let sent = 0;

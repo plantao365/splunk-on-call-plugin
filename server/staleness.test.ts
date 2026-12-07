@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { PluginEmail, PluginSql } from '@plantao365/plugin-sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { createSecretCipher, parseKeyring } from './crypto.js';
+import { useFakeCore } from './test-core.js';
 import { alertStaleTeams, isStale, STALE_AFTER_MS, uncoveredShifts } from './staleness.js';
 import type { Managed, Shift, SyncDeps } from './sync.js';
 
@@ -32,6 +33,10 @@ describe('uncoveredShifts', () => {
 
 function setup(world: { lastSuccess: Date | null; updatedAt?: Date; shifts?: Shift[]; managed?: Managed[]; fallback?: string[] }) {
   const emails: PluginEmail[] = [];
+  useFakeCore({
+    shifts: async () => world.shifts ?? [],
+    peopleByIds: async () => [{ id: 'f1', email: 'fb@x.com', name: 'Fábio' }],
+  });
   const config = {
     team_id: 't1', enabled: true, handoff_offset_minutes: 0, api_url: 'https://api.victorops.com',
     api_id_enc: cipher.encrypt('id', { teamId: 't1', field: 'api_id' }),
@@ -43,13 +48,9 @@ function setup(world: { lastSuccess: Date | null; updatedAt?: Date; shifts?: Shi
     const sql = strings.join('?');
     if (sql.includes('from team_config c')) return Promise.resolve([{ team_id: 't1', updated_at: world.updatedAt ?? hoursAgo(1), last_success: world.lastSuccess }]);
     if (sql.includes('from team_config')) return Promise.resolve([config]);
-    if (sql.includes('from shifts')) {
-      return Promise.resolve((world.shifts ?? []).map((s) => ({ starts_at: s.startsAt, ends_at: s.endsAt, user_id: s.userId, name: s.userName, email: s.email })));
-    }
     if (sql.includes('from managed_overrides')) {
       return Promise.resolve((world.managed ?? []).map((m) => ({ public_id: m.publicId, starts_at: m.startsAt, ends_at: m.endsAt, assigned_username: m.assignedUsername, created_at: hoursAgo(1) })));
     }
-    if (sql.includes('from users')) return Promise.resolve([{ id: 'f1', email: 'fb@x.com', name: 'Fábio' }]);
     if (sql.includes('from teams')) return Promise.resolve([{ name: 'Infra' }]);
     return Promise.resolve([]);
   }) as unknown as PluginSql;

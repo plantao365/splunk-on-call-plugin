@@ -1,3 +1,4 @@
+import { core } from './core.js';
 import type { PluginTx } from '@plantao365/plugin-sdk';
 import { withProvisionLock } from './locks.js';
 import { connect, type IntegrationDeps } from './members.js';
@@ -88,19 +89,19 @@ export async function desiredMode(tx: PluginTx, teamId: string, now: Date): Prom
       and start_date <= ${date}::date and end_date >= ${date}::date limit 1`;
   if (collective.length > 0) return { mode: 'normal' };
 
-  // Parâmetro da equipe no core: com includePendingMembers, convite pendente também conta (recusado nunca).
-  const [parameters] = await tx<{ include_pending: boolean }[]>`
-    select include_pending_members as include_pending from team_parameters where team_id = ${teamId}`;
-  const statuses = parameters?.include_pending ? ['accepted', 'pending'] : ['accepted'];
-  const members = await tx<Person[]>`
-    select u.id::text as id, u.name, u.email from team_members tm
-    join users u on u.id = tm.user_id
-    where tm.team_id = ${teamId} and tm.status = any(${statuses}) and u.active
-      and tm.participates_in_rotation and (tm.joined_at is null or tm.joined_at <= ${date}::date)
-      and not exists (
-        select 1 from unavailabilities a
-        where a.user_id = u.id and a.start_date <= ${date}::date and a.end_date >= ${date}::date)
-    order by u.id`;
+  // Rodízio do dia pela regra do core (convite, participação, ingresso); depois tira quem está ausente.
+  const onRotation = await core().onRotation(teamId, date);
+  const absent =
+    onRotation.length === 0
+      ? []
+      : await tx<{ user_id: string }[]>`
+          select distinct user_id::text as user_id from unavailabilities
+          where user_id = any(${onRotation.map((p) => p.id)}::uuid[])
+            and start_date <= ${date}::date and end_date >= ${date}::date`;
+  const absentIds = new Set(absent.map((a) => a.user_id));
+  const members: Person[] = onRotation
+    .filter((p) => !absentIds.has(p.id))
+    .sort((a, b) => (a.id < b.id ? -1 : 1));
   return members.length > 0 ? { mode: 'workday', members } : { mode: 'normal' };
 }
 
@@ -168,12 +169,7 @@ async function doApply(
       }
       return found;
     };
-    const fallbackPeople = config.fallbackUserIds.length
-      ? await deps.withSchema(
-          (tx) => tx<Person[]>`select id::text as id, name, email from users
-            where id = any(${config.fallbackUserIds}::uuid[]) and active`,
-        )
-      : [];
+    const fallbackPeople = await core().peopleByIds(teamId, config.fallbackUserIds);
     const fallback = await usernamesOf(fallbackPeople);
     const normal = () =>
       config.coverageReleased && fallback.length > 0

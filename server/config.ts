@@ -1,3 +1,4 @@
+import { core } from './core.js';
 import type { PluginTx } from '@plantao365/plugin-sdk';
 import { maskSecret, type SecretCipher } from './crypto.js';
 import { DEFAULT_HORIZON_DAYS, MAX_HORIZON_DAYS, MAX_OFFSET_MINUTES } from './refresh.js';
@@ -342,10 +343,8 @@ export async function saveConfig(
   }
 
   if (input.fallbackUserIds.length > 0) {
-    const members = await tx<{ id: string }[]>`
-      select user_id::text as id from team_members
-      where team_id = ${teamId} and user_id = any(${input.fallbackUserIds}::uuid[])`;
-    if (members.length !== input.fallbackUserIds.length) {
+    const memberIds = new Set(await core().memberIds(teamId));
+    if (!input.fallbackUserIds.every((id) => memberIds.has(id))) {
       errors.push('O fallback só aceita membros da equipe.');
     }
   }
@@ -427,12 +426,8 @@ export async function markRoutingKeyLinked(tx: PluginTx, teamId: string): Promis
 }
 
 /** Membros da equipe para o seletor de fallback. */
-export async function listTeamMembers(tx: PluginTx, teamId: string) {
-  return tx<{ id: string; name: string }[]>`
-    select u.id::text as id, u.name from team_members tm
-    join users u on u.id = tm.user_id
-    where tm.team_id = ${teamId} and u.active
-    order by lower(u.name)`;
+export function listTeamMembers(teamId: string) {
+  return core().teamMembers(teamId);
 }
 
 export interface Secrets {

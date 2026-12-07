@@ -7,6 +7,7 @@ import { extraProviderFakes } from './provider/testing.js';
 import { ProviderError, type OnCallProvider } from './provider/types.js';
 import { applyRotation, buildShifts, linkRoutingKey } from './rotation.js';
 import { loadCoverage } from './coverage.js';
+import { useFakeCore } from './test-core.js';
 
 const cipher = createSecretCipher(parseKeyring(`1:${randomBytes(32).toString('base64')}`));
 
@@ -29,20 +30,16 @@ function setup(configOver: Record<string, unknown> = {}, providerOver: Partial<O
     updated_at: new Date(),
     ...configOver,
   };
-  const seenMemberSql: string[] = [];
+  const onRotation = vi.fn(async () => [
+    { id: 'u1', name: 'Ana Lima', email: 'ana@x.com' },
+    { id: 'u2', name: 'Bruno', email: 'bruno@x.com' },
+    { id: 'u3', name: 'Carla Dias', email: 'carla@x.com' },
+  ]);
+  useFakeCore({ onRotation });
   const tx = ((strings: TemplateStringsArray) => {
     const sql = strings.join('?');
     if (sql.includes('integration_locks') && sql.includes('returning')) return Promise.resolve([{ team_id: 't1' }]);
     if (sql.includes('from team_config')) return Promise.resolve([row]);
-    if (sql.includes('from team_parameters')) return Promise.resolve([]);
-    if (sql.includes('from team_members')) {
-      seenMemberSql.push(sql);
-      return Promise.resolve([
-        { id: 'u1', name: 'Ana Lima', email: 'ana@x.com' },
-        { id: 'u2', name: 'Bruno', email: 'bruno@x.com' },
-        { id: 'u3', name: 'Carla Dias', email: 'carla@x.com' },
-      ]);
-    }
     if (sql.includes('from shift_settings') || sql.includes('from shift_weekday_times')) return Promise.resolve(shiftRows[sql.includes('shift_settings') ? 'types' : 'days']);
     if (sql.includes('from teams')) return Promise.resolve([{ name: 'Infra' }]);
     writes.push(sql);
@@ -59,7 +56,7 @@ function setup(configOver: Record<string, unknown> = {}, providerOver: Partial<O
     cipher,
     createProvider: () => provider,
   };
-  return { deps, provider, writes, shiftRows, tx, seenMemberSql };
+  return { deps, provider, writes, shiftRows, tx, onRotation };
 }
 
 describe('helpers', () => {
@@ -94,13 +91,10 @@ describe('listMemberLinks', () => {
     expect(result.ok && result.members.every((m) => m.status === 'pending')).toBe(true);
   });
 
-  it('só lista quem recebe chamada: convite aceito, participa do rodízio e já ingressou', async () => {
-    const { deps, seenMemberSql } = setup();
+  it('só lista quem recebe chamada: o rodízio do dia vem do core (data local de São Paulo)', async () => {
+    const { deps, onRotation } = setup();
     await listMemberLinks(deps, 't1');
-    const sql = seenMemberSql[0]!;
-    expect(sql).toContain('tm.status = any(?)');
-    expect(sql).toContain('tm.participates_in_rotation');
-    expect(sql).toContain('tm.joined_at <=');
+    expect(onRotation).toHaveBeenCalledWith('t1', expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/));
   });
 
   it('sem time do Splunk escolhido, pede a escolha', async () => {

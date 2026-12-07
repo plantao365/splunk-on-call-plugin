@@ -25,7 +25,9 @@ const ROW = {
 type Handler = (c: unknown) => Promise<unknown>;
 
 /** Contexto falso: o SQL sempre devolve `ROW`. */
-async function activate() {
+const CORE_ALL = ['schedule:read', 'members:read', 'members:email'];
+
+async function activate(granted: string[] = CORE_ALL) {
   const routes = new Map<string, Handler>();
   const guards = new Map<string, unknown>();
   const requirePermission = vi.fn((...keys: string[]) => ({ guard: keys }));
@@ -46,6 +48,11 @@ async function activate() {
     withSchema: (fn: (t: unknown) => unknown) => Promise.resolve(fn(tx)),
     audit,
     logger: { warn },
+    core: {
+      granted,
+      schedule: { listShifts: () => Promise.resolve([]) },
+      members: { list: () => Promise.resolve([]), listOnRotation: () => Promise.resolve([]) },
+    },
   } as unknown as PluginContext);
   return { routes, guards, audit, warn, register, subscribe };
 }
@@ -193,5 +200,12 @@ describe('PUT /config', () => {
     expect(logged).not.toContain('key-abcdefgh');
     expect(logged).not.toContain('SEGREDO');
     expect('secrets' in entry.before).toBe(false);
+  });
+});
+
+describe('acesso ao core', () => {
+  it('setup falha com mensagem clara quando um acesso não foi autorizado', async () => {
+    vi.stubEnv('SPLUNK_PLUGIN_KEK', KEK);
+    await expect(activate(['schedule:read', 'members:read'])).rejects.toThrow(/sem acesso ao core/i);
   });
 });
