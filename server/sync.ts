@@ -456,12 +456,14 @@ export async function syncTeam(
         continue;
       }
       let publicId: string | null = null;
+      let assigning = false;
       try {
         publicId = await provider.createOverride({
           username: d.baseUsername ?? config.baseUsername,
           start: d.shift.startsAt.toISOString(),
           end: d.shift.endsAt.toISOString(),
         });
+        assigning = true;
         await provider.assignOverride(publicId, config.escalationPolicy, d.username);
         await deps.withSchema(
           (tx) => tx`
@@ -476,8 +478,15 @@ export async function syncTeam(
       } catch (err) {
         // Override criado sem atribuição fica órfão no Splunk: desfaz.
         if (publicId) await provider.deleteOverride(publicId).catch(() => undefined);
-        if (err instanceof ProviderError && SYSTEMIC.includes(err.code)) throw err;
-        results.push({ ...describe(d.shift, d.username), action: 'failed', error: messageOf(err) });
+        // 5xx só na atribuição é do par turno/usuário (o POST funcionou): falha o item e segue, em vez de
+        // abortar a execução; o breaker do provider ainda pausa se o Splunk estiver fora de verdade.
+        const itemFailure = assigning && err instanceof ProviderError && err.code === 'unavailable' && (err.status ?? 0) >= 500;
+        if (!itemFailure && err instanceof ProviderError && SYSTEMIC.includes(err.code)) throw err;
+        results.push({
+          ...describe(d.shift, d.username),
+          action: 'failed',
+          error: itemFailure ? `Atribuição para ${d.username} recusada pelo Splunk. ${messageOf(err)}` : messageOf(err),
+        });
       }
     }
 
