@@ -1,4 +1,6 @@
 import type { PluginLogger, PluginSql } from '@plantao365/plugin-sdk';
+import { core } from './core.js';
+import { localDateString } from './refresh.js';
 import { getConfig, readSecrets, type ConfigDto } from './config.js';
 import type { SecretCipher } from './crypto.js';
 import { withProvisionLock } from './locks.js';
@@ -92,18 +94,8 @@ export interface Person {
  * Quem recebe chamada do Splunk segue o core: convite aceito (pendente só com includePendingMembers; recusado
  * nunca), participa do rodízio e já ingressou na equipe (joined_at).
  */
-export const loadPeople = (deps: IntegrationDeps, teamId: string) =>
-  deps.withSchema(async (tx) => {
-    const [parameters] = await tx<{ include_pending: boolean }[]>`
-      select include_pending_members as include_pending from team_parameters where team_id = ${teamId}`;
-    const statuses = parameters?.include_pending ? ['accepted', 'pending'] : ['accepted'];
-    return tx<Person[]>`
-      select u.id::text as id, u.name, u.email from team_members tm
-      join users u on u.id = tm.user_id
-      where tm.team_id = ${teamId} and u.active and tm.status = any(${statuses})
-        and tm.participates_in_rotation and (tm.joined_at is null or tm.joined_at <= (now() at time zone 'America/Sao_Paulo')::date)
-      order by lower(u.name)`;
-  });
+export const loadPeople = (teamId: string): Promise<Person[]> =>
+  core().onRotation(teamId, localDateString(new Date()));
 
 /** Username válido no Splunk a partir do e-mail (minúsculas, sem símbolos). */
 export function usernameFromEmail(email: string): string {
@@ -128,7 +120,7 @@ export async function listMemberLinks(
   const { provider, config } = connected.conn;
   try {
     const [people, inTeam] = await Promise.all([
-      loadPeople(deps, teamId),
+      loadPeople(teamId),
       provider.listTeamMembers(config.splunkTeamSlug),
     ]);
     const teamUsers = new Set(inTeam.map((m) => m.username));
@@ -165,7 +157,7 @@ async function doInviteMember(deps: IntegrationDeps, teamId: string, userId: str
   const connected = await connect(deps, teamId, { needTeam: true });
   if (!connected.ok) return connected;
   const { provider, config } = connected.conn;
-  const person = (await loadPeople(deps, teamId)).find((p) => p.id === userId);
+  const person = (await loadPeople(teamId)).find((p) => p.id === userId);
   if (!person) return failure(422, 'member_not_found', 'Membro não encontrado na equipe.');
   try {
     const existing = await provider.findUserByEmail(person.email);

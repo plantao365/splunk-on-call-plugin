@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createSecretCipher, parseKeyring } from './crypto.js';
 import type { IntegrationDeps } from './members.js';
 import { ProviderError, type OnCallProvider } from './provider/types.js';
+import { useFakeCore } from './test-core.js';
 import {
   applyWorkHours,
   buildWorkdaySteps,
@@ -71,8 +72,8 @@ interface World {
   fallbackIds?: string[];
   teams?: string[];
   released?: boolean;
-  includePending?: boolean;
   fallbackPeople?: { id: string; name: string; email: string }[];
+  absent?: string[];
 }
 
 const PEOPLE = [
@@ -81,6 +82,10 @@ const PEOPLE = [
 ];
 
 function makeTx(w: World = {}) {
+  useFakeCore({
+    onRotation: async () => w.members ?? PEOPLE,
+    peopleByIds: async () => w.fallbackPeople ?? [],
+  });
   const writes: { sql: string; params: unknown[] }[] = [];
   const tx = ((strings: TemplateStringsArray, ...params: unknown[]) => {
     const sql = strings.join('?');
@@ -117,9 +122,7 @@ function makeTx(w: World = {}) {
     }
     if (sql.includes('from holidays')) return Promise.resolve(w.holiday ? [{ one: 1 }] : []);
     if (sql.includes('user_id is null')) return Promise.resolve(w.collective ? [{ one: 1 }] : []);
-    if (sql.includes('from team_parameters')) return Promise.resolve([{ include_pending: w.includePending === true }]);
-    if (sql.includes('from team_members')) return Promise.resolve(w.members ?? PEOPLE);
-    if (sql.includes('from users')) return Promise.resolve(w.fallbackPeople ?? []);
+    if (sql.includes('from unavailabilities')) return Promise.resolve((w.absent ?? []).map((user_id) => ({ user_id })));
     writes.push({ sql, params });
     return Promise.resolve([]);
   }) as unknown as PluginSql;
@@ -148,31 +151,29 @@ describe('desiredMode', () => {
     expect((await desiredMode(makeTx(world).tx, 't1', NIGHT)).mode).toBe('workday');
   });
 
-  it('lê o parâmetro includePendingMembers da equipe para filtrar o status do convite', async () => {
-    const seen: unknown[][] = [];
-    const { tx } = makeTx({ includePending: true });
-    const spy = ((s: TemplateStringsArray, ...p: unknown[]) => {
-      if (s.join('?').includes('from team_members')) seen.push(p);
-      return (tx as unknown as (...a: unknown[]) => unknown)(s, ...p);
-    }) as unknown as PluginSql;
-    await desiredMode(spy, 't1', INSIDE);
-    expect(seen[0]).toContainEqual(['accepted', 'pending']);
+  it('quem tem afastamento no dia fica fora dos disponíveis', async () => {
+    const mode = await desiredMode(makeTx({ absent: ['u1'] }).tx, 't1', INSIDE);
+    expect(mode).toEqual({ mode: 'workday', members: [PEOPLE[1]] });
   });
 
-  it('a consulta de membros exclui quem tem afastamento no dia', async () => {
-    const calls: string[] = [];
+  it('todos os membros do rodízio afastados: normal', async () => {
+    expect(await desiredMode(makeTx({ absent: ['u1', 'u2'] }).tx, 't1', INSIDE)).toEqual({ mode: 'normal' });
+  });
+
+  it('o rodízio vem do core na data local e a consulta de afastamento filtra pelos ids e pelo dia', async () => {
+    const onRotation = vi.fn(async () => PEOPLE);
     const { tx } = makeTx();
+    useFakeCore({ onRotation });
+    const calls: { sql: string; params: unknown[] }[] = [];
     const spy = ((s: TemplateStringsArray, ...p: unknown[]) => {
-      calls.push(s.join('?'));
+      calls.push({ sql: s.join('?'), params: p });
       return (tx as unknown as (...a: unknown[]) => unknown)(s, ...p);
     }) as unknown as PluginSql;
     await desiredMode(spy, 't1', INSIDE);
-    const members = calls.find((c) => c.includes('from team_members'))!;
-    expect(members).toContain('tm.status = any(?)');
-    expect(members).toContain('tm.participates_in_rotation');
-    expect(members).toContain('tm.joined_at <=');
-    expect(members).toContain('not exists');
-    expect(members).toContain('a.user_id = u.id');
+    expect(onRotation).toHaveBeenCalledWith('t1', '2026-12-02');
+    const absence = calls.find((c) => c.sql.includes('from unavailabilities') && c.sql.includes('any('))!;
+    expect(absence.sql).toContain('user_id = any(');
+    expect(absence.params).toContainEqual(['u1', 'u2']);
   });
 });
 

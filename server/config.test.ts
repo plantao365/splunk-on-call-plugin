@@ -1,3 +1,4 @@
+import { useFakeCore } from './test-core.js';
 import { randomBytes } from 'node:crypto';
 import type { PluginTx } from '@plantao365/plugin-sdk';
 import { describe, expect, it } from 'vitest';
@@ -97,13 +98,11 @@ type Call = { sql: string; params: unknown[] };
 /** tx falso: responde por trecho do SQL e guarda o que foi enviado ao banco. */
 function fakeTx(opts: { existing?: Record<string, unknown>; members?: string[] }) {
   const calls: Call[] = [];
+  useFakeCore({ memberIds: async () => opts.members ?? [] });
   const tx = ((strings: TemplateStringsArray, ...params: unknown[]) => {
     const sql = strings.join('?');
     calls.push({ sql, params });
     if (sql.includes('for update')) return Promise.resolve(opts.existing ? [opts.existing] : []);
-    if (sql.includes('from team_members')) {
-      return Promise.resolve((opts.members ?? []).map((id) => ({ id })));
-    }
     return Promise.resolve([
       {
         team_id: 't1',

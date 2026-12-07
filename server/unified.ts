@@ -1,5 +1,5 @@
 import type { PluginSql } from '@plantao365/plugin-sdk';
-import { loadPeople, type IntegrationDeps } from './members.js';
+import { loadPeople } from './members.js';
 import type { OnCallProvider } from './provider/types.js';
 import { addDays, localDate, localMidnight, weekGaps, type PlanShift, type WeekdayHour } from './rotation-plan.js';
 
@@ -38,11 +38,10 @@ export interface MemberOverride {
 
 /** Membros que recebem chamada (regras do core: convite aceito, participa do rodízio, já ingressou), com o usuário do Splunk. */
 export async function loadUnifiedMembers(
-  deps: Pick<IntegrationDeps, 'withSchema'>,
   provider: OnCallProvider,
   teamId: string,
 ): Promise<UnifiedMember[]> {
-  const people = await loadPeople(deps as IntegrationDeps, teamId);
+  const people = await loadPeople(teamId);
   const out: UnifiedMember[] = [];
   for (const p of people) {
     const username = await provider.findUsernameByEmail(p.email);

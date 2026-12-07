@@ -29,5 +29,19 @@
       "label": "Sincronizar e testar conexão",
       "description": "Disparar sincronização manual e testar a conexão com o Splunk On-Call."
     }
+  ],
+  "requires": [
+    {
+      "scope": "schedule:read",
+      "reason": "Ler os plantões publicados para agendar a troca da chamada no Splunk On-Call e avisar quem assume o turno."
+    },
+    {
+      "scope": "members:read",
+      "reason": "Saber quem participa do rodízio e quem pode ser fallback, respeitando convite, participação e ingresso na equipe."
+    },
+    {
+      "scope": "members:email",
+      "reason": "Casar cada membro com o usuário do Splunk On-Call (sempre pelo e-mail) e enviar os avisos de plantão."
+    }
   ]
 }

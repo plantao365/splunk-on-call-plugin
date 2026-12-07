@@ -1,3 +1,4 @@
+import { core } from './core.js';
 import type { PluginSql } from '@plantao365/plugin-sdk';
 import type { ConfigDto } from './config.js';
 import { hasCustomEntries, sameSteps } from './policy.js';
@@ -43,11 +44,7 @@ export async function releaseCoverage(
   );
   if (!history?.had) return 'never_scheduled';
 
-  const people = config.fallbackUserIds.length
-    ? await deps.withSchema(
-        (tx) => tx<{ email: string }[]>`select email from users where id = any(${config.fallbackUserIds}::uuid[]) and active`,
-      )
-    : [];
+  const people = await core().peopleByIds(teamId, config.fallbackUserIds);
   const fallback: string[] = [];
   for (const person of people) {
     const username = await provider.findUsernameByEmail(person.email);

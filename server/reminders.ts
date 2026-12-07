@@ -1,3 +1,4 @@
+import { core } from './core.js';
 import type { PluginEmail, PluginLogger, PluginSql, PluginTx } from '@plantao365/plugin-sdk';
 import { TIME_ZONE } from './refresh.js';
 import { MAX_BEFORE_MINUTES, readReminders, type ReminderRule } from './settings.js';
@@ -162,27 +163,8 @@ export async function sendTeamReminders(
   const afterEnd = Math.max(0, ...rules.filter((r) => r.kind === 'end').map((r) => r.minutes));
   const from = new Date(now.getTime() - LOOKBACK_MS - afterEnd * 60_000);
   const until = new Date(now.getTime() + MAX_BEFORE_MINUTES * 60_000);
-  const rows = await tx<
-    { starts_at: Date; ends_at: Date; user_id: string; name: string; email: string }[]
-  >`
-    select s.starts_at, s.ends_at, s.user_id::text as user_id, u.name, u.email
-    from shifts s
-    join schedules sc on sc.id = s.schedule_id
-    join users u on u.id = s.user_id
-    where sc.team_id = ${teamId} and sc.status = 'published'
-      and s.ends_at > s.starts_at and s.ends_at > ${from} and s.starts_at < ${until}
-    order by s.starts_at`;
-  const shifts: ReminderShift[] = rows.map((r) => ({
-    startsAt: r.starts_at,
-    endsAt: r.ends_at,
-    userId: r.user_id,
-    userName: r.name,
-    email: r.email,
-  }));
-  const fallback = fallbackIds.length
-    ? await tx<Person[]>`
-        select id::text as id, name, email from users where id = any(${fallbackIds}::uuid[]) and active`
-    : [];
+  const shifts: ReminderShift[] = await core().shifts(teamId, from, until);
+  const fallback = await core().peopleByIds(teamId, fallbackIds);
   const due = dueReminders(shifts, rules, fallback, now);
   if (due.length === 0) return 0;
   const [team] = await tx<{ name: string }[]>`select name from teams where id = ${teamId}`;
