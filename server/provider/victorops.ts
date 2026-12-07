@@ -166,19 +166,25 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
         (method === 'POST' && ambiguous) || delay === undefined || (retryAfter !== undefined && retryAfter > MAX_RETRY_WAIT_MS);
       if (giveUp) {
         breaker.failure(now(), 'systemic');
+        // Endpoint sem query string (ela pode levar e-mail) e motivo do Splunk: sem isso o histórico não diz o que falhou.
+        const where = `${method} ${path.split('?')[0]}`;
+        const detail = res ? await errorDetail(res) : '';
+        const reason = detail ? `: ${detail}` : '';
         if (method === 'POST' && ambiguous) {
           throw new ProviderError(
             'unavailable',
             res
-              ? `Splunk indisponível (HTTP ${res.status}); o recurso pode ter sido criado.`
-              : 'Splunk inacessível (rede ou tempo esgotado); o recurso pode ter sido criado.',
+              ? `Splunk indisponível (HTTP ${res.status} em ${where}${reason}); o recurso pode ter sido criado.`
+              : `Splunk inacessível (rede ou tempo esgotado em ${where}); o recurso pode ter sido criado.`,
             res?.status,
           );
         }
         if (res?.status === 429) throw new ProviderError('rate_limited', 'Splunk: limite de chamadas excedido.', 429);
         throw new ProviderError(
           'unavailable',
-          res ? `Splunk indisponível (HTTP ${res.status}).` : 'Splunk inacessível (rede ou tempo esgotado).',
+          res
+            ? `Splunk indisponível (HTTP ${res.status} em ${where}${reason}).`
+            : `Splunk inacessível (rede ou tempo esgotado em ${where}).`,
           res?.status,
         );
       }
