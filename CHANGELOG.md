@@ -1,3 +1,8 @@
+# [v1.24.1](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.24.0...v1.24.1) (2026-12-07)
+
+## 🐛 Bug Fixes
+- [`2bae859`](https://github.com/plantao365/splunk-on-call-plugin/commit/2bae859)  fix(sync): erro 5xx do Splunk informa endpoint e motivo
+
 # [v1.24.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.23.0...v1.24.0) (2026-12-05)
 
 ## ✨ New Features
