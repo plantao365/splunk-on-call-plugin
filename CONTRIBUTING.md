@@ -62,7 +62,7 @@ npx plantao-plugin keygen --out ~/.plantao365-publisher   # imprime a chave púb
 gh secret set PLUGIN_SIGNING_KEY --repo plantao365/splunk-on-call-plugin < ~/.plantao365-publisher/plugin-signing.pem
 ```
 
-Guarde a chave privada em um cofre e divulgue a pública: é ela que cada instância cadastra. Rodar o `keygen` na mesma pasta sobrescreve a chave, e trocá-la obriga as instâncias a cadastrar a nova.
+Guarde a chave privada em um cofre. O Plantão365 2.0 não verifica a assinatura de pacote, mas o release segue assinando para quando a verificação voltar; nessa hora, a chave pública é a que cada instância cadastra. Rodar o `keygen` na mesma pasta sobrescreve a chave, e trocá-la obriga as instâncias a cadastrar a nova.
 
 Não edite a versão, o `CHANGELOG.md` nem os commits `🔖 chore(release)` à mão. Mudou a faixa de `kernelApi` no manifesto de forma incompatível? Use 💥.
 
