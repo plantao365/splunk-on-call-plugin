@@ -1,3 +1,9 @@
+# [v1.25.2](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.25.1...v1.25.2) (2026-12-08)
+
+## 🐛 Bug Fixes
+- [`154254e`](https://github.com/plantao365/splunk-on-call-plugin/commit/154254e)  fix(policy): reaplica a política no Splunk ao salvar fallback ou atraso 
+- [`4eb301a`](https://github.com/plantao365/splunk-on-call-plugin/commit/4eb301a)  fix(web): avisa na configuração quando a política do Splunk não foi reaplicada
+
 # [v1.25.1](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.25.0...v1.25.1) (2026-12-08)
 
 ## 🐛 Bug Fixes
