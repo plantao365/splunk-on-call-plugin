@@ -11,6 +11,11 @@ const team = (over: Record<string, unknown> = {}) => ({
   last_run: null,
   last_status: null,
   sync_requested_at: null,
+  refresh_enabled: true,
+  refresh_interval_minutes: 360,
+  retry_enabled: true,
+  retry_interval_minutes: 60,
+  skipped_retry_minutes: 360,
   ...over,
 });
 
@@ -60,6 +65,57 @@ describe('findDueTeams', () => {
     const sevenHours = new Date('2026-12-02T08:00:00Z');
     expect(await findDueTeams(setup([team({ last_run: twoHours, last_status: 'skipped' })]).deps)).toEqual([]);
     expect(await findDueTeams(setup([team({ last_run: sevenHours, last_status: 'skipped' })]).deps)).toEqual([{ teamId: 't1', trigger: 'scheduled' }]);
+  });
+});
+
+describe('frequência configurável por equipe', () => {
+  const due = [{ teamId: 't1', trigger: 'scheduled' }];
+
+  it('releitura desligada: nunca vence pela releitura, mesmo sem sucesso', async () => {
+    const old = new Date('2026-12-01T00:00:00Z');
+    const off = { refresh_enabled: false };
+    expect(await findDueTeams(setup([team(off)]).deps)).toEqual([]);
+    expect(await findDueTeams(setup([team({ ...off, last_success: old, last_run: old, last_status: 'success' })]).deps)).toEqual([]);
+  });
+
+  it('releitura desligada não impede o pedido por evento', async () => {
+    const asked = new Date('2026-12-02T14:50:00Z');
+    expect(await findDueTeams(setup([team({ refresh_enabled: false, sync_requested_at: asked })]).deps)).toEqual([
+      { teamId: 't1', trigger: 'schedule-impact' },
+    ]);
+  });
+
+  it('intervalo de releitura da equipe substitui o padrão de 6 horas', async () => {
+    const twoHours = new Date('2026-12-02T13:00:00Z');
+    const ok = { last_success: twoHours, last_run: twoHours, last_status: 'success' };
+    expect(await findDueTeams(setup([team(ok)]).deps)).toEqual([]);
+    expect(await findDueTeams(setup([team({ ...ok, refresh_interval_minutes: 60 })]).deps)).toEqual(due);
+  });
+
+  it('intervalo de releitura menor que o da nova tentativa não é atrasado por ela', async () => {
+    const last = new Date('2026-12-02T14:30:00Z');
+    const ok = { last_success: last, last_run: last, last_status: 'success', refresh_interval_minutes: 15, retry_interval_minutes: 120 };
+    expect(await findDueTeams(setup([team(ok)]).deps)).toEqual(due);
+  });
+
+  it('nova tentativa desligada: após falha ou sem turnos não tenta de novo', async () => {
+    const old = new Date('2026-12-02T00:00:00Z');
+    const off = { retry_enabled: false, last_run: old };
+    expect(await findDueTeams(setup([team({ ...off, last_status: 'failed' })]).deps)).toEqual([]);
+    expect(await findDueTeams(setup([team({ ...off, last_status: 'partial' })]).deps)).toEqual([]);
+    expect(await findDueTeams(setup([team({ ...off, last_status: 'skipped' })]).deps)).toEqual([]);
+  });
+
+  it('nova tentativa desligada não bloqueia a primeira sincronização', async () => {
+    expect(await findDueTeams(setup([team({ retry_enabled: false })]).deps)).toEqual(due);
+  });
+
+  it('espera da nova tentativa e a de equipe sem turnos usam o valor da equipe', async () => {
+    const ninetyMin = new Date('2026-12-02T13:30:00Z');
+    expect(await findDueTeams(setup([team({ last_run: ninetyMin, last_status: 'failed', retry_interval_minutes: 120 })]).deps)).toEqual([]);
+    expect(await findDueTeams(setup([team({ last_run: ninetyMin, last_status: 'failed', retry_interval_minutes: 30 })]).deps)).toEqual(due);
+    expect(await findDueTeams(setup([team({ last_run: ninetyMin, last_status: 'skipped', skipped_retry_minutes: 60 })]).deps)).toEqual(due);
+    expect(await findDueTeams(setup([team({ last_run: ninetyMin, last_status: 'skipped', skipped_retry_minutes: 120 })]).deps)).toEqual([]);
   });
 });
 

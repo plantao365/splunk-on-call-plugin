@@ -1,5 +1,5 @@
 import { getConfig } from './config.js';
-import { localDateString } from './refresh.js';
+import { localDateString, type SyncSchedule } from './refresh.js';
 import { core } from './core.js';
 import { loadManaged, loadShifts, type Managed, type Shift, type SyncDeps } from './sync.js';
 
@@ -15,9 +15,27 @@ export const STALE_AFTER_MS = 12 * 60 * 60_000;
 /** Turno que já está rodando ou começa dentro desta janela precisa ter override. */
 export const UNCOVERED_WINDOW_MS = 2 * 60 * 60_000;
 
+/**
+ * Limite de defasagem da equipe: no mínimo STALE_AFTER_MS e nunca menos que duas releituras
+ * periódicas, para o alerta não disparar com intervalo configurado longo. Sem releitura
+ * periódica o sync depende de evento ou de clique, e o alerta de defasagem fica desligado.
+ */
+export const staleAfterMs = (schedule?: Pick<SyncSchedule, 'refreshEnabled' | 'refreshIntervalMinutes'>): number | null => {
+  if (!schedule) return STALE_AFTER_MS;
+  if (!schedule.refreshEnabled) return null;
+  return Math.max(STALE_AFTER_MS, 2 * schedule.refreshIntervalMinutes * 60_000);
+};
+
 /** Defasado: último sucesso (ou, se nunca houve, o momento em que a integração foi salva) passou do limite. */
-export const isStale = (now: Date, lastSuccess: Date | null, since: Date): boolean =>
-  now.getTime() - (lastSuccess ?? since).getTime() > STALE_AFTER_MS;
+export const isStale = (
+  now: Date,
+  lastSuccess: Date | null,
+  since: Date,
+  schedule?: Pick<SyncSchedule, 'refreshEnabled' | 'refreshIntervalMinutes'>,
+): boolean => {
+  const limit = staleAfterMs(schedule);
+  return limit !== null && now.getTime() - (lastSuccess ?? since).getTime() > limit;
+};
 
 const keyOf = (start: Date, end: Date) => `${start.toISOString()}|${end.toISOString()}`;
 
@@ -63,7 +81,7 @@ async function alertTeam(deps: SyncDeps, row: Row, now: Date): Promise<number> {
     if (!config.escalationPolicy || !config.baseUsername || config.fallbackUserIds.length === 0) return 0;
 
     const problems: { kind: 'stale' | 'uncovered'; message: string; lines: string[] }[] = [];
-    if (isStale(now, row.last_success, row.updated_at)) {
+    if (isStale(now, row.last_success, row.updated_at, config)) {
       const since = row.last_success ? `desde ${row.last_success.toISOString().slice(0, 16).replace('T', ' ')}Z` : 'nunca';
       problems.push({
         kind: 'stale',

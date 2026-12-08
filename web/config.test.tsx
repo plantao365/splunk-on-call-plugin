@@ -18,6 +18,11 @@ const EMPTY: SplunkConfig = {
   enabled: false,
   handoffOffsetMinutes: 0,
   horizonDays: 14,
+  refreshEnabled: true,
+  refreshIntervalMinutes: 360,
+  retryEnabled: true,
+  retryIntervalMinutes: 60,
+  skippedRetryMinutes: 360,
   apiUrl: 'https://api.victorops.com',
   escalationPolicy: '',
   baseUsername: '',
@@ -175,6 +180,11 @@ describe('formulário de configuração', () => {
             enabled: true,
             handoffOffsetMinutes: 0,
             horizonDays: 14,
+            refreshEnabled: true,
+            refreshIntervalMinutes: 360,
+            retryEnabled: true,
+            retryIntervalMinutes: 60,
+            skippedRetryMinutes: 360,
             apiUrl: 'https://api.victorops.com',
             escalationPolicy: 'pol-abc',
             baseUsername: 'plantao365-base',
@@ -240,6 +250,47 @@ describe('formulário de configuração', () => {
     await user.click(screen.getByRole('button', { name: 'Salvar' }));
     await waitFor(() => expect(host.writes()).toHaveLength(1));
     expect((host.writes()[0]![2] as Record<string, unknown>).horizonDays).toBe(45);
+  });
+
+  it('frequência da sincronização: padrões, validação e envio dos valores alterados', async () => {
+    const host = setupHost(ADMIN, loadRoutes(CONFIGURED));
+    const user = userEvent.setup();
+    renderAt('/ext/splunk-on-call/config');
+    await user.click(await screen.findByRole('button', { name: /^Escalonamento/ }));
+    const refresh = (await screen.findByLabelText('Reler a cada (minutos)')) as HTMLInputElement;
+    expect(refresh.value).toBe('360');
+    expect((screen.getByLabelText('Nova tentativa após (minutos)') as HTMLInputElement).value).toBe('60');
+    expect((screen.getByLabelText(/^Equipe sem turnos publicados/) as HTMLInputElement).value).toBe('360');
+
+    await user.clear(refresh);
+    await user.type(refresh, '10');
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    expect(screen.getByText('Informe entre 15 e 1440 minutos.')).toBeTruthy();
+    expect(host.writes()).toEqual([]);
+
+    await user.clear(refresh);
+    await user.type(refresh, '120');
+    await user.click(screen.getByLabelText('Tentar de novo depois de uma falha'));
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(host.writes()).toHaveLength(1));
+    expect(host.writes()[0]![2]).toMatchObject({
+      refreshEnabled: true,
+      refreshIntervalMinutes: 120,
+      retryEnabled: false,
+      retryIntervalMinutes: 60,
+      skippedRetryMinutes: 360,
+    });
+  });
+
+  it('releitura desligada desabilita os intervalos e a nova tentativa', async () => {
+    setupHost(ADMIN, loadRoutes(CONFIGURED));
+    const user = userEvent.setup();
+    renderAt('/ext/splunk-on-call/config');
+    await user.click(await screen.findByRole('button', { name: /^Escalonamento/ }));
+    await user.click(await screen.findByLabelText('Reler a escala periodicamente'));
+    expect((screen.getByLabelText('Reler a cada (minutos)') as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText('Tentar de novo depois de uma falha') as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText('Nova tentativa após (minutos)') as HTMLInputElement).disabled).toBe(true);
   });
 
   it('troca depois do início vira deslocamento positivo e valida o limite', async () => {

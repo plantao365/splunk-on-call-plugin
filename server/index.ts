@@ -99,7 +99,9 @@ export default definePlugin({
         config.escalationPolicy !== '' &&
         config.baseUsername !== '';
       const nextSync =
-        config.enabled && configured ? nextRefreshAt(new Date(), success).toISOString() : null;
+        config.enabled && configured && config.refreshEnabled
+          ? nextRefreshAt(new Date(), success, config.refreshIntervalMinutes * 60_000).toISOString()
+          : null;
       return c.json({
         available: cipher !== null,
         configured,
@@ -117,7 +119,10 @@ export default definePlugin({
         nextSyncAt: nextSync,
         onCall: { ...onCall, coverageReleased: config.coverageReleased },
         lastSuccessAt: success ? success.toISOString() : null,
-        stale: config.enabled && configured && isStale(new Date(), success, config.updatedAt ? new Date(config.updatedAt) : new Date()),
+        stale:
+          config.enabled &&
+          configured &&
+          isStale(new Date(), success, config.updatedAt ? new Date(config.updatedAt) : new Date(), config),
       });
     });
 

@@ -20,6 +20,8 @@ import {
   handoffText,
   DEFAULT_HORIZON_DAYS,
   MAX_HORIZON_DAYS,
+  SYNC_SCHEDULE_DEFAULTS,
+  SYNC_SCHEDULE_LIMITS,
   MAX_OFFSET_MINUTES,
   FORM_SECRET_FIELDS,
   SECRET_LABEL,
@@ -51,6 +53,9 @@ const STEP_OF_FIELD: Partial<Record<keyof ConfigValues, ConfigStep>> = {
   escalationPolicy: "team",
   handoffMinutes: "esc",
   horizonDays: "esc",
+  refreshIntervalMinutes: "esc",
+  retryIntervalMinutes: "esc",
+  skippedRetryMinutes: "esc",
   fallbackDelayMinutes: "esc",
 };
 
@@ -222,6 +227,11 @@ export function ConfigForm() {
           enabled: values.enabled,
           handoffOffsetMinutes: handoffOffsetOf(values),
           horizonDays: Number(values.horizonDays),
+          refreshEnabled: values.refreshEnabled,
+          refreshIntervalMinutes: Number(values.refreshIntervalMinutes),
+          retryEnabled: values.retryEnabled,
+          retryIntervalMinutes: Number(values.retryIntervalMinutes),
+          skippedRetryMinutes: Number(values.skippedRetryMinutes),
           apiUrl: values.apiUrl.trim(),
           escalationPolicy: values.escalationPolicy.trim(),
           baseUsername: values.baseUsername.trim(),
@@ -653,6 +663,75 @@ export function ConfigForm() {
                     </label>
                     <p className="ui-field ui-field--wide muted">
                       Sugerido: {DEFAULT_HORIZON_DAYS} dias. Máximo: {MAX_HORIZON_DAYS} dias. Quanto maior a janela, mais chamadas ao Splunk em cada sincronização.
+                    </p>
+                  </div>
+                </FormSection>
+                <FormSection
+                  title="Frequência da sincronização"
+                  description="Além de ressincronizar quando a escala muda, o plugin relê a escala de tempos em tempos e tenta de novo depois de uma falha. Aqui você liga, desliga e ajusta cada um."
+                >
+                  <div className="ui-fields">
+                    <label className="ui-choice ui-field--wide">
+                      <input
+                        type="checkbox"
+                        checked={values.refreshEnabled}
+                        onChange={(e) => set({ refreshEnabled: e.target.checked })}
+                      />
+                      Reler a escala periodicamente
+                    </label>
+                    <label className="ui-field">
+                      Reler a cada (minutos)
+                      <input
+                        type="number"
+                        min={SYNC_SCHEDULE_LIMITS.refreshIntervalMinutes.min}
+                        max={SYNC_SCHEDULE_LIMITS.refreshIntervalMinutes.max}
+                        disabled={!values.refreshEnabled}
+                        value={values.refreshIntervalMinutes}
+                        aria-invalid={errors.refreshIntervalMinutes ? true : undefined}
+                        onChange={(e) => set({ refreshIntervalMinutes: e.target.value })}
+                      />
+                      {fieldError("refreshIntervalMinutes")}
+                    </label>
+                    <p className="ui-field ui-field--wide muted">
+                      Rede de segurança: cobre escala publicada sem evento e override apagado à mão no Splunk. Sugerido: {SYNC_SCHEDULE_DEFAULTS.refreshIntervalMinutes} minutos. Desligada, só mudança na escala e o botão Sincronizar atualizam o Splunk, e o alerta de sincronização parada deixa de valer para esta equipe.
+                    </p>
+                    <label className="ui-choice ui-field--wide">
+                      <input
+                        type="checkbox"
+                        checked={values.retryEnabled}
+                        disabled={!values.refreshEnabled}
+                        onChange={(e) => set({ retryEnabled: e.target.checked })}
+                      />
+                      Tentar de novo depois de uma falha
+                    </label>
+                    <label className="ui-field">
+                      Nova tentativa após (minutos)
+                      <input
+                        type="number"
+                        min={SYNC_SCHEDULE_LIMITS.retryIntervalMinutes.min}
+                        max={SYNC_SCHEDULE_LIMITS.retryIntervalMinutes.max}
+                        disabled={!values.refreshEnabled || !values.retryEnabled}
+                        value={values.retryIntervalMinutes}
+                        aria-invalid={errors.retryIntervalMinutes ? true : undefined}
+                        onChange={(e) => set({ retryIntervalMinutes: e.target.value })}
+                      />
+                      {fieldError("retryIntervalMinutes")}
+                    </label>
+                    <label className="ui-field">
+                      Equipe sem turnos publicados: tentar após (minutos)
+                      <input
+                        type="number"
+                        min={SYNC_SCHEDULE_LIMITS.skippedRetryMinutes.min}
+                        max={SYNC_SCHEDULE_LIMITS.skippedRetryMinutes.max}
+                        disabled={!values.refreshEnabled || !values.retryEnabled}
+                        value={values.skippedRetryMinutes}
+                        aria-invalid={errors.skippedRetryMinutes ? true : undefined}
+                        onChange={(e) => set({ skippedRetryMinutes: e.target.value })}
+                      />
+                      {fieldError("skippedRetryMinutes")}
+                    </label>
+                    <p className="ui-field ui-field--wide muted">
+                      A nova tentativa só vale enquanto a releitura periódica estiver ligada. Sugerido: {SYNC_SCHEDULE_DEFAULTS.retryIntervalMinutes} minutos após falha e {SYNC_SCHEDULE_DEFAULTS.skippedRetryMinutes} minutos sem turnos, para não sobrecarregar o Splunk.
                     </p>
                   </div>
                 </FormSection>

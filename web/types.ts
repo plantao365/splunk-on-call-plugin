@@ -129,6 +129,19 @@ export const MAX_OFFSET_MINUTES = 720;
 export const DEFAULT_HORIZON_DAYS = 14;
 export const MAX_HORIZON_DAYS = 90;
 
+/** Frequência do sync por equipe (minutos): padrões e limites, iguais aos da API. */
+export const SYNC_SCHEDULE_DEFAULTS = {
+  refreshIntervalMinutes: 360,
+  retryIntervalMinutes: 60,
+  skippedRetryMinutes: 360,
+} as const;
+export const SYNC_SCHEDULE_LIMITS = {
+  refreshIntervalMinutes: { min: 15, max: 1440 },
+  retryIntervalMinutes: { min: 5, max: 1440 },
+  skippedRetryMinutes: { min: 15, max: 1440 },
+} as const;
+export type SyncIntervalField = keyof typeof SYNC_SCHEDULE_LIMITS;
+
 /** AAAA-MM-DD para dd/mm/aaaa. */
 export const formatDay = (day: string): string => day.split('-').reverse().join('/');
 
@@ -170,6 +183,12 @@ export interface SplunkConfig {
   enabled: boolean;
   handoffOffsetMinutes: number;
   horizonDays: number;
+  /** Releitura periódica (rede de segurança) e novas tentativas após falha, em minutos. */
+  refreshEnabled: boolean;
+  refreshIntervalMinutes: number;
+  retryEnabled: boolean;
+  retryIntervalMinutes: number;
+  skippedRetryMinutes: number;
   apiUrl: string;
   escalationPolicy: string;
   baseUsername: string;
@@ -297,6 +316,11 @@ export interface ConfigValues {
   handoffDirection: HandoffDirection;
   handoffMinutes: string;
   horizonDays: string;
+  refreshEnabled: boolean;
+  refreshIntervalMinutes: string;
+  retryEnabled: boolean;
+  retryIntervalMinutes: string;
+  skippedRetryMinutes: string;
   apiUrl: string;
   escalationPolicy: string;
   baseUsername: string;
@@ -321,6 +345,11 @@ export const valuesFrom = (config: SplunkConfig): ConfigValues => ({
   handoffDirection: config.handoffOffsetMinutes > 0 ? 'after' : 'before',
   handoffMinutes: String(Math.abs(config.handoffOffsetMinutes)),
   horizonDays: String(config.horizonDays ?? DEFAULT_HORIZON_DAYS),
+  refreshEnabled: config.refreshEnabled ?? true,
+  refreshIntervalMinutes: String(config.refreshIntervalMinutes ?? SYNC_SCHEDULE_DEFAULTS.refreshIntervalMinutes),
+  retryEnabled: config.retryEnabled ?? true,
+  retryIntervalMinutes: String(config.retryIntervalMinutes ?? SYNC_SCHEDULE_DEFAULTS.retryIntervalMinutes),
+  skippedRetryMinutes: String(config.skippedRetryMinutes ?? SYNC_SCHEDULE_DEFAULTS.skippedRetryMinutes),
   apiUrl: config.apiUrl,
   escalationPolicy: config.escalationPolicy,
   baseUsername: config.baseUsername,
@@ -340,6 +369,13 @@ export function validateConfig(values: ConfigValues, config: SplunkConfig): Conf
   const horizon = Number(values.horizonDays);
   if (values.horizonDays.trim() === '' || !Number.isInteger(horizon) || horizon < 1 || horizon > MAX_HORIZON_DAYS) {
     errors.horizonDays = `Informe entre 1 e ${MAX_HORIZON_DAYS} dias.`;
+  }
+  for (const field of Object.keys(SYNC_SCHEDULE_LIMITS) as SyncIntervalField[]) {
+    const { min, max } = SYNC_SCHEDULE_LIMITS[field];
+    const minutes = Number(values[field]);
+    if (values[field].trim() === '' || !Number.isInteger(minutes) || minutes < min || minutes > max) {
+      errors[field] = `Informe entre ${min} e ${max} minutos.`;
+    }
   }
   const delay = Number(values.fallbackDelayMinutes);
   if (!Number.isInteger(delay) || delay < 0 || delay > 1440) {
