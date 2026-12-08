@@ -35,6 +35,10 @@ describe('leitor do core: fallback', () => {
     ]);
   });
 
+  it('activeMembers lista todos os ativos, inclusive fora do rodízio (candidatos a gestor)', async () => {
+    expect((await reader().activeMembers('t1')).map((m) => m.id)).toEqual(['a', 'b', 'd']);
+  });
+
   it('rotationMemberIds valida o fallback com a mesma regra', async () => {
     expect(await reader().rotationMemberIds('t1')).toEqual(['a', 'd']);
   });

@@ -1,7 +1,7 @@
 import { definePlugin, type PluginEnv } from '@plantao365/plugin-sdk';
 import type { Context } from 'hono';
 import { horizonEnd, localDateString, nextRefreshAt, reachDays, SPLUNK_MAX_AHEAD_DAYS } from './refresh.js';
-import { getConfig, listTeamMembers, normalizeApiUrl, parseConfigInput, readSecrets, saveConfig } from './config.js';
+import { getConfig, listManagerCandidates, listTeamMembers, normalizeApiUrl, parseConfigInput, readSecrets, saveConfig } from './config.js';
 import { createSecretCipher, parseKeyring, SecretConfigError, type SecretCipher } from './crypto.js';
 import { createCoreReader, setCoreReader } from './core.js';
 import { registerSyncEvents } from './events.js';
@@ -521,7 +521,8 @@ export default definePlugin({
       const teamId = teamOf(c);
       if (!teamId) return noTeam(c);
       const members = await listTeamMembers(teamId);
-      return c.json({ members });
+      const managers = await listManagerCandidates(teamId);
+      return c.json({ members, managers });
     });
 
     router.put('/config', auth.requirePermission(PERMISSION.manageConfig), async (c) => {

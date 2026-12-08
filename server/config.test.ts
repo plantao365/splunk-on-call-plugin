@@ -136,7 +136,10 @@ type Call = { sql: string; params: unknown[] };
 /** tx falso: responde por trecho do SQL e guarda o que foi enviado ao banco. */
 function fakeTx(opts: { existing?: Record<string, unknown>; members?: string[] }) {
   const calls: Call[] = [];
-  useFakeCore({ rotationMemberIds: async () => opts.members ?? [] });
+  useFakeCore({
+    rotationMemberIds: async () => opts.members ?? [],
+    activeMembers: async () => (opts.members ?? []).map((id) => ({ id, name: id, email: `${id}@x.com` })),
+  });
   const tx = ((strings: TemplateStringsArray, ...params: unknown[]) => {
     const sql = strings.join('?');
     calls.push({ sql, params });

@@ -6,6 +6,7 @@ export function useFakeCore(parts: Partial<CoreReader> = {}): CoreReader {
     shifts: async () => [],
     peopleByIds: async () => [],
     teamMembers: async () => [],
+    activeMembers: async () => [],
     onRotation: async () => [],
     rotationMemberIds: async () => [],
     ...parts,

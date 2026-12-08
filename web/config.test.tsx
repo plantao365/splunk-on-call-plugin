@@ -225,6 +225,22 @@ describe('formulário de configuração', () => {
     expect(body.fallbackManagerId).toBe((option as HTMLOptionElement).value);
   });
 
+  it('gestor pode ser membro fora do rodízio', async () => {
+    const GESTORA = { id: 'g1', name: 'Gabi', email: 'gabi@example.com' };
+    const host = setupHost(ADMIN, {
+      [`GET ${API}/config`]: { available: true, config: CONFIGURED },
+      [`GET ${API}/members`]: { members: MEMBERS, managers: [...MEMBERS, GESTORA] },
+    });
+    const user = userEvent.setup();
+    renderAt('/ext/splunk-on-call/config');
+    await user.click(await screen.findByRole('button', { name: /^Escalonamento/ }));
+    await user.selectOptions(screen.getByRole('combobox', { name: /^Gestor/ }), 'g1');
+    expect(screen.queryByRole('checkbox', { name: 'Gabi' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(host.writes()).toHaveLength(1));
+    expect((host.writes()[0]![2] as Record<string, unknown>).fallbackManagerId).toBe('g1');
+  });
+
   it('credenciais já guardadas aparecem só como dica e em branco mantêm o valor', async () => {
     const host = setupHost(ADMIN, loadRoutes(CONFIGURED));
     const user = userEvent.setup();

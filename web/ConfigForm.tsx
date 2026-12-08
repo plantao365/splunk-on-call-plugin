@@ -122,6 +122,7 @@ export function ConfigForm() {
     setParams({ tab: "config", step: id }, { replace: true });
   const [loaded, setLoaded] = useState<ConfigResponse | null>(null);
   const [members, setMembers] = useState<TeamMember[]>([]);
+  const [managers, setManagers] = useState<TeamMember[]>([]);
   const [droppedFallback, setDroppedFallback] = useState(0);
   const [values, setValues] = useState<ConfigValues | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -141,7 +142,7 @@ export function ConfigForm() {
     const controller = new AbortController();
     Promise.all([
       api.get<ConfigResponse>(apiPath("/config"), controller.signal),
-      api.get<{ members: TeamMember[] }>(
+      api.get<{ members: TeamMember[]; managers?: TeamMember[] }>(
         apiPath("/members"),
         controller.signal,
       ),
@@ -149,6 +150,7 @@ export function ConfigForm() {
       .then(([cfg, mem]) => {
         setLoaded(cfg);
         setMembers(mem.members);
+        setManagers(mem.managers ?? mem.members);
         const next = valuesFrom(cfg.config);
         const inRotation = new Set(mem.members.map((m) => m.id));
         const kept = next.fallbackUserIds.filter((id) => inRotation.has(id));
@@ -883,7 +885,7 @@ export function ConfigForm() {
                         onChange={(e) => set({ fallbackManagerId: e.target.value })}
                       >
                         <option value="">Nenhum</option>
-                        {members.map((m) => (
+                        {managers.map((m) => (
                           <option key={m.id} value={m.id}>
                             {m.name}
                           </option>

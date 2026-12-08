@@ -443,7 +443,7 @@ export async function saveConfig(
       errors.push('O fallback só aceita membros da equipe que participam do rodízio.');
     }
   }
-  if (input.fallbackManagerId && !(await core().teamMembers(teamId)).some((m) => m.id === input.fallbackManagerId)) {
+  if (input.fallbackManagerId && !(await core().activeMembers(teamId)).some((m) => m.id === input.fallbackManagerId)) {
     errors.push('O gestor só pode ser membro da equipe.');
   }
   if (errors.length > 0) return { ok: false, errors };
@@ -537,6 +537,11 @@ export async function markRoutingKeyLinked(tx: PluginTx, teamId: string): Promis
 /** Membros da equipe que participam do rodízio, para o seletor de fallback. */
 export function listTeamMembers(teamId: string) {
   return core().teamMembers(teamId);
+}
+
+/** Todos os membros ativos, para o seletor de gestor (não precisa estar no rodízio). */
+export function listManagerCandidates(teamId: string) {
+  return core().activeMembers(teamId);
 }
 
 export interface Secrets {

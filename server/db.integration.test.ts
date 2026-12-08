@@ -46,6 +46,7 @@ function useCore(db: postgres.Sql) {
     peopleByIds: async (teamId, ids) => (await members(teamId)).map(person).filter((p) => ids.includes(p.id)),
     teamMembers: async (teamId) =>
       (await members(teamId)).map(({ id, name, email }) => ({ id, name, email })),
+    activeMembers: async (teamId) => (await members(teamId)).map(({ id, name, email }) => ({ id, name, email })),
     onRotation: async (teamId) => (await members(teamId)).map(person),
     rotationMemberIds: async (teamId) =>
       (

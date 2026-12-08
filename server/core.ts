@@ -30,6 +30,8 @@ export interface CoreReader {
   peopleByIds(teamId: string, ids: string[]): Promise<CorePerson[]>;
   /** Membros ativos da equipe que participam do rodízio, para o seletor de fallback. */
   teamMembers(teamId: string): Promise<{ id: string; name: string; email: string }[]>;
+  /** Todos os membros ativos da equipe (rodízio ou não), para escolher o gestor. */
+  activeMembers(teamId: string): Promise<{ id: string; name: string; email: string }[]>;
   /** Quem está no rodízio em `date` (AAAA-MM-DD) pela regra do core. */
   onRotation(teamId: string, date: string): Promise<CorePerson[]>;
   /** Ids dos membros ativos que participam do rodízio, para validar o fallback. */
@@ -88,6 +90,11 @@ export function createCoreReader(core: Core): CoreReader {
     async teamMembers(teamId) {
       return (await members.list(teamId))
         .filter((m) => m.active && m.participatesInRotation)
+        .map((m) => ({ id: m.id, name: m.name, email: m.email ?? '' }));
+    },
+    async activeMembers(teamId) {
+      return (await members.list(teamId))
+        .filter((m) => m.active)
         .map((m) => ({ id: m.id, name: m.name, email: m.email ?? '' }));
     },
     async onRotation(teamId, date) {
