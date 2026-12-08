@@ -11,6 +11,7 @@ import {
 } from '@plantao365/web-sdk';
 import {
   apiPath,
+  formatDate,
   formatDateTime,
   runPath,
   STATUS_LABEL,
@@ -127,7 +128,7 @@ export function HistoryPage() {
                       </td>
                       <td>{r.changed ? 'Sim' : 'Não'}</td>
                       <td>
-                        {r.periodStart} a {r.periodEnd}
+                        {formatDate(r.periodStart)} a {formatDate(r.periodEnd)}
                       </td>
                       <td>{r.errorMessage ?? `${r.counts.created} criado(s), ${r.counts.removed} removido(s)`}</td>
                       <td className="ui-col-actions">
