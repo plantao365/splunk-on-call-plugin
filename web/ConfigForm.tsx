@@ -65,6 +65,7 @@ const STEP_OF_FIELD: Partial<Record<keyof ConfigValues, ConfigStep>> = {
   retryIntervalMinutes: "sync",
   skippedRetryMinutes: "sync",
   fallbackDelayMinutes: "esc",
+  fallbackManagerId: "esc",
 };
 
 const SECRET_HELP: Record<
@@ -251,6 +252,8 @@ export function ConfigForm() {
           baseUsername: values.baseUsername.trim(),
           fallbackUserIds: values.fallbackUserIds,
           fallbackDelayMinutes: Number(values.fallbackDelayMinutes),
+          fallbackOnDutyStrategy: values.fallbackOnDutyStrategy,
+          fallbackManagerId: values.fallbackManagerId || null,
           // Só segue credencial digitada agora; em branco mantém a guardada no servidor.
           ...Object.fromEntries(
             FORM_SECRET_FIELDS.filter((f) => values[f].trim()).map((f) => [
@@ -839,6 +842,56 @@ export function ConfigForm() {
                       </p>
                     )}
                   </fieldset>
+                </FormSection>
+                <FormSection
+                  title="Fallback de plantão"
+                  description="Quando o fallback é o próprio plantonista do turno, a segunda chamada não chega a ninguém novo. Escolha quem recebe no lugar dele."
+                >
+                  <fieldset className="ui-choice-group">
+                    <legend>Quem recebe a segunda chamada</legend>
+                    <ul className="ui-choice-list" aria-label="Quem recebe a segunda chamada">
+                      <li>
+                        <label className="ui-choice">
+                          <input
+                            type="radio"
+                            name="fallbackOnDutyStrategy"
+                            checked={values.fallbackOnDutyStrategy === "next_fallback"}
+                            onChange={() => set({ fallbackOnDutyStrategy: "next_fallback" })}
+                          />
+                          Próximo membro da lista de fallback
+                        </label>
+                      </li>
+                      <li>
+                        <label className="ui-choice">
+                          <input
+                            type="radio"
+                            name="fallbackOnDutyStrategy"
+                            checked={values.fallbackOnDutyStrategy === "manager"}
+                            onChange={() => set({ fallbackOnDutyStrategy: "manager" })}
+                          />
+                          Gestor
+                        </label>
+                      </li>
+                    </ul>
+                  </fieldset>
+                  <div className="ui-fields">
+                    <label className="ui-field">
+                      Gestor{values.fallbackOnDutyStrategy === "next_fallback" ? " (se nenhum fallback estiver livre)" : ""}
+                      <select
+                        value={values.fallbackManagerId}
+                        aria-invalid={errors.fallbackManagerId ? true : undefined}
+                        onChange={(e) => set({ fallbackManagerId: e.target.value })}
+                      >
+                        <option value="">Nenhum</option>
+                        {members.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name}
+                          </option>
+                        ))}
+                      </select>
+                      {fieldError("fallbackManagerId")}
+                    </label>
+                  </div>
                 </FormSection>
                 <details
                   open={

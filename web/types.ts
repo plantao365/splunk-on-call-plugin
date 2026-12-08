@@ -232,6 +232,9 @@ export interface SplunkConfig {
   baseUsername: string;
   fallbackUserIds: string[];
   fallbackDelayMinutes: number;
+  /** Quem recebe a 2ª chamada quando o fallback está de plantão no turno. */
+  fallbackOnDutyStrategy: FallbackOnDutyStrategy;
+  fallbackManagerId: string | null;
   splunkTeamSlug: string;
   /** Nome do time no Splunk (vazio até ser resolvido). */
   splunkTeamName: string;
@@ -366,9 +369,14 @@ export interface ConfigValues {
   baseUsername: string;
   fallbackUserIds: string[];
   fallbackDelayMinutes: string;
+  fallbackOnDutyStrategy: FallbackOnDutyStrategy;
+  /** Vazio = nenhum. */
+  fallbackManagerId: string;
   apiId: string;
   apiKey: string;
 }
+
+export type FallbackOnDutyStrategy = 'next_fallback' | 'manager';
 
 export type ConfigErrors = Partial<Record<keyof ConfigValues, string>>;
 
@@ -396,6 +404,8 @@ export const valuesFrom = (config: SplunkConfig): ConfigValues => ({
   baseUsername: config.baseUsername,
   fallbackUserIds: config.fallbackUserIds,
   fallbackDelayMinutes: String(config.fallbackDelayMinutes),
+  fallbackOnDutyStrategy: config.fallbackOnDutyStrategy ?? 'next_fallback',
+  fallbackManagerId: config.fallbackManagerId ?? '',
   apiId: '',
   apiKey: '',
 });
@@ -425,6 +435,9 @@ export function validateConfig(values: ConfigValues, config: SplunkConfig): Conf
   const delay = Number(values.fallbackDelayMinutes);
   if (!Number.isInteger(delay) || delay < 0 || delay > 1440) {
     errors.fallbackDelayMinutes = 'Informe entre 0 e 1440 minutos.';
+  }
+  if (values.fallbackOnDutyStrategy === 'manager' && !values.fallbackManagerId) {
+    errors.fallbackManagerId = 'Escolha o gestor.';
   }
   const url = values.apiUrl.trim();
   if (url) {

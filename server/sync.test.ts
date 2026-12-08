@@ -163,7 +163,7 @@ function setup(world: World, providerOver: Partial<OnCallProvider> = {}) {
   useFakeCore({
     shifts: async () =>
       (world.shifts ?? []).map((r) => ({ startsAt: r.starts_at, endsAt: r.ends_at, userId: r.user_id, userName: r.name, email: r.email })),
-    peopleByIds: async (_teamId, ids) => (ids.length > 0 ? [{ id: 'f1', email: 'fallback@x.com', name: 'Fábio' }] : []),
+    peopleByIds: async (_teamId, ids) => ids.map((id) => (id === 'f1' ? { id, email: 'fallback@x.com', name: 'Fábio' } : { id, email: `${id}@x.com`, name: id })),
     onRotation: async () => (world.peopleFail ? Promise.reject(new Error('db fora')) : (world.people ?? [])),
   });
   const provider: OnCallProvider = {
@@ -356,6 +356,28 @@ describe('syncTeam', () => {
     expect(t.provider.deleteOverride).toHaveBeenCalledWith('ovr-old');
     expect(t.writes.some((w) => w.sql.includes('delete from managed_overrides'))).toBe(true);
     expect(result.assignments.map((a) => a.action).sort()).toEqual(['kept', 'removed']);
+  });
+
+  const FALLBACK_SHIFT = { starts_at: FUTURE.startsAt, ends_at: FUTURE.endsAt, user_id: 'f1', name: 'Fábio', email: 'fallback@x.com' };
+
+  it('fallback de plantão: cria override do fallback trocando-o pelo gestor', async () => {
+    const t = setup({
+      config: configRow({ fallback_on_duty_strategy: 'manager', fallback_manager_id: 'g1' }),
+      shifts: [FALLBACK_SHIFT],
+    });
+    const result = await syncTeam(t.deps, 't1', 'scheduled');
+    expect(result.status).toBe('success');
+    expect(t.provider.createOverride).toHaveBeenCalledTimes(2);
+    expect(t.provider.createOverride).toHaveBeenCalledWith(expect.objectContaining({ username: 'fallback' }));
+    expect(t.provider.assignOverride).toHaveBeenCalledWith(expect.any(String), 'pol-abc', 'g1');
+  });
+
+  it('fallback único de plantão e sem gestor: turno marcado como sem substituto (parcial)', async () => {
+    const t = setup({ config: configRow(), shifts: [FALLBACK_SHIFT, { ...ROW_ANA, starts_at: NEXT.startsAt, ends_at: NEXT.endsAt }] });
+    const result = await syncTeam(t.deps, 't1', 'scheduled');
+    expect(result.status).toBe('partial');
+    expect(result.assignments.find((a) => a.action === 'skipped')?.error).toContain('sem substituto');
+    expect(t.provider.createOverride).toHaveBeenCalledTimes(2);
   });
 
   it('usuário sem conta no Splunk: parcial, avisa o fallback e não cria nada para ele', async () => {

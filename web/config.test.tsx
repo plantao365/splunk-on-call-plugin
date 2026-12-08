@@ -29,6 +29,8 @@ const EMPTY: SplunkConfig = {
   baseUsername: '',
   fallbackUserIds: [],
   fallbackDelayMinutes: 5,
+  fallbackOnDutyStrategy: 'next_fallback',
+  fallbackManagerId: null,
   splunkTeamSlug: '',
   splunkTeamName: '',
   rotationSlug: '',
@@ -192,6 +194,8 @@ describe('formulário de configuração', () => {
             baseUsername: 'plantao365-base',
             fallbackUserIds: ['m1'],
             fallbackDelayMinutes: 5,
+            fallbackOnDutyStrategy: 'next_fallback',
+            fallbackManagerId: null,
             apiId: 'id-1',
             apiKey: 'key-2',
           },
@@ -199,6 +203,26 @@ describe('formulário de configuração', () => {
       ]),
     );
     expect(await screen.findByText('Visão geral')).toBeTruthy();
+  });
+
+  it('fallback de plantão: escolher o gestor exige um membro e vai no payload', async () => {
+    const host = setupHost(ADMIN, loadRoutes(CONFIGURED));
+    const user = userEvent.setup();
+    renderAt('/ext/splunk-on-call/config');
+    await user.click(await screen.findByRole('button', { name: /^Escalonamento/ }));
+    await user.click(screen.getByRole('radio', { name: 'Gestor' }));
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    expect(await screen.findByText('Escolha o gestor.')).toBeTruthy();
+    expect(host.writes()).toHaveLength(0);
+
+    const select = screen.getByRole('combobox', { name: /^Gestor/ });
+    const option = within(select).getAllByRole('option').find((o) => (o as HTMLOptionElement).value !== '')!;
+    await user.selectOptions(select, (option as HTMLOptionElement).value);
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(host.writes()).toHaveLength(1));
+    const body = host.writes()[0]![2] as Record<string, unknown>;
+    expect(body.fallbackOnDutyStrategy).toBe('manager');
+    expect(body.fallbackManagerId).toBe((option as HTMLOptionElement).value);
   });
 
   it('credenciais já guardadas aparecem só como dica e em branco mantêm o valor', async () => {

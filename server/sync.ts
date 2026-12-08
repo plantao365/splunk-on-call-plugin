@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { PluginEmail, PluginLogger, PluginSql, PluginTx } from '@plantao365/plugin-sdk';
 import { batchIndex, horizonEnd, localDateString, reachDays, windowEntryAt } from './refresh.js';
 import { core } from './core.js';
+import { buildFallbackCover, type FallbackCover, type FallbackUser } from './fallback-cover.js';
 import { loadShifts, type Shift } from './shifts.js';
 
 export { loadShifts, type Shift };
@@ -441,6 +442,17 @@ export async function syncTeam(
       }
     }
 
+    // Fallback de plantão no turno: a 2ª chamada não pode cair em quem já foi chamado no passo 1.
+    const cover = await fallbackCover(provider, teamId, config, desired);
+    overrides = [...overrides, ...cover.overrides];
+    for (const d of cover.uncovered) {
+      results.push({
+        ...describe(d.shift, d.username),
+        action: 'skipped',
+        error: 'Fallback de plantão neste turno e sem substituto: configure o gestor ou outro fallback.',
+      });
+    }
+
     // Reconcilia com o Splunk antes de criar: o que lá já está certo é adotado, não duplicado.
     const remote = await provider.listOverrides();
     const adopted = adoptable(
@@ -698,6 +710,31 @@ async function unifiedOverrides(
     username: o.replacement,
     baseUsername: o.member.username,
   }));
+}
+
+/** Overrides que trocam o fallback de plantão por um substituto (próximo da lista ou gestor), por turno. */
+async function fallbackCover(
+  provider: OnCallProvider,
+  teamId: string,
+  config: ConfigDto,
+  desired: Desired[],
+): Promise<FallbackCover> {
+  if (config.fallbackUserIds.length === 0) return { overrides: [], uncovered: [] };
+  const ids = config.fallbackManagerId ? [...config.fallbackUserIds, config.fallbackManagerId] : config.fallbackUserIds;
+  const people = await core().peopleByIds(teamId, ids);
+  const resolve = async (id: string): Promise<FallbackUser | null> => {
+    const person = people.find((p) => p.id === id);
+    if (!person) return null;
+    const username = await provider.findUsernameByEmail(person.email);
+    return username ? { userId: id, username } : null;
+  };
+  const fallbacks: FallbackUser[] = [];
+  for (const id of config.fallbackUserIds) {
+    const user = await resolve(id);
+    if (user) fallbacks.push(user);
+  }
+  const manager = config.fallbackManagerId ? await resolve(config.fallbackManagerId) : null;
+  return buildFallbackCover({ shifts: desired, fallbacks, strategy: config.fallbackOnDutyStrategy, manager });
 }
 
 /** Turnos que começam depois da janela do Splunk, até o fim do horizonte: ainda não podem ser agendados. */

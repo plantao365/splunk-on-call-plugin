@@ -44,6 +44,9 @@ const MAX_SECRET_LENGTH = 512;
 const MAX_FALLBACK_USERS = 20;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+export type FallbackOnDutyStrategy = 'next_fallback' | 'manager';
+const STRATEGIES: FallbackOnDutyStrategy[] = ['next_fallback', 'manager'];
+
 export interface ConfigInput extends SyncSchedule {
   enabled: boolean;
   /** Minutos entre o início do plantão e a troca da chamada: negativo = antes, positivo = depois. */
@@ -58,6 +61,10 @@ export interface ConfigInput extends SyncSchedule {
   baseUsername: string;
   fallbackUserIds: string[];
   fallbackDelayMinutes: number;
+  /** Quem recebe a 2ª chamada quando o fallback está de plantão no turno. */
+  fallbackOnDutyStrategy: FallbackOnDutyStrategy;
+  /** Gestor da equipe (membro) para a 2ª chamada; obrigatório na estratégia `manager`. */
+  fallbackManagerId: string | null;
   /** Só os campos enviados; ausente = manter o valor guardado. */
   secrets: Partial<Record<SecretField, string>>;
 }
@@ -82,6 +89,8 @@ export interface ConfigDto extends SyncSchedule {
   baseUsername: string;
   fallbackUserIds: string[];
   fallbackDelayMinutes: number;
+  fallbackOnDutyStrategy: FallbackOnDutyStrategy;
+  fallbackManagerId: string | null;
   /** Time do Splunk onde moram a policy, a rotation e os membros. */
   splunkTeamSlug: string;
   /** Nome do time no Splunk; vazio até ser resolvido (a sincronização completa). */
@@ -142,6 +151,8 @@ interface Row {
   base_username: string;
   fallback_user_ids: string[];
   fallback_delay_minutes: number;
+  fallback_on_duty_strategy?: FallbackOnDutyStrategy;
+  fallback_manager_id?: string | null;
   splunk_team_slug?: string;
   splunk_team_name?: string;
   rotation_slug?: string;
@@ -169,6 +180,8 @@ export const DEFAULT_CONFIG: ConfigDto = {
   baseUsername: '',
   fallbackUserIds: [],
   fallbackDelayMinutes: 5,
+  fallbackOnDutyStrategy: 'next_fallback',
+  fallbackManagerId: null,
   splunkTeamSlug: '',
   splunkTeamName: '',
   rotationSlug: '',
@@ -298,6 +311,17 @@ export function parseConfigInput(body: unknown): { value?: ConfigInput; errors: 
     errors.push('O atraso do fallback deve ficar entre 0 e 1440 minutos.');
   }
 
+  const strategy = body.fallbackOnDutyStrategy ?? 'next_fallback';
+  if (typeof strategy !== 'string' || !STRATEGIES.includes(strategy as FallbackOnDutyStrategy)) {
+    errors.push('Estratégia do fallback de plantão inválida.');
+  }
+  const managerRaw = body.fallbackManagerId ?? null;
+  if (managerRaw !== null && (typeof managerRaw !== 'string' || !UUID.test(managerRaw))) {
+    errors.push('Gestor inválido: escolha um membro da equipe.');
+  } else if (strategy === 'manager' && managerRaw === null) {
+    errors.push('Escolha o gestor que recebe a chamada quando o fallback está de plantão.');
+  }
+
   const secrets: ConfigInput['secrets'] = {};
   for (const field of SECRET_FIELDS) {
     const raw = body[field];
@@ -325,6 +349,8 @@ export function parseConfigInput(body: unknown): { value?: ConfigInput; errors: 
       baseUsername: base!,
       fallbackUserIds: [...new Set(ids as string[])],
       fallbackDelayMinutes: delay as number,
+      fallbackOnDutyStrategy: strategy as FallbackOnDutyStrategy,
+      fallbackManagerId: managerRaw as string | null,
       secrets,
     },
   };
@@ -347,6 +373,8 @@ const toDto = (r: Row, coverage: CoverageGroup[] = [], currentMode: RoutingMode 
   baseUsername: r.base_username,
   fallbackUserIds: r.fallback_user_ids,
   fallbackDelayMinutes: r.fallback_delay_minutes,
+  fallbackOnDutyStrategy: r.fallback_on_duty_strategy ?? 'next_fallback',
+  fallbackManagerId: r.fallback_manager_id ?? null,
   splunkTeamSlug: r.splunk_team_slug ?? '',
   splunkTeamName: r.splunk_team_name ?? '',
   rotationSlug: r.rotation_slug ?? '',
@@ -410,10 +438,13 @@ export async function saveConfig(
   }
 
   if (input.fallbackUserIds.length > 0) {
-    const memberIds = new Set(await core().rotationMemberIds(teamId));
-    if (!input.fallbackUserIds.every((id) => memberIds.has(id))) {
+    const rotationIds = new Set(await core().rotationMemberIds(teamId));
+    if (!input.fallbackUserIds.every((id) => rotationIds.has(id))) {
       errors.push('O fallback só aceita membros da equipe que participam do rodízio.');
     }
+  }
+  if (input.fallbackManagerId && !(await core().teamMembers(teamId)).some((m) => m.id === input.fallbackManagerId)) {
+    errors.push('O gestor só pode ser membro da equipe.');
   }
   if (errors.length > 0) return { ok: false, errors };
 
@@ -441,13 +472,14 @@ export async function saveConfig(
       team_id, enabled, handoff_offset_minutes, horizon_days, batch_days, api_url,
       refresh_enabled, refresh_interval_minutes, retry_enabled, retry_interval_minutes, skipped_retry_minutes,
       api_id_enc, api_key_enc, routing_key_enc, api_id_hint, api_key_hint, routing_key_hint,
-      escalation_policy, base_username, fallback_user_ids, fallback_delay_minutes, updated_by, updated_at
+      escalation_policy, base_username, fallback_user_ids, fallback_delay_minutes,
+      fallback_on_duty_strategy, fallback_manager_id, updated_by, updated_at
     ) values (
       ${teamId}, ${input.enabled}, ${input.handoffOffsetMinutes}, ${input.horizonDays}, ${input.batchDays}, ${input.apiUrl},
       ${input.refreshEnabled}, ${input.refreshIntervalMinutes}, ${input.retryEnabled}, ${input.retryIntervalMinutes}, ${input.skippedRetryMinutes},
       ${enc.apiId}, ${enc.apiKey}, ${enc.routingKey}, ${hint.apiId}, ${hint.apiKey}, ${hint.routingKey},
       ${input.escalationPolicy}, ${input.baseUsername}, ${input.fallbackUserIds}::uuid[], ${input.fallbackDelayMinutes},
-      ${actorId}, now()
+      ${input.fallbackOnDutyStrategy}, ${input.fallbackManagerId}::uuid, ${actorId}, now()
     )
     on conflict (team_id) do update set
       enabled = excluded.enabled, handoff_offset_minutes = excluded.handoff_offset_minutes,
@@ -467,6 +499,8 @@ export async function saveConfig(
       base_username = excluded.base_username,
       fallback_user_ids = excluded.fallback_user_ids,
       fallback_delay_minutes = excluded.fallback_delay_minutes,
+      fallback_on_duty_strategy = excluded.fallback_on_duty_strategy,
+      fallback_manager_id = excluded.fallback_manager_id,
       updated_by = excluded.updated_by, updated_at = now()
     returning *`;
   if (secretsChanged.includes('routingKey')) {
