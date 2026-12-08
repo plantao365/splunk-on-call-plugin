@@ -1,3 +1,8 @@
+# [v1.26.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.25.2...v1.26.0) (2026-12-08)
+
+## ✨ New Features
+- [`5c5d30d`](https://github.com/plantao365/splunk-on-call-plugin/commit/5c5d30d)  feat(sync): frequência da sincronização configurável por equipe
+
 # [v1.25.2](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.25.1...v1.25.2) (2026-12-08)
 
 ## 🐛 Bug Fixes
