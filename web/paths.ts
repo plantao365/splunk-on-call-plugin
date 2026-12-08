@@ -5,7 +5,7 @@ export const SPLUNK_PATH = '/ext/splunk-on-call';
 export const SCHEDULE_TIMES_PATH = '/schedule-admin?tab=times';
 
 export type TabId = 'overview' | 'config' | 'members' | 'reminders' | 'history';
-export type ConfigStep = 'conn' | 'team' | 'rot' | 'esc';
+export type ConfigStep = 'conn' | 'team' | 'rot' | 'sync' | 'esc';
 
 /** Caminho de uma aba (e, na configuração, de uma etapa); a visão geral é a raiz sem query. */
 export const tabPath = (tab: TabId, step?: ConfigStep): string => {

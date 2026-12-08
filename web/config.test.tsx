@@ -257,7 +257,7 @@ describe('formulário de configuração', () => {
     const host = setupHost(ADMIN, loadRoutes(CONFIGURED));
     const user = userEvent.setup();
     renderAt('/ext/splunk-on-call/config');
-    await user.click(await screen.findByRole('button', { name: /^Escalonamento/ }));
+    await user.click(await screen.findByRole('button', { name: /^Sincronização/ }));
     const days = await screen.findByLabelText('Dias à frente');
     expect((days as HTMLInputElement).value).toBe('14');
     await user.clear(days);
@@ -276,7 +276,7 @@ describe('formulário de configuração', () => {
     const host = setupHost(ADMIN, loadRoutes(CONFIGURED));
     const user = userEvent.setup();
     renderAt('/ext/splunk-on-call/config');
-    await user.click(await screen.findByRole('button', { name: /^Escalonamento/ }));
+    await user.click(await screen.findByRole('button', { name: /^Sincronização/ }));
     const refresh = (await screen.findByLabelText('Reler a cada (minutos)')) as HTMLInputElement;
     expect(refresh.value).toBe('360');
     expect((screen.getByLabelText('Nova tentativa após (minutos)') as HTMLInputElement).value).toBe('60');
@@ -302,11 +302,28 @@ describe('formulário de configuração', () => {
     });
   });
 
-  it('releitura desligada desabilita os intervalos e a nova tentativa', async () => {
+  it('resumo da frequência acompanha os valores e a configuração fica fora do Escalonamento', async () => {
     setupHost(ADMIN, loadRoutes(CONFIGURED));
     const user = userEvent.setup();
     renderAt('/ext/splunk-on-call/config');
     await user.click(await screen.findByRole('button', { name: /^Escalonamento/ }));
+    expect(screen.queryByLabelText('Reler a cada (minutos)')).toBeNull();
+    await user.click(screen.getByRole('button', { name: /^Sincronização/ }));
+    const summary = await screen.findByRole('status');
+    expect(summary.textContent).toBe(
+      'Relê a escala a cada 6 h; depois de uma falha tenta de novo após 1 h (6 h se a equipe estiver sem turnos publicados).',
+    );
+    await user.click(screen.getByLabelText('Tentar de novo depois de uma falha'));
+    expect(screen.getByRole('status').textContent).toBe('Relê a escala a cada 6 h; depois de uma falha não tenta de novo sozinho.');
+    await user.click(screen.getByLabelText('Reler a escala periodicamente'));
+    expect(screen.getByRole('status').textContent).toContain('Sem releitura periódica');
+  });
+
+  it('releitura desligada desabilita os intervalos e a nova tentativa', async () => {
+    setupHost(ADMIN, loadRoutes(CONFIGURED));
+    const user = userEvent.setup();
+    renderAt('/ext/splunk-on-call/config');
+    await user.click(await screen.findByRole('button', { name: /^Sincronização/ }));
     await user.click(await screen.findByLabelText('Reler a escala periodicamente'));
     expect((screen.getByLabelText('Reler a cada (minutos)') as HTMLInputElement).disabled).toBe(true);
     expect((screen.getByLabelText('Tentar de novo depois de uma falha') as HTMLInputElement).disabled).toBe(true);
