@@ -142,6 +142,34 @@ export const SYNC_SCHEDULE_LIMITS = {
 } as const;
 export type SyncIntervalField = keyof typeof SYNC_SCHEDULE_LIMITS;
 
+/** Minutos em linguagem corrente: 90 vira "1 h 30 min"; valor inválido vira vazio. */
+export const formatMinutes = (minutes: number): string => {
+  if (!Number.isInteger(minutes) || minutes <= 0) return '';
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h === 0) return `${m} min`;
+  return m === 0 ? `${h} h` : `${h} h ${m} min`;
+};
+
+/** Resumo, em uma frase, do que a frequência configurada faz (espelha server/job.ts). */
+export const syncScheduleSummary = (
+  v: Pick<
+    ConfigValues,
+    'refreshEnabled' | 'refreshIntervalMinutes' | 'retryEnabled' | 'retryIntervalMinutes' | 'skippedRetryMinutes'
+  >,
+): string => {
+  if (!v.refreshEnabled) {
+    return 'Sem releitura periódica: só mudança na escala e o botão Sincronizar atualizam o Splunk.';
+  }
+  const every = formatMinutes(Number(v.refreshIntervalMinutes));
+  const head = every ? `Relê a escala a cada ${every}` : 'Relê a escala periodicamente';
+  if (!v.retryEnabled) return `${head}; depois de uma falha não tenta de novo sozinho.`;
+  const retry = formatMinutes(Number(v.retryIntervalMinutes));
+  const skipped = formatMinutes(Number(v.skippedRetryMinutes));
+  const after = retry ? `tenta de novo após ${retry}` : 'tenta de novo';
+  return `${head}; depois de uma falha ${after}${skipped ? ` (${skipped} se a equipe estiver sem turnos publicados)` : ''}.`;
+};
+
 /** AAAA-MM-DD para dd/mm/aaaa. */
 export const formatDay = (day: string): string => day.split('-').reverse().join('/');
 

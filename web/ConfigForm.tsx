@@ -22,6 +22,8 @@ import {
   MAX_HORIZON_DAYS,
   SYNC_SCHEDULE_DEFAULTS,
   SYNC_SCHEDULE_LIMITS,
+  formatMinutes,
+  syncScheduleSummary,
   MAX_OFFSET_MINUTES,
   FORM_SECRET_FIELDS,
   SECRET_LABEL,
@@ -42,6 +44,7 @@ const STEPS: { id: ConfigStep; label: string }[] = [
   { id: "conn", label: "Conexão" },
   { id: "team", label: "Time e política" },
   { id: "rot", label: "Rotação" },
+  { id: "sync", label: "Sincronização" },
   { id: "esc", label: "Escalonamento" },
 ];
 /** Etapa de cada campo, na ordem do setup (a primeira com erro é aberta ao salvar). */
@@ -52,10 +55,10 @@ const STEP_OF_FIELD: Partial<Record<keyof ConfigValues, ConfigStep>> = {
   baseUsername: "team",
   escalationPolicy: "team",
   handoffMinutes: "esc",
-  horizonDays: "esc",
-  refreshIntervalMinutes: "esc",
-  retryIntervalMinutes: "esc",
-  skippedRetryMinutes: "esc",
+  horizonDays: "sync",
+  refreshIntervalMinutes: "sync",
+  retryIntervalMinutes: "sync",
+  skippedRetryMinutes: "sync",
   fallbackDelayMinutes: "esc",
 };
 
@@ -644,7 +647,7 @@ export function ConfigForm() {
                 </details>
               </>
             )}
-            {step === "esc" && (
+            {step === "sync" && (
               <>
                 <FormSection
                   title="Janela de sincronização"
@@ -669,18 +672,18 @@ export function ConfigForm() {
                   </div>
                 </FormSection>
                 <FormSection
-                  title="Frequência da sincronização"
-                  description="Além de ressincronizar quando a escala muda, o plugin relê a escala de tempos em tempos e tenta de novo depois de uma falha. Aqui você liga, desliga e ajusta cada um."
+                  title="Releitura periódica"
+                  description="Além de ressincronizar quando a escala muda, o plugin relê a escala de tempos em tempos. É a rede de segurança para escala publicada sem evento e override apagado à mão no Splunk."
                 >
+                  <label className="ui-choice">
+                    <input
+                      type="checkbox"
+                      checked={values.refreshEnabled}
+                      onChange={(e) => set({ refreshEnabled: e.target.checked })}
+                    />
+                    Reler a escala periodicamente
+                  </label>
                   <div className="ui-fields">
-                    <label className="ui-choice ui-field--wide">
-                      <input
-                        type="checkbox"
-                        checked={values.refreshEnabled}
-                        onChange={(e) => set({ refreshEnabled: e.target.checked })}
-                      />
-                      Reler a escala periodicamente
-                    </label>
                     <label className="ui-field">
                       Reler a cada (minutos)
                       <input
@@ -694,18 +697,25 @@ export function ConfigForm() {
                       />
                       {fieldError("refreshIntervalMinutes")}
                     </label>
-                    <p className="ui-field ui-field--wide muted">
-                      Rede de segurança: cobre escala publicada sem evento e override apagado à mão no Splunk. Sugerido: {SYNC_SCHEDULE_DEFAULTS.refreshIntervalMinutes} minutos. Desligada, só mudança na escala e o botão Sincronizar atualizam o Splunk, e o alerta de sincronização parada deixa de valer para esta equipe.
-                    </p>
-                    <label className="ui-choice ui-field--wide">
-                      <input
-                        type="checkbox"
-                        checked={values.retryEnabled}
-                        disabled={!values.refreshEnabled}
-                        onChange={(e) => set({ retryEnabled: e.target.checked })}
-                      />
-                      Tentar de novo depois de uma falha
-                    </label>
+                  </div>
+                  <p className="muted">
+                    Sugerido: {formatMinutes(SYNC_SCHEDULE_DEFAULTS.refreshIntervalMinutes)}. Desligada, o alerta de sincronização parada deixa de valer para esta equipe.
+                  </p>
+                </FormSection>
+                <FormSection
+                  title="Nova tentativa após falha"
+                  description="Depois de uma sincronização com falha ou parcial, o plugin espera antes de tentar de novo, para não sobrecarregar o Splunk."
+                >
+                  <label className="ui-choice">
+                    <input
+                      type="checkbox"
+                      checked={values.retryEnabled}
+                      disabled={!values.refreshEnabled}
+                      onChange={(e) => set({ retryEnabled: e.target.checked })}
+                    />
+                    Tentar de novo depois de uma falha
+                  </label>
+                  <div className="ui-fields">
                     <label className="ui-field">
                       Nova tentativa após (minutos)
                       <input
@@ -720,7 +730,7 @@ export function ConfigForm() {
                       {fieldError("retryIntervalMinutes")}
                     </label>
                     <label className="ui-field">
-                      Equipe sem turnos publicados: tentar após (minutos)
+                      Equipe sem turnos publicados (minutos)
                       <input
                         type="number"
                         min={SYNC_SCHEDULE_LIMITS.skippedRetryMinutes.min}
@@ -732,11 +742,21 @@ export function ConfigForm() {
                       />
                       {fieldError("skippedRetryMinutes")}
                     </label>
-                    <p className="ui-field ui-field--wide muted">
-                      A nova tentativa só vale enquanto a releitura periódica estiver ligada. Sugerido: {SYNC_SCHEDULE_DEFAULTS.retryIntervalMinutes} minutos após falha e {SYNC_SCHEDULE_DEFAULTS.skippedRetryMinutes} minutos sem turnos, para não sobrecarregar o Splunk.
-                    </p>
                   </div>
+                  <p className="muted">
+                    Só vale enquanto a releitura periódica estiver ligada. Sugerido: {formatMinutes(SYNC_SCHEDULE_DEFAULTS.retryIntervalMinutes)} após falha e {formatMinutes(SYNC_SCHEDULE_DEFAULTS.skippedRetryMinutes)} para equipe sem turnos publicados (o gestor ainda pode estar montando a escala).
+                  </p>
                 </FormSection>
+                <FormSection
+                  title="Resumo"
+                  description="O que a configuração acima faz. Mudança na escala (publicar, editar, excluir) sempre ressincroniza sozinha, cerca de 2 minutos depois."
+                >
+                  <p role="status">{syncScheduleSummary(values)}</p>
+                </FormSection>
+              </>
+            )}
+            {step === "esc" && (
+              <>
                 <FormSection
                   title="Escalonamento"
                   description="Se o plantonista não atender no tempo abaixo, a chamada escala para o fallback."
