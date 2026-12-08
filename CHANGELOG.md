@@ -1,3 +1,8 @@
+# [v1.29.1](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.29.0...v1.29.1) (2026-12-08)
+
+## 🐛 Bug Fixes
+- [`30dace2`](https://github.com/plantao365/splunk-on-call-plugin/commit/30dace2)  fix(web): datas sempre em dd/MM/yyyy no histórico de sincronizações
+
 # [v1.29.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.28.0...v1.29.0) (2026-12-08)
 
 ## ✨ New Features
