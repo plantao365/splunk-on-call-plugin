@@ -1,3 +1,8 @@
+# [v1.25.1](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.25.0...v1.25.1) (2026-12-08)
+
+## 🐛 Bug Fixes
+- [`dfbee28`](https://github.com/plantao365/splunk-on-call-plugin/commit/dfbee28)  fix(web): fila da Visão geral mostra só pendente e em processamento
+
 # [v1.25.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.24.3...v1.25.0) (2026-12-08)
 
 ## ✨ New Features
