@@ -44,10 +44,14 @@ function useCore(db: postgres.Sql) {
       return rows.map((r) => ({ startsAt: r.starts_at, endsAt: r.ends_at, userId: r.id, userName: r.name, email: r.email }));
     },
     peopleByIds: async (teamId, ids) => (await members(teamId)).map(person).filter((p) => ids.includes(p.id)),
-    teamMembers: async (teamId) => (await members(teamId)).map(({ id, name }) => ({ id, name })),
+    teamMembers: async (teamId) =>
+      (await members(teamId)).map(({ id, name, email }) => ({ id, name, email })),
     onRotation: async (teamId) => (await members(teamId)).map(person),
-    memberIds: async (teamId) =>
-      (await db<{ user_id: string }[]>`select user_id from team_members where team_id = ${teamId}`).map((r) => r.user_id),
+    rotationMemberIds: async (teamId) =>
+      (
+        await db<{ user_id: string }[]>`select user_id from team_members
+          where team_id = ${teamId} and participates_in_rotation`
+      ).map((r) => r.user_id),
   });
 }
 

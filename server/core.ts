@@ -28,12 +28,12 @@ export interface CoreReader {
   shifts(teamId: string, from: Date, to: Date): Promise<CoreShift[]>;
   /** Membros ativos da equipe (qualquer convite) escolhidos por id; ids fora da equipe somem. */
   peopleByIds(teamId: string, ids: string[]): Promise<CorePerson[]>;
-  /** Membros ativos da equipe, para o seletor de fallback. */
-  teamMembers(teamId: string): Promise<{ id: string; name: string }[]>;
+  /** Membros ativos da equipe que participam do rodízio, para o seletor de fallback. */
+  teamMembers(teamId: string): Promise<{ id: string; name: string; email: string }[]>;
   /** Quem está no rodízio em `date` (AAAA-MM-DD) pela regra do core. */
   onRotation(teamId: string, date: string): Promise<CorePerson[]>;
-  /** Ids dos membros da equipe (qualquer situação), para validar o fallback. */
-  memberIds(teamId: string): Promise<string[]>;
+  /** Ids dos membros ativos que participam do rodízio, para validar o fallback. */
+  rotationMemberIds(teamId: string): Promise<string[]>;
 }
 
 type Core = PluginContext['core'];
@@ -87,14 +87,16 @@ export function createCoreReader(core: Core): CoreReader {
     },
     async teamMembers(teamId) {
       return (await members.list(teamId))
-        .filter((m) => m.active)
-        .map((m) => ({ id: m.id, name: m.name }));
+        .filter((m) => m.active && m.participatesInRotation)
+        .map((m) => ({ id: m.id, name: m.name, email: m.email ?? '' }));
     },
     async onRotation(teamId, date) {
       return (await members.listOnRotation(teamId, date)).map(withEmail);
     },
-    async memberIds(teamId) {
-      return (await members.list(teamId)).map((m) => m.id);
+    async rotationMemberIds(teamId) {
+      return (await members.list(teamId))
+        .filter((m) => m.active && m.participatesInRotation)
+        .map((m) => m.id);
     },
   };
 }

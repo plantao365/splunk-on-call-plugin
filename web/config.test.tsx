@@ -10,8 +10,8 @@ import { PERMISSION, type SplunkConfig } from './types';
 
 const API = '/api/extensions/splunk-on-call';
 const MEMBERS = [
-  { id: 'm1', name: 'Ana' },
-  { id: 'm2', name: 'Bruno' },
+  { id: 'm1', name: 'Ana', email: 'ana@example.com' },
+  { id: 'm2', name: 'Bruno', email: 'bruno@example.com' },
 ];
 
 const EMPTY: SplunkConfig = {
@@ -218,6 +218,24 @@ describe('formulário de configuração', () => {
     const body = host.writes()[0]![2] as Record<string, unknown>;
     expect(body.fallbackDelayMinutes).toBe(10);
     expect('apiKey' in body || 'apiId' in body || 'routingKey' in body).toBe(false);
+  });
+
+  it('fallback lista só quem participa do rodízio, com foto e e-mail, e descarta quem saiu', async () => {
+    const host = setupHost(ADMIN, {
+      ...loadRoutes({ ...CONFIGURED, fallbackUserIds: ['m1', 'saiu'] }),
+    });
+    const user = userEvent.setup();
+    renderAt('/ext/splunk-on-call/config');
+    await user.click(await screen.findByRole('button', { name: /^Escalonamento/ }));
+    const table = screen.getByRole('table', { name: 'Membros do fallback' });
+    expect(within(table).getAllByRole('row')).toHaveLength(MEMBERS.length + 1);
+    expect(within(table).getByText('ana@example.com')).toBeTruthy();
+    expect(table.querySelector('img')?.getAttribute('src')).toBe('/api/users/m1/photo');
+    expect((screen.getByLabelText('Ana') as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByRole('status').textContent).toContain('1 membro do fallback saiu do rodízio');
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(host.writes()).toHaveLength(1));
+    expect((host.writes()[0]![2] as Record<string, unknown>).fallbackUserIds).toEqual(['m1']);
   });
 
   it('mostra o aviso quando a política do Splunk não foi reaplicada ao salvar', async () => {

@@ -578,3 +578,9 @@
   font-size: 1.5em;
   line-height: 1;
 }
+
+.plg-splunk-on-call .splunk-member-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2, 0.5rem);
+}
