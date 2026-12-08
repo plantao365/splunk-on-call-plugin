@@ -1,3 +1,8 @@
+# [v1.28.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.27.0...v1.28.0) (2026-12-08)
+
+## ✨ New Features
+- [`cb0e5f7`](https://github.com/plantao365/splunk-on-call-plugin/commit/cb0e5f7)  feat(web): fallback lista só membros do rodízio, com foto e e-mail
+
 # [v1.27.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.26.1...v1.27.0) (2026-12-08)
 
 ## ✨ New Features
