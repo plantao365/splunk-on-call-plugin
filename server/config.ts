@@ -386,7 +386,7 @@ export type SaveResult =
 
 /**
  * Grava a configuração da equipe. Credenciais enviadas são cifradas; as ausentes mantêm o valor
- * guardado. Ativar exige endereço e as três credenciais. O fallback só aceita membros da equipe.
+ * guardado. Ativar exige endereço e as três credenciais. O fallback só aceita membros da equipe que participam do rodízio.
  */
 export async function saveConfig(
   tx: PluginTx,
@@ -410,9 +410,9 @@ export async function saveConfig(
   }
 
   if (input.fallbackUserIds.length > 0) {
-    const memberIds = new Set(await core().memberIds(teamId));
+    const memberIds = new Set(await core().rotationMemberIds(teamId));
     if (!input.fallbackUserIds.every((id) => memberIds.has(id))) {
-      errors.push('O fallback só aceita membros da equipe.');
+      errors.push('O fallback só aceita membros da equipe que participam do rodízio.');
     }
   }
   if (errors.length > 0) return { ok: false, errors };
@@ -500,7 +500,7 @@ export async function markRoutingKeyLinked(tx: PluginTx, teamId: string): Promis
   await tx`update team_config set routing_key_linked_at = now() where team_id = ${teamId}`;
 }
 
-/** Membros da equipe para o seletor de fallback. */
+/** Membros da equipe que participam do rodízio, para o seletor de fallback. */
 export function listTeamMembers(teamId: string) {
   return core().teamMembers(teamId);
 }

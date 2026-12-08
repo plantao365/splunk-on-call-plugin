@@ -127,7 +127,7 @@ type Call = { sql: string; params: unknown[] };
 /** tx falso: responde por trecho do SQL e guarda o que foi enviado ao banco. */
 function fakeTx(opts: { existing?: Record<string, unknown>; members?: string[] }) {
   const calls: Call[] = [];
-  useFakeCore({ memberIds: async () => opts.members ?? [] });
+  useFakeCore({ rotationMemberIds: async () => opts.members ?? [] });
   const tx = ((strings: TemplateStringsArray, ...params: unknown[]) => {
     const sql = strings.join('?');
     calls.push({ sql, params });
@@ -262,7 +262,7 @@ describe('saveConfig', () => {
       input({ fallbackUserIds: [MEMBER, OUTSIDER] }),
       'u1',
     );
-    expect(result).toEqual({ ok: false, errors: ['O fallback só aceita membros da equipe.'] });
+    expect(result).toEqual({ ok: false, errors: ['O fallback só aceita membros da equipe que participam do rodízio.'] });
     expect(calls.some((c) => c.sql.includes('insert into'))).toBe(false);
   });
 });

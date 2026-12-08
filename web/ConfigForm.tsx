@@ -8,6 +8,7 @@ import {
   PageHeader,
   toast,
 } from "@plantao365/web-sdk";
+import { FallbackMembers } from "./FallbackMembers";
 import { InfoHint } from "./InfoHint";
 import { RotationStep } from "./RotationStep";
 import { RoutingKeyOverride, RoutingKeyRow } from "./RoutingKeyField";
@@ -120,6 +121,7 @@ export function ConfigForm() {
     setParams({ tab: "config", step: id }, { replace: true });
   const [loaded, setLoaded] = useState<ConfigResponse | null>(null);
   const [members, setMembers] = useState<TeamMember[]>([]);
+  const [droppedFallback, setDroppedFallback] = useState(0);
   const [values, setValues] = useState<ConfigValues | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [errors, setErrors] = useState<ConfigErrors>({});
@@ -146,7 +148,11 @@ export function ConfigForm() {
       .then(([cfg, mem]) => {
         setLoaded(cfg);
         setMembers(mem.members);
-        setValues(valuesFrom(cfg.config));
+        const next = valuesFrom(cfg.config);
+        const inRotation = new Set(mem.members.map((m) => m.id));
+        const kept = next.fallbackUserIds.filter((id) => inRotation.has(id));
+        setDroppedFallback(next.fallbackUserIds.length - kept.length);
+        setValues({ ...next, fallbackUserIds: kept });
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;
@@ -814,25 +820,23 @@ export function ConfigForm() {
                   <fieldset className="ui-choice-group">
                     <legend>Membros do fallback</legend>
                     {members.length === 0 ? (
-                      <p className="muted">Nenhum membro ativo na equipe.</p>
+                      <p className="muted">
+                        Nenhum membro da equipe participa do rodízio.
+                      </p>
                     ) : (
-                      <ul
-                        className="ui-choice-list"
-                        aria-label="Membros do fallback"
-                      >
-                        {members.map((m) => (
-                          <li key={m.id}>
-                            <label className="ui-choice">
-                              <input
-                                type="checkbox"
-                                checked={values.fallbackUserIds.includes(m.id)}
-                                onChange={() => toggleMember(m.id)}
-                              />
-                              {m.name}
-                            </label>
-                          </li>
-                        ))}
-                      </ul>
+                      <FallbackMembers
+                        members={members}
+                        selected={values.fallbackUserIds}
+                        onToggle={toggleMember}
+                      />
+                    )}
+                    {droppedFallback > 0 && (
+                      <p className="muted" role="status">
+                        {droppedFallback === 1
+                          ? "1 membro do fallback saiu do rodízio e foi removido da seleção."
+                          : `${droppedFallback} membros do fallback saíram do rodízio e foram removidos da seleção.`}{" "}
+                        Salve para aplicar.
+                      </p>
                     )}
                   </fieldset>
                 </FormSection>

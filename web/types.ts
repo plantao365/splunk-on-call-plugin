@@ -346,6 +346,7 @@ export interface TeamUser {
 export interface TeamMember {
   id: string;
   name: string;
+  email: string;
 }
 
 /** Valores do formulário: credenciais só têm texto quando a pessoa digita um valor novo. */
