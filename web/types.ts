@@ -111,8 +111,36 @@ export interface SplunkStatus {
   };
 }
 
-export const formatDateTime = (iso: string) =>
-  new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+const SP_PARTS = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'America/Sao_Paulo',
+  hourCycle: 'h23',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+});
+
+const spParts = (iso: string): Record<string, string> | null => {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return Object.fromEntries(SP_PARTS.formatToParts(date).map((p) => [p.type, p.value]));
+};
+
+/** dd/MM/yyyy; aceita data local (AAAA-MM-DD) ou instante ISO (fuso America/Sao_Paulo). */
+export const formatDate = (value: string): string => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+  const z = spParts(value);
+  return z ? `${z.day}/${z.month}/${z.year}` : value;
+};
+
+/** dd/MM/yyyy HH:mm:ss no fuso America/Sao_Paulo. */
+export const formatDateTime = (iso: string): string => {
+  const z = spParts(iso);
+  return z ? `${z.day}/${z.month}/${z.year} ${z.hour}:${z.minute}:${z.second}` : iso;
+};
 
 /** Frase curta com o resultado, para o cartão de status. */
 export const runSummary = (run: Run): string => {
@@ -180,7 +208,7 @@ export const syncScheduleSummary = (
 };
 
 /** AAAA-MM-DD para dd/mm/aaaa. */
-export const formatDay = (day: string): string => day.split('-').reverse().join('/');
+export const formatDay = formatDate;
 
 export type HandoffDirection = 'before' | 'after';
 export const HANDOFF_DIRECTION_LABEL: Record<HandoffDirection, string> = {

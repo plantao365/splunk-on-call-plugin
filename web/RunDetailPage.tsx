@@ -4,6 +4,7 @@ import { api, FormSection, Pagination, PluginPage, usePagination } from '@planta
 import {
   ACTION_LABEL,
   apiPath,
+  formatDate,
   formatDateTime,
   runSummary,
   SPLUNK_PATH,
@@ -62,7 +63,7 @@ export function RunDetailPage() {
   return (
     <PluginPage
       title={`Sincronização de ${formatDateTime(run.startedAt)}`}
-      description={`${TRIGGER_LABEL[run.trigger]} · período ${run.periodStart} a ${run.periodEnd}`}
+      description={`${TRIGGER_LABEL[run.trigger]} · período ${formatDate(run.periodStart)} a ${formatDate(run.periodEnd)}`}
       crumbs={crumbs}
     >
       <FormSection title="Resultado" description="Situação da troca de quem recebe a chamada neste período.">
