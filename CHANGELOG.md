@@ -1,3 +1,8 @@
+# [v1.26.1](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.26.0...v1.26.1) (2026-12-08)
+
+## 🐛 Bug Fixes
+- [`eb5eb76`](https://github.com/plantao365/splunk-on-call-plugin/commit/eb5eb76)  fix(web): frequência da sincronização em etapa própria e leiaute corrigido
+
 # [v1.26.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.25.2...v1.26.0) (2026-12-08)
 
 ## ✨ New Features
