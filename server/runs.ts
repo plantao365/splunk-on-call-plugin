@@ -86,15 +86,15 @@ export async function listRuns(tx: PluginTx, teamId: string, limit = RUNS_LIMIT)
   return rows.map(toDto);
 }
 
-/** Execuções iniciadas a partir de `since` (mais recentes primeiro), para a fila da Visão geral. */
-export async function listRunsSince(tx: PluginTx, teamId: string, since: Date, limit = RUNS_LIMIT): Promise<RunDto[]> {
-  const rows = await tx<Row[]>`
+/** Execução em andamento da equipe (a fila da Visão geral mostra só o que ainda não terminou). */
+export async function runningRun(tx: PluginTx, teamId: string): Promise<RunDto | null> {
+  const [row] = await tx<Row[]>`
     select id::text as id, trigger, status, changed, fallback_applied,
       period_start::text as period_start, period_end::text as period_end,
       started_at, requested_at, finished_at, error_code, error_message, assignments
     from sync_runs
-    where team_id = ${teamId} and started_at >= ${since} order by started_at desc limit ${limit}`;
-  return rows.map(toDto);
+    where team_id = ${teamId} and status = 'running' order by started_at desc limit 1`;
+  return row ? toDto(row) : null;
 }
 
 export async function getRun(tx: PluginTx, teamId: string, id: string): Promise<RunDetailDto | null> {

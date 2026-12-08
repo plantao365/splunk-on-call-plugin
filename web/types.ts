@@ -23,14 +23,6 @@ export const STATUS_LABEL: Record<RunStatus, string> = {
   failed: 'Falhou',
   skipped: 'Ignorada',
 };
-/** Rótulos da fila: o ciclo de vida do pedido (a tabela de histórico usa `STATUS_LABEL`). */
-export const QUEUE_LABEL: Record<RunStatus, string> = {
-  running: 'Processando',
-  success: 'Concluído',
-  partial: 'Concluído com problemas',
-  failed: 'Falhou',
-  skipped: 'Ignorado',
-};
 export const TRIGGER_LABEL: Record<RunTrigger, string> = {
   scheduled: 'Agendada',
   manual: 'Manual',
@@ -94,10 +86,10 @@ export interface SplunkStatus {
   /** Último dia (AAAA-MM-DD) dentro da janela de hoje. */
   horizonEndsOn?: string;
   lastRun: Run | null;
-  /** Fila de sincronização: pedido aguardando e as últimas execuções. */
+  /** Fila de sincronização: o que ainda não terminou (pedido aguardando e execução em andamento). */
   queue?: {
     pending: { requestedAt: string; runsAt: string } | null;
-    recent: Run[];
+    running: Run | null;
   };
   nextSyncAt: string | null;
   /** Último sync com sucesso (null = nunca). */
