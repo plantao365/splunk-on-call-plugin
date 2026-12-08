@@ -1,7 +1,14 @@
 import { core } from './core.js';
 import type { PluginTx } from '@plantao365/plugin-sdk';
 import { maskSecret, type SecretCipher } from './crypto.js';
-import { DEFAULT_HORIZON_DAYS, MAX_HORIZON_DAYS, MAX_OFFSET_MINUTES } from './refresh.js';
+import {
+  DEFAULT_HORIZON_DAYS,
+  DEFAULT_SYNC_SCHEDULE,
+  MAX_HORIZON_DAYS,
+  MAX_OFFSET_MINUTES,
+  SYNC_SCHEDULE_LIMITS,
+  type SyncSchedule,
+} from './refresh.js';
 import { loadCoverage, type CoverageGroup } from './coverage.js';
 import { currentRoutingMode, type RoutingMode } from './routing-mode.js';
 import { isRotationOutdated, readReminders, type ReminderRule } from './settings.js';
@@ -35,7 +42,7 @@ const MAX_SECRET_LENGTH = 512;
 const MAX_FALLBACK_USERS = 20;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export interface ConfigInput {
+export interface ConfigInput extends SyncSchedule {
   enabled: boolean;
   /** Minutos entre o início do plantão e a troca da chamada: negativo = antes, positivo = depois. */
   handoffOffsetMinutes: number;
@@ -57,7 +64,7 @@ export interface SecretState {
   hint: string | null;
 }
 
-export interface ConfigDto {
+export interface ConfigDto extends SyncSchedule {
   enabled: boolean;
   handoffOffsetMinutes: number;
   horizonDays: number;
@@ -106,6 +113,11 @@ interface Row {
   enabled: boolean;
   handoff_offset_minutes: number;
   horizon_days?: number;
+  refresh_enabled?: boolean;
+  refresh_interval_minutes?: number;
+  retry_enabled?: boolean;
+  retry_interval_minutes?: number;
+  skipped_retry_minutes?: number;
   api_url: string;
   api_id_enc: string | null;
   api_key_enc: string | null;
@@ -136,6 +148,7 @@ export const DEFAULT_CONFIG: ConfigDto = {
   enabled: false,
   handoffOffsetMinutes: 0,
   horizonDays: DEFAULT_HORIZON_DAYS,
+  ...DEFAULT_SYNC_SCHEDULE,
   apiUrl: DEFAULT_API_URL,
   escalationPolicy: '',
   baseUsername: '',
@@ -217,6 +230,21 @@ export function parseConfigInput(body: unknown): { value?: ConfigInput; errors: 
     errors.push(`O horizonte de sincronização deve ficar entre 1 e ${MAX_HORIZON_DAYS} dias.`);
   }
 
+  if (typeof body.refreshEnabled !== 'boolean') errors.push('Informe se a releitura periódica está ligada.');
+  if (typeof body.retryEnabled !== 'boolean') errors.push('Informe se a nova tentativa após falha está ligada.');
+  const intervalLabel = {
+    refreshIntervalMinutes: 'O intervalo da releitura periódica',
+    retryIntervalMinutes: 'O intervalo da nova tentativa após falha',
+    skippedRetryMinutes: 'A espera de equipe sem turnos publicados',
+  } as const;
+  for (const key of Object.keys(intervalLabel) as (keyof typeof intervalLabel)[]) {
+    const { min, max } = SYNC_SCHEDULE_LIMITS[key];
+    const v = body[key];
+    if (typeof v !== 'number' || !Number.isInteger(v) || v < min || v > max) {
+      errors.push(`${intervalLabel[key]} deve ficar entre ${min} e ${max} minutos.`);
+    }
+  }
+
   let apiUrl = '';
   if (typeof body.apiUrl !== 'string') errors.push('Informe o endereço da API.');
   else if (body.apiUrl.trim()) {
@@ -261,6 +289,11 @@ export function parseConfigInput(body: unknown): { value?: ConfigInput; errors: 
       enabled,
       handoffOffsetMinutes: offset as number,
       horizonDays: horizon as number,
+      refreshEnabled: body.refreshEnabled as boolean,
+      refreshIntervalMinutes: body.refreshIntervalMinutes as number,
+      retryEnabled: body.retryEnabled as boolean,
+      retryIntervalMinutes: body.retryIntervalMinutes as number,
+      skippedRetryMinutes: body.skippedRetryMinutes as number,
       apiUrl,
       escalationPolicy: policy!,
       baseUsername: base!,
@@ -275,6 +308,11 @@ const toDto = (r: Row, coverage: CoverageGroup[] = [], currentMode: RoutingMode 
   enabled: r.enabled,
   handoffOffsetMinutes: r.handoff_offset_minutes,
   horizonDays: r.horizon_days ?? DEFAULT_HORIZON_DAYS,
+  refreshEnabled: r.refresh_enabled ?? DEFAULT_SYNC_SCHEDULE.refreshEnabled,
+  refreshIntervalMinutes: r.refresh_interval_minutes ?? DEFAULT_SYNC_SCHEDULE.refreshIntervalMinutes,
+  retryEnabled: r.retry_enabled ?? DEFAULT_SYNC_SCHEDULE.retryEnabled,
+  retryIntervalMinutes: r.retry_interval_minutes ?? DEFAULT_SYNC_SCHEDULE.retryIntervalMinutes,
+  skippedRetryMinutes: r.skipped_retry_minutes ?? DEFAULT_SYNC_SCHEDULE.skippedRetryMinutes,
   apiUrl: r.api_url,
   escalationPolicy: r.escalation_policy,
   baseUsername: r.base_username,
@@ -372,10 +410,12 @@ export async function saveConfig(
   const [row] = await tx<Row[]>`
     insert into team_config (
       team_id, enabled, handoff_offset_minutes, horizon_days, api_url,
+      refresh_enabled, refresh_interval_minutes, retry_enabled, retry_interval_minutes, skipped_retry_minutes,
       api_id_enc, api_key_enc, routing_key_enc, api_id_hint, api_key_hint, routing_key_hint,
       escalation_policy, base_username, fallback_user_ids, fallback_delay_minutes, updated_by, updated_at
     ) values (
       ${teamId}, ${input.enabled}, ${input.handoffOffsetMinutes}, ${input.horizonDays}, ${input.apiUrl},
+      ${input.refreshEnabled}, ${input.refreshIntervalMinutes}, ${input.retryEnabled}, ${input.retryIntervalMinutes}, ${input.skippedRetryMinutes},
       ${enc.apiId}, ${enc.apiKey}, ${enc.routingKey}, ${hint.apiId}, ${hint.apiKey}, ${hint.routingKey},
       ${input.escalationPolicy}, ${input.baseUsername}, ${input.fallbackUserIds}::uuid[], ${input.fallbackDelayMinutes},
       ${actorId}, now()
@@ -383,6 +423,11 @@ export async function saveConfig(
     on conflict (team_id) do update set
       enabled = excluded.enabled, handoff_offset_minutes = excluded.handoff_offset_minutes,
       horizon_days = excluded.horizon_days,
+      refresh_enabled = excluded.refresh_enabled,
+      refresh_interval_minutes = excluded.refresh_interval_minutes,
+      retry_enabled = excluded.retry_enabled,
+      retry_interval_minutes = excluded.retry_interval_minutes,
+      skipped_retry_minutes = excluded.skipped_retry_minutes,
       api_url = excluded.api_url,
       api_id_enc = excluded.api_id_enc, api_key_enc = excluded.api_key_enc,
       routing_key_enc = excluded.routing_key_enc,

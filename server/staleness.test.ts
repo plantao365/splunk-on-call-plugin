@@ -10,6 +10,22 @@ const cipher = createSecretCipher(parseKeyring(`1:${randomBytes(32).toString('ba
 const NOW = new Date('2026-12-02T15:00:00Z');
 const hoursAgo = (h: number) => new Date(NOW.getTime() - h * 3600_000);
 
+describe('isStale com frequência da equipe', () => {
+  it('intervalo longo de releitura sobe o limite para o dobro do intervalo', () => {
+    const long = { refreshEnabled: true, refreshIntervalMinutes: 1440 };
+    expect(isStale(NOW, hoursAgo(40), hoursAgo(100), long)).toBe(false);
+    expect(isStale(NOW, hoursAgo(49), hoursAgo(100), long)).toBe(true);
+  });
+  it('intervalo curto mantém o mínimo de 12 horas', () => {
+    const short = { refreshEnabled: true, refreshIntervalMinutes: 15 };
+    expect(isStale(NOW, hoursAgo(11), hoursAgo(100), short)).toBe(false);
+    expect(isStale(NOW, hoursAgo(13), hoursAgo(100), short)).toBe(true);
+  });
+  it('releitura desligada: não há alerta de defasagem', () => {
+    expect(isStale(NOW, hoursAgo(500), hoursAgo(600), { refreshEnabled: false, refreshIntervalMinutes: 360 })).toBe(false);
+  });
+});
+
 describe('isStale', () => {
   it('passou de 12 h desde o último sucesso', () => {
     expect(isStale(NOW, hoursAgo(11), hoursAgo(100))).toBe(false);

@@ -13,6 +13,11 @@ const valid = {
   enabled: true,
   handoffOffsetMinutes: -15,
   horizonDays: 14,
+  refreshEnabled: true,
+  refreshIntervalMinutes: 360,
+  retryEnabled: true,
+  retryIntervalMinutes: 60,
+  skippedRetryMinutes: 360,
   apiUrl: 'https://api.victorops.com',
   escalationPolicy: 'pol-abc',
   baseUsername: 'plantao365-base',
@@ -62,6 +67,13 @@ describe('parseConfigInput', () => {
     expect(parseConfigInput({ ...valid, horizonDays: 90 }).value?.horizonDays).toBe(90);
   });
 
+  it('aceita desligar a releitura e os extremos dos intervalos', () => {
+    const off = parseConfigInput({ ...valid, refreshEnabled: false, retryEnabled: false }).value;
+    expect(off).toMatchObject({ refreshEnabled: false, retryEnabled: false });
+    const edges = parseConfigInput({ ...valid, refreshIntervalMinutes: 15, retryIntervalMinutes: 5, skippedRetryMinutes: 1440 }).value;
+    expect(edges).toMatchObject({ refreshIntervalMinutes: 15, retryIntervalMinutes: 5, skippedRetryMinutes: 1440 });
+  });
+
   it('credencial ausente ou vazia significa manter a guardada', () => {
     const { value } = parseConfigInput({ ...valid, apiId: '', apiKey: undefined, routingKey: null });
     expect(value?.secrets).toEqual({});
@@ -77,6 +89,15 @@ describe('parseConfigInput', () => {
     ['horizonte fracionado', { horizonDays: 7.5 }],
     ['horizonte em texto', { horizonDays: '14' }],
     ['horizonte ausente', { horizonDays: undefined }],
+    ['releitura em texto', { refreshEnabled: 'true' }],
+    ['releitura ausente', { refreshEnabled: undefined }],
+    ['nova tentativa em texto', { retryEnabled: 'true' }],
+    ['intervalo de releitura abaixo do mínimo', { refreshIntervalMinutes: 14 }],
+    ['intervalo de releitura acima do máximo', { refreshIntervalMinutes: 1441 }],
+    ['intervalo de releitura fracionado', { refreshIntervalMinutes: 60.5 }],
+    ['intervalo de nova tentativa abaixo do mínimo', { retryIntervalMinutes: 4 }],
+    ['espera sem turnos abaixo do mínimo', { skippedRetryMinutes: 14 }],
+    ['espera sem turnos ausente', { skippedRetryMinutes: undefined }],
     ['endereço', { apiUrl: 'http://x.com' }],
     ['fallback não uuid', { fallbackUserIds: ['abc'] }],
     ['fallback demais', { fallbackUserIds: Array(21).fill(MEMBER) }],
@@ -110,16 +131,21 @@ function fakeTx(opts: { existing?: Record<string, unknown>; members?: string[] }
         handoff_offset_minutes: params[2],
         horizon_days: params[3],
         api_url: params[4],
-        api_id_enc: params[5],
-        api_key_enc: params[6],
-        routing_key_enc: params[7],
-        api_id_hint: params[8],
-        api_key_hint: params[9],
-        routing_key_hint: params[10],
-        escalation_policy: params[11],
-        base_username: params[12],
-        fallback_user_ids: params[13],
-        fallback_delay_minutes: params[14],
+        refresh_enabled: params[5],
+        refresh_interval_minutes: params[6],
+        retry_enabled: params[7],
+        retry_interval_minutes: params[8],
+        skipped_retry_minutes: params[9],
+        api_id_enc: params[10],
+        api_key_enc: params[11],
+        routing_key_enc: params[12],
+        api_id_hint: params[13],
+        api_key_hint: params[14],
+        routing_key_hint: params[15],
+        escalation_policy: params[16],
+        base_username: params[17],
+        fallback_user_ids: params[18],
+        fallback_delay_minutes: params[19],
         updated_at: new Date('2026-12-02T10:00:00Z'),
       },
     ]);
@@ -143,7 +169,7 @@ describe('saveConfig', () => {
     for (const plain of ['id-12345678', 'key-abcdefgh', 'route-zzzz9999']) {
       expect(sent).not.toContain(plain);
     }
-    const [apiIdEnc, apiKeyEnc, routingEnc] = insert().params.slice(5, 8) as string[];
+    const [apiIdEnc, apiKeyEnc, routingEnc] = insert().params.slice(10, 13) as string[];
     expect(cipher.decrypt(apiKeyEnc!, { teamId: 't1', field: 'api_key' })).toBe('key-abcdefgh');
     expect(cipher.decrypt(apiIdEnc!, { teamId: 't1', field: 'api_id' })).toBe('id-12345678');
     expect(cipher.decrypt(routingEnc!, { teamId: 't1', field: 'routing_key' })).toBe('route-zzzz9999');
@@ -170,7 +196,7 @@ describe('saveConfig', () => {
     const { tx, insert } = fakeTx({ existing, members: [MEMBER] });
     const result = await saveConfig(tx, cipher, 't1', input({ secrets: {} }), 'u1');
     expect(result.ok && result.secretsChanged).toEqual([]);
-    expect(insert().params.slice(5, 11)).toEqual([
+    expect(insert().params.slice(10, 16)).toEqual([
       'enc-id',
       stored,
       'enc-route',

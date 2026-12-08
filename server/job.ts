@@ -5,10 +5,7 @@ import { syncTeam, type SyncDeps, type SyncTrigger } from './sync.js';
 export const JOB_INTERVAL_MS = 60_000;
 /** Espera depois do último evento da escala, para juntar várias edições numa só sincronização. */
 export const EVENT_DEBOUNCE_MS = 2 * 60_000;
-/** Depois de uma tentativa sem sucesso, espera antes de tentar de novo (não martela o Splunk). */
-const RETRY_AFTER_MS = 60 * 60_000;
-/** Sem turnos publicados, a espera é maior: o gestor ainda pode estar montando a escala. */
-const RETRY_AFTER_SKIPPED_MS = 6 * 60 * 60_000;
+const MINUTE_MS = 60_000;
 
 interface TeamState {
   team_id: string;
@@ -16,6 +13,11 @@ interface TeamState {
   last_run: Date | null;
   last_status: string | null;
   sync_requested_at: Date | null;
+  refresh_enabled: boolean;
+  refresh_interval_minutes: number;
+  retry_enabled: boolean;
+  retry_interval_minutes: number;
+  skipped_retry_minutes: number;
 }
 
 export interface DueTeam {
@@ -34,7 +36,8 @@ export async function findDueTeams(deps: SyncDeps): Promise<DueTeam[]> {
         (select max(r.finished_at) from sync_runs r where r.team_id = c.team_id) as last_run,
         (select r.status from sync_runs r where r.team_id = c.team_id
           order by r.started_at desc limit 1) as last_status,
-        c.sync_requested_at
+        c.sync_requested_at, c.refresh_enabled, c.refresh_interval_minutes,
+        c.retry_enabled, c.retry_interval_minutes, c.skipped_retry_minutes
       from team_config c
       where c.enabled`,
   );
@@ -45,11 +48,16 @@ export async function findDueTeams(deps: SyncDeps): Promise<DueTeam[]> {
       due.push({ teamId: r.team_id, trigger: 'schedule-impact' });
       continue;
     }
-    if (!isRefreshDue(now, r.last_success)) continue;
-    const wait = r.last_status === 'skipped' ? RETRY_AFTER_SKIPPED_MS : RETRY_AFTER_MS;
-    if (!r.last_run || now.getTime() - r.last_run.getTime() >= wait) {
-      due.push({ teamId: r.team_id, trigger: 'scheduled' });
+    if (!r.refresh_enabled) continue;
+    if (!isRefreshDue(now, r.last_success, r.refresh_interval_minutes * MINUTE_MS)) continue;
+    // Última tentativa sem sucesso: nova tentativa só se habilitada e depois da espera (não martela o Splunk).
+    if (r.last_run && r.last_status !== 'success') {
+      if (!r.retry_enabled) continue;
+      // Sem turnos publicados a espera é maior: o gestor ainda pode estar montando a escala.
+      const wait = (r.last_status === 'skipped' ? r.skipped_retry_minutes : r.retry_interval_minutes) * MINUTE_MS;
+      if (now.getTime() - r.last_run.getTime() < wait) continue;
     }
+    due.push({ teamId: r.team_id, trigger: 'scheduled' });
   }
   return due;
 }
