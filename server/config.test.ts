@@ -110,10 +110,19 @@ describe('parseConfigInput', () => {
     ['fallback não uuid', { fallbackUserIds: ['abc'] }],
     ['fallback demais', { fallbackUserIds: Array(21).fill(MEMBER) }],
     ['atraso', { fallbackDelayMinutes: -1 }],
+    ['estratégia do fallback de plantão', { fallbackOnDutyStrategy: 'qualquer' }],
+    ['estratégia gestor sem gestor', { fallbackOnDutyStrategy: 'manager' }],
+    ['gestor não uuid', { fallbackManagerId: 'abc' }],
     ['credencial longa', { apiKey: 'x'.repeat(513) }],
     ['credencial não texto', { apiKey: 123 }],
   ])('rejeita %s inválido', (_, patch) => {
     expect(parseConfigInput({ ...valid, ...patch }).value).toBeUndefined();
+  });
+
+  it('aceita estratégia gestor com gestor e assume o próximo fallback por padrão', () => {
+    expect(parseConfigInput(valid).value).toMatchObject({ fallbackOnDutyStrategy: 'next_fallback', fallbackManagerId: null });
+    const withManager = parseConfigInput({ ...valid, fallbackOnDutyStrategy: 'manager', fallbackManagerId: MEMBER });
+    expect(withManager.value).toMatchObject({ fallbackOnDutyStrategy: 'manager', fallbackManagerId: MEMBER });
   });
 
   it('rejeita corpo que não é objeto', () => {

@@ -28,6 +28,8 @@ const CONFIG: SplunkConfig = {
   baseUsername: 'base',
   fallbackUserIds: [],
   fallbackDelayMinutes: 5,
+  fallbackOnDutyStrategy: 'next_fallback',
+  fallbackManagerId: null,
   splunkTeamSlug: 'team-a',
   splunkTeamName: 'Time A',
   rotationSlug: '',
