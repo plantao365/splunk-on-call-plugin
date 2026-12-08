@@ -1,3 +1,8 @@
+# [v1.27.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.26.1...v1.27.0) (2026-12-08)
+
+## ✨ New Features
+- [`f534f84`](https://github.com/plantao365/splunk-on-call-plugin/commit/f534f84)  feat(sync): horizonte acima de 90 dias com lotes e agendamento do que passa do limite
+
 # [v1.26.1](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.26.0...v1.26.1) (2026-12-08)
 
 ## 🐛 Bug Fixes
