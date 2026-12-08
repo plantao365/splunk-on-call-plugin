@@ -208,6 +208,26 @@ describe('formulário de configuração', () => {
     expect('apiKey' in body || 'apiId' in body || 'routingKey' in body).toBe(false);
   });
 
+  it('mostra o aviso quando a política do Splunk não foi reaplicada ao salvar', async () => {
+    const warning = 'Configuração salva, mas a política do Splunk tem passos que o plugin não criou.';
+    setupHost(ADMIN, { ...loadRoutes(CONFIGURED), [`PUT ${API}/config`]: { config: CONFIGURED, policy: { applied: false, warning } } });
+    const user = userEvent.setup();
+    renderAt('/ext/splunk-on-call/config');
+    await user.click(await screen.findByRole('button', { name: /^Escalonamento/ }));
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(warning));
+  });
+
+  it('sem aviso do servidor não mostra toast de alerta', async () => {
+    setupHost(ADMIN, { ...loadRoutes(CONFIGURED), [`PUT ${API}/config`]: { config: CONFIGURED, policy: { applied: true } } });
+    const user = userEvent.setup();
+    renderAt('/ext/splunk-on-call/config');
+    await user.click(await screen.findByRole('button', { name: /^Escalonamento/ }));
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Salvar' })).toBeNull());
+    expect(toast.warning).not.toHaveBeenCalled();
+  });
+
   it('envia a troca da chamada 15 minutos antes como deslocamento negativo', async () => {
     const host = setupHost(ADMIN, loadRoutes(CONFIGURED));
     const user = userEvent.setup();

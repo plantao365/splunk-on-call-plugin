@@ -10,7 +10,7 @@ import { onCallToday } from './today.js';
 import { runWorkHours } from './workhours.js';
 import { alertStaleTeams, isStale } from './staleness.js';
 import { createVictorOpsProvider } from './provider/victorops.js';
-import { applyPolicy } from './policy.js';
+import { applyPolicy, reapplyPolicyOnConfigSave } from './policy.js';
 import { connect, inviteMember, listMemberLinks, listTeamUsers } from './members.js';
 import { listReminderLog, runReminders, type ReminderDeps } from './reminders.js';
 import { applyRotation, linkRoutingKey } from './rotation.js';
@@ -548,7 +548,7 @@ export default definePlugin({
           before: beforeFields,
           after: { ...afterFields, secretsChanged: saved.secretsChanged },
         });
-        return saved;
+        return { ...saved, before };
       });
       if (!result.ok) {
         return c.json(
@@ -556,7 +556,18 @@ export default definePlugin({
           422,
         );
       }
-      return c.json({ config: result.config, message: 'Configuração salva.' });
+      const policy = await reapplyPolicyOnConfigSave(
+        syncDeps(activeCipher),
+        teamId,
+        result.before,
+        result.config,
+        c.get('user')!.id,
+      );
+      return c.json({
+        config: result.config,
+        ...(policy ? { policy } : {}),
+        message: policy?.warning ?? 'Configuração salva.',
+      });
     });
 
     // Avisos por e-mail só dependem da escala publicada, não das credenciais do Splunk.

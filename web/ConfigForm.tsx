@@ -216,7 +216,7 @@ export function ConfigForm() {
     }
     setBusy(true);
     try {
-      await api.put(
+      const saved = await api.put<{ policy?: { applied: boolean; warning?: string } }>(
         apiPath("/config"),
         {
           enabled: values.enabled,
@@ -237,6 +237,8 @@ export function ConfigForm() {
         },
         { successMessage: "Configuração salva." },
       );
+      // Configuração já salva, mas a política do Splunk não acompanhou: o aviso fica no toast.
+      if (saved?.policy?.warning) toast.warning(saved.policy.warning);
       back();
     } catch {
       // erro exibido pelo toast do host
