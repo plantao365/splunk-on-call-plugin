@@ -1,3 +1,8 @@
+# [v1.29.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.28.0...v1.29.0) (2026-12-08)
+
+## ✨ New Features
+- [`5ca5c4b`](https://github.com/plantao365/splunk-on-call-plugin/commit/5ca5c4b)  feat(sync): 2ª chamada quando o fallback está de plantão no turno (Issues: [`#74`](https://github.com/plantao365/splunk-on-call-plugin/issues/74))
+
 # [v1.28.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.27.0...v1.28.0) (2026-12-08)
 
 ## ✨ New Features
