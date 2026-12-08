@@ -1,3 +1,8 @@
+# [v1.25.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.24.3...v1.25.0) (2026-12-08)
+
+## ✨ New Features
+- [`9dd032b`](https://github.com/plantao365/splunk-on-call-plugin/commit/9dd032b)  feat(web): fila de sincronização das últimas 24 h na Visão geral
+
 # [v1.24.3](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.24.2...v1.24.3) (2026-12-07)
 
 ## 🐛 Bug Fixes
