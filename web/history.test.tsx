@@ -125,42 +125,26 @@ describe('fila de sincronização', () => {
     setupHost(ADMIN, { [`GET ${API}/status`]: { ...activeStatus(OK)[`GET ${API}/status`], queue } });
   const queueTable = async () => within(await screen.findByRole('table', { name: 'Fila de sincronização' }));
 
-  it('mostra pendente, em processamento e concluído com criado em e finalizado em', async () => {
+  it('mostra só o que não terminou: processando e pendente, sem resultados antigos', async () => {
     withQueue({
       pending: { requestedAt: '2026-12-07T20:00:00.000Z', runsAt: '2026-12-07T20:02:00.000Z' },
-      recent: [
-        run('r3', { status: 'running', trigger: 'schedule-impact', finishedAt: null, requestedAt: '2026-12-07T19:50:00.000Z', startedAt: '2026-12-07T19:52:00.000Z' }),
-        run('r1', { trigger: 'schedule-impact', requestedAt: '2026-12-07T10:00:00.000Z', startedAt: '2026-12-07T10:02:00.000Z', finishedAt: '2026-12-07T10:03:00.000Z' }),
-      ],
+      running: run('r3', { status: 'running', trigger: 'schedule-impact', finishedAt: null, requestedAt: '2026-12-07T19:50:00.000Z', startedAt: '2026-12-07T19:52:00.000Z' }),
     });
     renderAt('/ext/splunk-on-call');
     const table = await queueTable();
     const rows = table.getAllByRole('row').slice(1);
-    expect(rows).toHaveLength(3);
-    expect(within(rows[0]!).getByText('Pendente')).toBeTruthy();
-    expect(rows[0]!.textContent).toContain('Início previsto');
-    expect(within(rows[1]!).getByText('Processando')).toBeTruthy();
-    expect(rows[1]!.textContent).toContain('Em andamento desde');
-    expect(within(rows[2]!).getByText('Concluído')).toBeTruthy();
-    expect(rows[2]!.textContent).not.toContain('Em andamento');
+    expect(rows).toHaveLength(2);
+    expect(within(rows[0]!).getByText('Processando')).toBeTruthy();
+    expect(rows[0]!.textContent).toContain('Iniciado em');
+    expect(within(rows[1]!).getByText('Pendente')).toBeTruthy();
+    expect(rows[1]!.textContent).toContain('Início previsto');
+    expect(table.queryByText('Concluído')).toBeNull();
   });
 
-  it('pagina as execuções: 30 registros, 25 por página', async () => {
-    withQueue({
-      pending: null,
-      recent: Array.from({ length: 30 }, (_, i) => run(`11111111-0000-4000-8000-${String(i).padStart(12, '0')}`)),
-    });
+  it('sem pedido nem execução em andamento: avisa que nada aguarda', async () => {
+    withQueue({ pending: null, running: null });
     renderAt('/ext/splunk-on-call');
-    const table = await queueTable();
-    expect(table.getAllByRole('row').slice(1)).toHaveLength(25);
-    await userEvent.click(screen.getByRole('button', { name: /próxima|>/i }));
-    expect(table.getAllByRole('row').slice(1)).toHaveLength(5);
-  });
-
-  it('sem pedido nem execução: avisa que não há eventos', async () => {
-    withQueue({ pending: null, recent: [] });
-    renderAt('/ext/splunk-on-call');
-    expect(await screen.findByText('Nenhum evento de sincronização nas últimas 24 horas.')).toBeTruthy();
+    expect(await screen.findByText(/Nada aguardando/)).toBeTruthy();
     expect(screen.queryByRole('table', { name: 'Fila de sincronização' })).toBeNull();
   });
 });
