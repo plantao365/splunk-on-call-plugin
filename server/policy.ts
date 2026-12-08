@@ -2,7 +2,7 @@ import { core } from './core.js';
 import type { PluginLogger, PluginSql } from '@plantao365/plugin-sdk';
 import { withProvisionLock } from './locks.js';
 import { applyRotation } from './rotation.js';
-import { getConfig, markRoutingKeyLinked, readSecrets, saveRoutingKey } from './config.js';
+import { getConfig, markRoutingKeyLinked, readSecrets, saveRoutingKey, type ConfigDto } from './config.js';
 import { defaultRoutingKey, ensureRoutingKey } from './routing-key.js';
 import type { SecretCipher } from './crypto.js';
 import {
@@ -172,6 +172,53 @@ export const applyPolicy = (deps: PolicyDeps, teamId: string, input: ApplyPolicy
     }
     return result;
   });
+
+export interface PolicyReapplyResult {
+  applied: boolean;
+  /** Preenchido quando não foi possível reaplicar; a política segue como estava no Splunk. */
+  warning?: string;
+}
+
+type FallbackSettings = Pick<ConfigDto, 'escalationPolicy' | 'fallbackUserIds' | 'fallbackDelayMinutes'>;
+
+/** Fallback ou atraso mudaram e já há política configurada? Só então o passo 2 do Splunk fica defasado. */
+export const fallbackSettingsChanged = (before: FallbackSettings, after: FallbackSettings): boolean => {
+  if (!after.escalationPolicy || before.escalationPolicy !== after.escalationPolicy) return false;
+  if (before.fallbackDelayMinutes !== after.fallbackDelayMinutes) return true;
+  const was = new Set(before.fallbackUserIds);
+  return was.size !== new Set(after.fallbackUserIds).size || after.fallbackUserIds.some((id) => !was.has(id));
+};
+
+/**
+ * Ao salvar a configuração, reaplica os passos na política já existente quando o fallback ou o atraso
+ * mudaram; sem isso o passo 2 só chegaria ao Splunk no próximo "Aplicar política". Melhor esforço: a
+ * configuração já está salva, então falha vira aviso. Política com passos que o plugin não criou
+ * (409) não é substituída sem confirmação, fica para o botão da tela Rotação.
+ */
+export async function reapplyPolicyOnConfigSave(
+  deps: PolicyDeps,
+  teamId: string,
+  before: FallbackSettings,
+  after: FallbackSettings,
+  actorId: string,
+): Promise<PolicyReapplyResult | null> {
+  if (!fallbackSettingsChanged(before, after)) return null;
+  try {
+    const result = await applyPolicy(deps, teamId, { actorId });
+    if (result.ok) return { applied: true };
+    deps.logger.warn({ teamId, error: result.error }, 'Política não reaplicada ao salvar a configuração');
+    return {
+      applied: false,
+      warning:
+        result.status === 409
+          ? 'Configuração salva, mas a política do Splunk tem passos que o plugin não criou. Use "Aplicar política" na tela Rotação para substituí-los.'
+          : `Configuração salva, mas a política do Splunk não foi atualizada: ${result.message}`,
+    };
+  } catch (err) {
+    deps.logger.warn({ teamId, err }, 'Falha ao reaplicar a política ao salvar a configuração');
+    return { applied: false, warning: 'Configuração salva, mas não foi possível atualizar a política no Splunk. Use "Aplicar política".' };
+  }
+}
 
 /**
  * Garante a rotation do plugin antes de montar os passos: o passo 1 aciona a rotation. Melhor esforço:

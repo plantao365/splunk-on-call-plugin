@@ -4,7 +4,14 @@ import type { PluginSql } from '@plantao365/plugin-sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { useFakeCore } from './test-core.js';
 import { createSecretCipher, parseKeyring } from './crypto.js';
-import { applyPolicy, buildSteps, hasCustomEntries, type PolicyDeps } from './policy.js';
+import {
+  applyPolicy,
+  buildSteps,
+  fallbackSettingsChanged,
+  hasCustomEntries,
+  reapplyPolicyOnConfigSave,
+  type PolicyDeps,
+} from './policy.js';
 import { ProviderError, type OnCallProvider } from './provider/types.js';
 
 const cipher = createSecretCipher(parseKeyring(`1:${randomBytes(32).toString('base64')}`));
@@ -359,5 +366,56 @@ describe('applyPolicy: routing key na criação', () => {
     const t = setup({ escalation_policy: 'pol-abc' });
     await applyPolicy(t.deps, 't1', {});
     expect(t.provider.listRoutingKeys).not.toHaveBeenCalled();
+  });
+});
+
+describe('reaplicar a política ao salvar a configuração', () => {
+  const before = { escalationPolicy: 'pol-abc', fallbackUserIds: ['f1'], fallbackDelayMinutes: 5 };
+
+  it('detecta mudança de fallback ou de atraso, só com política configurada', () => {
+    expect(fallbackSettingsChanged(before, { ...before })).toBe(false);
+    expect(fallbackSettingsChanged(before, { ...before, fallbackUserIds: ['f1', 'f2'] })).toBe(true);
+    expect(fallbackSettingsChanged(before, { ...before, fallbackUserIds: ['f2'] })).toBe(true);
+    expect(fallbackSettingsChanged(before, { ...before, fallbackDelayMinutes: 10 })).toBe(true);
+    expect(fallbackSettingsChanged({ ...before, fallbackUserIds: ['a', 'b'] }, { ...before, fallbackUserIds: ['b', 'a'] })).toBe(false);
+    expect(fallbackSettingsChanged({ ...before, escalationPolicy: '' }, { ...before, escalationPolicy: '', fallbackDelayMinutes: 9 })).toBe(false);
+    expect(fallbackSettingsChanged(before, { ...before, escalationPolicy: 'outra', fallbackDelayMinutes: 9 })).toBe(false);
+  });
+
+  it('com fallback novo regrava os passos na política existente', async () => {
+    const t = setup({ escalation_policy: 'pol-abc' });
+    const result = await reapplyPolicyOnConfigSave(t.deps, 't1', before, { ...before, fallbackUserIds: ['f1', 'f2'] }, 'u1');
+    expect(result).toEqual({ applied: true });
+    expect(t.provider.updatePolicySteps).toHaveBeenCalledWith(
+      'pol-abc',
+      expect.arrayContaining([{ timeoutMinutes: 10, usernames: ['fabio', 'fatima'] }]),
+    );
+  });
+
+  it('sem mudança de fallback não chama o Splunk', async () => {
+    const t = setup({ escalation_policy: 'pol-abc' });
+    expect(await reapplyPolicyOnConfigSave(t.deps, 't1', before, { ...before }, 'u1')).toBeNull();
+    expect(t.createProvider).not.toHaveBeenCalled();
+  });
+
+  it('política com passos de terceiros não é substituída: devolve aviso', async () => {
+    const t = setup(
+      { escalation_policy: 'pol-abc' },
+      { getPolicy: vi.fn(async () => ({ slug: 'pol-abc', steps: [{ timeoutMinutes: 0, entries: [{ type: 'webhook', username: null }] }] })) },
+    );
+    const result = await reapplyPolicyOnConfigSave(t.deps, 't1', before, { ...before, fallbackDelayMinutes: 10 }, 'u1');
+    expect(result).toMatchObject({ applied: false });
+    expect(result?.warning).toMatch(/Aplicar política/);
+    expect(t.provider.updatePolicySteps).not.toHaveBeenCalled();
+  });
+
+  it('falha do Splunk vira aviso, sem lançar', async () => {
+    const t = setup(
+      { escalation_policy: 'pol-abc' },
+      { updatePolicySteps: vi.fn(async () => { throw new ProviderError('unavailable', 'fora', 503); }) },
+    );
+    const result = await reapplyPolicyOnConfigSave(t.deps, 't1', before, { ...before, fallbackDelayMinutes: 10 }, 'u1');
+    expect(result).toMatchObject({ applied: false });
+    expect(result?.warning).toMatch(/não foi atualizada/);
   });
 });
