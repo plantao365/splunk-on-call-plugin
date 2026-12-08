@@ -220,9 +220,19 @@ export function StatusPage() {
               <li>
                 <strong>Janela de leitura da escala:</strong> próximos {status.horizonDays}{' '}
                 {status.horizonDays === 1 ? 'dia' : 'dias'}
-                {status.horizonEndsOn ? ` (até ${formatDay(status.horizonEndsOn)})` : ''}. Plantões depois dessa data só são enviados
+                {status.horizonEndsOn ? ` (enviada ao Splunk até ${formatDay(status.horizonEndsOn)})` : ''}. Plantões depois dessa data só são enviados
                 ao Splunk quando entrarem na janela.
               </li>
+              {status.pendingBeyondLimit && status.pendingBeyondLimit.shifts > 0 && (
+                <li>
+                  <strong>Além do limite do Splunk{status.splunkMaxAheadDays ? ` (${status.splunkMaxAheadDays} dias)` : ''}:</strong>{' '}
+                  {status.pendingBeyondLimit.shifts} {status.pendingBeyondLimit.shifts === 1 ? 'plantão pendente' : 'plantões pendentes'}
+                  {status.pendingBeyondLimit.nextWindowAt
+                    ? `; o primeiro é agendado em ${formatDateTime(status.pendingBeyondLimit.nextWindowAt)}`
+                    : ''}
+                  .
+                </li>
+              )}
               {status.handoffOffsetMinutes !== undefined && (
                 <li>
                   <strong>Troca da chamada:</strong> {handoffText(status.handoffOffsetMinutes)}.

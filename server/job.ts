@@ -18,6 +18,7 @@ interface TeamState {
   retry_enabled: boolean;
   retry_interval_minutes: number;
   skipped_retry_minutes: number;
+  next_window_at: Date | null;
 }
 
 export interface DueTeam {
@@ -37,7 +38,7 @@ export async function findDueTeams(deps: SyncDeps): Promise<DueTeam[]> {
         (select r.status from sync_runs r where r.team_id = c.team_id
           order by r.started_at desc limit 1) as last_status,
         c.sync_requested_at, c.refresh_enabled, c.refresh_interval_minutes,
-        c.retry_enabled, c.retry_interval_minutes, c.skipped_retry_minutes
+        c.retry_enabled, c.retry_interval_minutes, c.skipped_retry_minutes, c.next_window_at
       from team_config c
       where c.enabled`,
   );
@@ -46,6 +47,11 @@ export async function findDueTeams(deps: SyncDeps): Promise<DueTeam[]> {
     // Evento da escala tem prioridade: reflete a mudança sem esperar o próximo ciclo.
     if (r.sync_requested_at && now.getTime() - r.sync_requested_at.getTime() >= EVENT_DEBOUNCE_MS) {
       due.push({ teamId: r.team_id, trigger: 'schedule-impact' });
+      continue;
+    }
+    // Turno além dos 90 dias do Splunk que chegou à janela: agenda no momento certo, mesmo sem releitura periódica.
+    if (r.next_window_at && now.getTime() >= r.next_window_at.getTime()) {
+      due.push({ teamId: r.team_id, trigger: 'scheduled' });
       continue;
     }
     if (!r.refresh_enabled) continue;

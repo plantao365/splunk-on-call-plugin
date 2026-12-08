@@ -20,6 +20,9 @@ import {
   handoffText,
   DEFAULT_HORIZON_DAYS,
   MAX_HORIZON_DAYS,
+  BATCH_DAYS_LIMITS,
+  DEFAULT_BATCH_DAYS,
+  SPLUNK_MAX_AHEAD_DAYS,
   SYNC_SCHEDULE_DEFAULTS,
   SYNC_SCHEDULE_LIMITS,
   formatMinutes,
@@ -56,6 +59,7 @@ const STEP_OF_FIELD: Partial<Record<keyof ConfigValues, ConfigStep>> = {
   escalationPolicy: "team",
   handoffMinutes: "esc",
   horizonDays: "sync",
+  batchDays: "sync",
   refreshIntervalMinutes: "sync",
   retryIntervalMinutes: "sync",
   skippedRetryMinutes: "sync",
@@ -230,6 +234,7 @@ export function ConfigForm() {
           enabled: values.enabled,
           handoffOffsetMinutes: handoffOffsetOf(values),
           horizonDays: Number(values.horizonDays),
+          batchDays: Number(values.batchDays),
           refreshEnabled: values.refreshEnabled,
           refreshIntervalMinutes: Number(values.refreshIntervalMinutes),
           retryEnabled: values.retryEnabled,
@@ -650,8 +655,8 @@ export function ConfigForm() {
             {step === "sync" && (
               <>
                 <FormSection
-                  title="Janela de sincronização"
-                  description="Quantos dias à frente da data de hoje o plugin lê a escala publicada e agenda no Splunk. Plantões além dessa janela só entram quando ela os alcançar."
+                  title="Janela de leitura"
+                  description="Quantos dias à frente da data de hoje o plugin acompanha a escala publicada."
                 >
                   <div className="ui-fields">
                     <label className="ui-field">
@@ -666,10 +671,32 @@ export function ConfigForm() {
                       />
                       {fieldError("horizonDays")}
                     </label>
-                    <p className="ui-field ui-field--wide muted">
-                      Sugerido: {DEFAULT_HORIZON_DAYS} dias. Máximo: {MAX_HORIZON_DAYS} dias. Quanto maior a janela, mais chamadas ao Splunk em cada sincronização.
-                    </p>
                   </div>
+                  <p className="muted">
+                    Sugerido: {DEFAULT_HORIZON_DAYS} dias. Máximo: {MAX_HORIZON_DAYS} dias. O Splunk só aceita agendar até {SPLUNK_MAX_AHEAD_DAYS} dias à frente: plantões além disso ficam pendentes e são agendados sozinhos quando entram na janela.
+                  </p>
+                </FormSection>
+                <FormSection
+                  title="Lotes de agendamento"
+                  description="O plugin agenda no Splunk em lotes, do plantão mais próximo para o mais distante."
+                >
+                  <div className="ui-fields">
+                    <label className="ui-field">
+                      Tamanho do lote (dias)
+                      <input
+                        type="number"
+                        min={BATCH_DAYS_LIMITS.min}
+                        max={BATCH_DAYS_LIMITS.max}
+                        value={values.batchDays}
+                        aria-invalid={errors.batchDays ? true : undefined}
+                        onChange={(e) => set({ batchDays: e.target.value })}
+                      />
+                      {fieldError("batchDays")}
+                    </label>
+                  </div>
+                  <p className="muted">
+                    Sugerido: {DEFAULT_BATCH_DAYS} dias, entre {BATCH_DAYS_LIMITS.min} e {BATCH_DAYS_LIMITS.max}. Lote menor deixa cada etapa mais curta e mostra no log onde houve falha.
+                  </p>
                 </FormSection>
                 <FormSection
                   title="Releitura periódica"
@@ -752,6 +779,11 @@ export function ConfigForm() {
                   description="O que a configuração acima faz. Mudança na escala (publicar, editar, excluir) sempre ressincroniza sozinha, cerca de 2 minutos depois."
                 >
                   <p role="status">{syncScheduleSummary(values)}</p>
+                  {Number(values.horizonDays) > SPLUNK_MAX_AHEAD_DAYS && (
+                    <p className="muted">
+                      Escala além de {SPLUNK_MAX_AHEAD_DAYS} dias fica pendente e é agendada sozinha, no dia em que o primeiro plantão pendente passa a caber na janela do Splunk.
+                    </p>
+                  )}
                 </FormSection>
               </>
             )}

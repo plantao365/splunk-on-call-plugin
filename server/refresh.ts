@@ -11,8 +11,24 @@ export const TIME_ZONE = 'America/Sao_Paulo';
 
 /** Quanto da escala à frente o plugin agenda no Splunk, por padrão (configurável por equipe). */
 export const DEFAULT_HORIZON_DAYS = 14;
-/** Maior horizonte aceito. O Splunk não documenta limite de antecedência para override; este teto é nosso. */
-export const MAX_HORIZON_DAYS = 90;
+/** Maior horizonte aceito: quanto da escala o plugin acompanha. Só até SPLUNK_MAX_AHEAD_DAYS vai para o Splunk. */
+export const MAX_HORIZON_DAYS = 365;
+/** Antecedência máxima que o Splunk aceita para override; turnos além disso ficam pendentes até entrarem na janela. */
+export const SPLUNK_MAX_AHEAD_DAYS = 90;
+/** Tamanho do lote de agendamento (dias), por equipe: padrão e limites. */
+export const DEFAULT_BATCH_DAYS = 30;
+export const BATCH_DAYS_LIMITS = { min: 7, max: 90 } as const;
+
+/** Dias que de fato vão para o Splunk: o horizonte, limitado à antecedência aceita por ele. */
+export const reachDays = (horizonDays: number): number => Math.min(horizonDays, SPLUNK_MAX_AHEAD_DAYS);
+
+/** Posição do lote (0, 1, ...) em que `at` cai, contando lotes de `batchDays` a partir de `from`. */
+export const batchIndex = (from: Date, at: Date, batchDays: number): number =>
+  Math.max(0, Math.floor((at.getTime() - from.getTime()) / (batchDays * 24 * 3600_000)));
+
+/** Quando um turno que começa em `startsAt` passa a caber na janela do Splunk (um minuto de folga). */
+export const windowEntryAt = (startsAt: Date): Date =>
+  new Date(startsAt.getTime() - SPLUNK_MAX_AHEAD_DAYS * 24 * 3600_000 + 60_000);
 /** Maior deslocamento aceito (12 h) para mais ou para menos. */
 export const MAX_OFFSET_MINUTES = 720;
 /** Intervalo máximo sem sincronização bem-sucedida (padrão; configurável por equipe). */

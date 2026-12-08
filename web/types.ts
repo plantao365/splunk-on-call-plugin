@@ -83,8 +83,12 @@ export interface SplunkStatus {
   handoffOffsetMinutes?: number;
   /** Quantos dias à frente a escala é lida e agendada no Splunk. */
   horizonDays?: number;
-  /** Último dia (AAAA-MM-DD) dentro da janela de hoje. */
+  /** Último dia (AAAA-MM-DD) enviado ao Splunk: o horizonte, limitado à antecedência que ele aceita. */
   horizonEndsOn?: string;
+  batchDays?: number;
+  splunkMaxAheadDays?: number;
+  /** Turnos além da antecedência aceita pelo Splunk, aguardando entrar na janela. */
+  pendingBeyondLimit?: { shifts: number; nextWindowAt: string | null };
   lastRun: Run | null;
   /** Fila de sincronização: o que ainda não terminou (pedido aguardando e execução em andamento). */
   queue?: {
@@ -127,7 +131,12 @@ export const MAX_OFFSET_MINUTES = 720;
 
 /** Horizonte de sincronização: padrão e teto, iguais aos da API. */
 export const DEFAULT_HORIZON_DAYS = 14;
-export const MAX_HORIZON_DAYS = 90;
+export const MAX_HORIZON_DAYS = 365;
+/** Antecedência máxima que o Splunk aceita; turnos além disso ficam pendentes até entrarem na janela. */
+export const SPLUNK_MAX_AHEAD_DAYS = 90;
+/** Lote de agendamento (dias): padrão e limites, iguais aos da API. */
+export const DEFAULT_BATCH_DAYS = 30;
+export const BATCH_DAYS_LIMITS = { min: 7, max: 90 } as const;
 
 /** Frequência do sync por equipe (minutos): padrões e limites, iguais aos da API. */
 export const SYNC_SCHEDULE_DEFAULTS = {
@@ -211,6 +220,7 @@ export interface SplunkConfig {
   enabled: boolean;
   handoffOffsetMinutes: number;
   horizonDays: number;
+  batchDays: number;
   /** Releitura periódica (rede de segurança) e novas tentativas após falha, em minutos. */
   refreshEnabled: boolean;
   refreshIntervalMinutes: number;
@@ -344,6 +354,7 @@ export interface ConfigValues {
   handoffDirection: HandoffDirection;
   handoffMinutes: string;
   horizonDays: string;
+  batchDays: string;
   refreshEnabled: boolean;
   refreshIntervalMinutes: string;
   retryEnabled: boolean;
@@ -373,6 +384,7 @@ export const valuesFrom = (config: SplunkConfig): ConfigValues => ({
   handoffDirection: config.handoffOffsetMinutes > 0 ? 'after' : 'before',
   handoffMinutes: String(Math.abs(config.handoffOffsetMinutes)),
   horizonDays: String(config.horizonDays ?? DEFAULT_HORIZON_DAYS),
+  batchDays: String(config.batchDays ?? DEFAULT_BATCH_DAYS),
   refreshEnabled: config.refreshEnabled ?? true,
   refreshIntervalMinutes: String(config.refreshIntervalMinutes ?? SYNC_SCHEDULE_DEFAULTS.refreshIntervalMinutes),
   retryEnabled: config.retryEnabled ?? true,
@@ -397,6 +409,10 @@ export function validateConfig(values: ConfigValues, config: SplunkConfig): Conf
   const horizon = Number(values.horizonDays);
   if (values.horizonDays.trim() === '' || !Number.isInteger(horizon) || horizon < 1 || horizon > MAX_HORIZON_DAYS) {
     errors.horizonDays = `Informe entre 1 e ${MAX_HORIZON_DAYS} dias.`;
+  }
+  const batch = Number(values.batchDays);
+  if (values.batchDays.trim() === '' || !Number.isInteger(batch) || batch < BATCH_DAYS_LIMITS.min || batch > BATCH_DAYS_LIMITS.max) {
+    errors.batchDays = `Informe entre ${BATCH_DAYS_LIMITS.min} e ${BATCH_DAYS_LIMITS.max} dias.`;
   }
   for (const field of Object.keys(SYNC_SCHEDULE_LIMITS) as SyncIntervalField[]) {
     const { min, max } = SYNC_SCHEDULE_LIMITS[field];

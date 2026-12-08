@@ -132,6 +132,7 @@ describe.skipIf(!url)('SQL no Postgres real', () => {
       enabled: true,
       handoffOffsetMinutes: 0,
       horizonDays: 14,
+      batchDays: 30,
       refreshEnabled: true,
       refreshIntervalMinutes: 360,
       retryEnabled: true,

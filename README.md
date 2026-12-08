@@ -25,6 +25,8 @@ O Splunk On-Call não tem "definir quem está de plantão". O plugin usa **overr
 3. É idempotente: mantém o que já está certo, cria o que falta e remove só o que o próprio plugin criou e deixou de valer.
 4. Sincroniza quando a escala é publicada, alterada ou excluída (`schedule.published`, `schedule.changed`, `schedule.deleted`), na releitura periódica (padrão 6 h, configurável por equipe) e sob demanda, em **Sincronizar agora**.
 
+**Horizonte além de 90 dias:** o Splunk só aceita agendar até 90 dias à frente. Com horizonte maior (até 365), o plugin envia só os 90 primeiros dias, em lotes (padrão 30 dias, de 7 a 90, por equipe), do plantão mais próximo para o mais distante. Os plantões além disso ficam pendentes (a Visão geral mostra quantos) e o job sincroniza sozinho no dia em que o primeiro deles passa a caber na janela, mesmo com a releitura periódica desligada.
+
 Limites do Splunk: 2 chamadas por segundo (o plugin espera 550 ms entre chamadas e refaz 429/5xx) e override só com mais de 30 minutos de antecedência (turno que já começou sem cobertura vira "ignorado" e a execução, "parcial").
 
 ## Configuração
@@ -34,9 +36,10 @@ Em **Integrações > Splunk** (permissão `splunk-on-call.config:manage`), por e
 1. **Conexão:** endereço da API, API ID e API key.
 2. **Time e política:** time do Splunk, usuário base (use uma conta de serviço) e **Criar política no Splunk**.
 3. **Rotação:** horários do plantão (lidos da escala) e modo de chamada: só plantão, plantão e horário comercial, ou policy única.
-4. **Escalonamento:** janela de sincronização, frequência da sincronização, atraso do fallback e membros do fallback. A frequência liga/desliga e ajusta, por equipe, a releitura periódica (15 a 1440 min, padrão 360), a nova tentativa após falha (5 a 1440 min, padrão 60) e a espera de equipe sem turnos publicados (15 a 1440 min, padrão 360). Com a releitura desligada, só mudança na escala e **Sincronizar agora** atualizam o Splunk, e o alerta de sincronização parada fica desligado para a equipe.
-5. **Membros:** vínculo de cada membro com o Splunk, pelo e-mail, e convites.
-6. Marque **Integração ativa** em Conexão e use **Sincronizar agora**.
+4. **Sincronização:** janela de leitura (até 365 dias), lotes de agendamento e frequência (releitura periódica e nova tentativa).
+5. **Escalonamento:** atraso do fallback e membros do fallback. A frequência liga/desliga e ajusta, por equipe, a releitura periódica (15 a 1440 min, padrão 360), a nova tentativa após falha (5 a 1440 min, padrão 60) e a espera de equipe sem turnos publicados (15 a 1440 min, padrão 360). Com a releitura desligada, só mudança na escala e **Sincronizar agora** atualizam o Splunk, e o alerta de sincronização parada fica desligado para a equipe.
+6. **Membros:** vínculo de cada membro com o Splunk, pelo e-mail, e convites.
+7. Marque **Integração ativa** em Conexão e use **Sincronizar agora**.
 
 ![Configuração: time e política](docs/images/tela-config-time-politica.png)
 
