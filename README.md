@@ -44,6 +44,12 @@ Em **Integrações > Splunk** (permissão `splunk-on-call.config:manage`), por e
 
 Quando a sincronização falha ou fica parcial, os membros de fallback recebem e-mail (uma vez por dia por pessoa). Quando não há nenhum turno publicado, o plugin esvazia a cobertura no Splunk, para não acionar ninguém sem escala. Cada execução fica em **Histórico**.
 
+A **Visão geral** mostra a **Fila de sincronização**: só o que ainda não terminou, com o pedido **Pendente** (mudança na escala aguardando o intervalo de 2 minutos; mostra quando foi criado e o início previsto) e a execução **Processando**. Quando a execução termina, a linha sai da fila e o resultado vai para o Histórico.
+
+![Fila de sincronização](docs/images/tela-fila-sincronizacao.png)
+
+Sem pedido nem execução em andamento, a fila mostra "Nada aguardando". Detalhes na [wiki](https://github.com/plantao365/splunk-on-call-plugin/wiki/Telas-e-permissoes#fila-de-sincronização).
+
 ![Histórico de sincronizações](docs/images/tela-historico.png)
 
 ### Opcionais
