@@ -218,11 +218,12 @@ export async function syncTeam(
 
   // Fase A: trava a equipe e carrega o que a sincronização precisa (transação curta).
   const loaded = await deps.withSchema(async (tx): Promise<Loaded | RunSummary> => {
-    const locked = await tx<{ team_id: string }[]>`
+    const locked = await tx<{ team_id: string; requested_at?: Date | null }[]>`
       update team_config
       set sync_lock_until = now() + ${`${LOCK_MINUTES} minutes`}::interval, sync_requested_at = null
       where team_id = ${teamId} and (sync_lock_until is null or sync_lock_until < now())
-      returning team_id`;
+      returning team_id,
+        (select c.sync_requested_at from team_config c where c.team_id = ${teamId}) as requested_at`;
     const skipped = (message: string): RunSummary => ({
       id: null,
       status: 'skipped',
@@ -249,8 +250,9 @@ export async function syncTeam(
       where team_id = ${teamId} and status = 'running'`;
     // A execução pode levar minutos: o histórico mostra que ela começou sem esperar o fim.
     const [started] = await tx<{ id: string }[]>`
-      insert into sync_runs (team_id, trigger, period_start, period_end, status, started_at)
-      values (${teamId}, ${trigger}, ${localDateString(startedAt)}, ${localDateString(to)}, 'running', ${startedAt})
+      insert into sync_runs (team_id, trigger, period_start, period_end, status, started_at, requested_at)
+      values (${teamId}, ${trigger}, ${localDateString(startedAt)}, ${localDateString(to)}, 'running', ${startedAt},
+        ${trigger === 'schedule-impact' ? (locked[0]?.requested_at ?? null) : null})
       returning id::text as id`;
     return {
       runId: started!.id,

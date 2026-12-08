@@ -13,6 +13,10 @@
   --plg-badge-bg: var(--accent);
 }
 
+.plg-splunk-on-call .splunk-badge--pending {
+  --plg-badge-bg: var(--muted);
+}
+
 .plg-splunk-on-call .splunk-badge--success {
   --plg-badge-bg: var(--success);
 }

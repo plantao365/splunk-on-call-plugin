@@ -25,7 +25,8 @@ import {
   saveSplunkTeam,
 } from './settings.js';
 import { ProviderError, type SplunkUser } from './provider/types.js';
-import { getRun, isRunId, lastRun, lastSuccessAt, listRuns } from './runs.js';
+import { getRun, isRunId, lastRun, lastSuccessAt, listRuns, listRunsSince, pendingSyncAt } from './runs.js';
+import { EVENT_DEBOUNCE_MS } from './job.js';
 import { syncTeam, type SyncDeps } from './sync.js';
 
 /** Usuários verificados do Splunk achados por e-mail (compartilhado entre requisições). */
@@ -42,6 +43,9 @@ export const PERMISSION = {
  * Integração com o Splunk On-Call. Por enquanto: configuração por equipe com credenciais
  * cifradas e status. Sincronização, histórico e fallback entram nas próximas etapas.
  */
+/** Janela da fila da Visão geral: execuções iniciadas nas últimas 24 h. */
+const QUEUE_WINDOW_MS = 24 * 60 * 60_000;
+
 export default definePlugin({
   async setup(ctx) {
     let cipher: SecretCipher | null = null;
@@ -80,11 +84,13 @@ export default definePlugin({
     router.get('/status', auth.requirePermission(PERMISSION.viewHistory), async (c) => {
       const teamId = teamOf(c);
       if (!teamId) return noTeam(c);
-      const { config, last, success, onCall } = await ctx.withSchema(async (tx) => {
+      const { config, last, success, onCall, recent, pending } = await ctx.withSchema(async (tx) => {
         const config = await getConfig(tx, teamId);
         return {
           config,
           last: await lastRun(tx, teamId),
+          recent: await listRunsSince(tx, teamId, new Date(Date.now() - QUEUE_WINDOW_MS)),
+          pending: await pendingSyncAt(tx, teamId),
           success: await lastSuccessAt(tx, teamId),
           onCall: await onCallToday(teamId, new Date(), config.horizonDays, config.handoffOffsetMinutes),
         };
@@ -105,6 +111,12 @@ export default definePlugin({
         horizonDays: config.horizonDays,
         horizonEndsOn: localDateString(horizonEnd(new Date(), config.horizonDays)),
         lastRun: last,
+        queue: {
+          pending: config.enabled && pending
+            ? { requestedAt: pending.toISOString(), runsAt: new Date(pending.getTime() + EVENT_DEBOUNCE_MS).toISOString() }
+            : null,
+          recent,
+        },
         nextSyncAt: nextSync,
         onCall: { ...onCall, coverageReleased: config.coverageReleased },
         lastSuccessAt: success ? success.toISOString() : null,
