@@ -19,7 +19,8 @@ import {
   type RunStatus,
 } from './types';
 
-const STATUSES = Object.keys(STATUS_LABEL) as RunStatus[];
+/** Execução em andamento aparece na fila da Visão geral; o histórico só lista as terminadas. */
+const STATUSES = (Object.keys(STATUS_LABEL) as RunStatus[]).filter((s) => s !== 'running');
 
 /** Histórico das sincronizações da equipe: filtro por resultado e paginação no cliente. */
 export function HistoryPage() {
@@ -33,7 +34,7 @@ export function HistoryPage() {
     const controller = new AbortController();
     api
       .get<{ runs: Run[] }>(apiPath('/runs'), controller.signal)
-      .then((r) => setRuns(r.runs))
+      .then((r) => setRuns(r.runs.filter((run) => run.status !== 'running')))
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;
         setError(err instanceof Error ? err.message : 'Não foi possível carregar o histórico.');

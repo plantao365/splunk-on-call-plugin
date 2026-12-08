@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { api, EmptyState, FormSection, PageHeader, toast, usePermissions } from '@plantao365/web-sdk';
+import { api, EmptyState, FormSection, PageHeader, Pagination, toast, usePagination, usePermissions } from '@plantao365/web-sdk';
 import {
   apiPath,
   formatDateTime,
@@ -9,6 +9,7 @@ import {
   PERMISSION,
   runPath,
   runSummary,
+  QUEUE_LABEL,
   STATUS_LABEL,
   tabPath,
   TRIGGER_LABEL,
@@ -18,6 +19,9 @@ import {
   type SplunkStatus,
 } from './types';
 import { SETUP_TEXTS as T, type StepState } from './setup-texts';
+
+/** Intervalo de atualização da fila enquanto há atividade. */
+const QUEUE_POLL_MS = 5000;
 
 interface TestResult {
   ok: boolean;
@@ -114,6 +118,14 @@ export function StatusPage() {
     return () => controller.abort();
   }, []);
 
+  // Enquanto há pedido aguardando ou execução em andamento, a fila se atualiza sozinha.
+  const active = Boolean(status?.queue?.pending) || status?.queue?.recent[0]?.status === 'running';
+  useEffect(() => {
+    if (!active) return;
+    const timer = setInterval(() => void load(), QUEUE_POLL_MS);
+    return () => clearInterval(timer);
+  }, [active]);
+
   useEffect(() => {
     if (!canConfigure) return;
     const controller = new AbortController();
@@ -149,6 +161,8 @@ export function StatusPage() {
     }
   };
 
+  const queueRuns = status?.queue?.recent ?? [];
+  const pager = usePagination(queueRuns, 'queue');
   const last = status?.lastRun ?? null;
   const ready = Boolean(status?.available && status.configured);
   const steps = config ? setupSteps(config) : [];
@@ -294,6 +308,71 @@ export function StatusPage() {
               </Link>
             </li>
           </ul>
+        </FormSection>
+      )}
+      {status?.available && status.configured && status.queue && (
+        <FormSection
+          title="Fila de sincronização"
+          description="Pedidos das últimas 24 horas: mudanças na escala aguardam um intervalo, são processadas e vão para o histórico."
+        >
+          {status.queue.pending === null && status.queue.recent.length === 0 ? (
+            <p className="muted">Nenhum evento de sincronização nas últimas 24 horas.</p>
+          ) : (
+            <div className="ui-table-wrap">
+              <table className="ui-table" aria-label="Fila de sincronização">
+                <thead>
+                  <tr>
+                    <th scope="col">Situação</th>
+                    <th scope="col">Origem</th>
+                    <th scope="col">Criado em</th>
+                    <th scope="col">Finalizado em</th>
+                    <th scope="col">
+                      <span className="sr-only">Ações</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {status.queue.pending && (
+                    <tr>
+                      <td>
+                        <span className="splunk-badge splunk-badge--pending">Pendente</span>
+                      </td>
+                      <td>{TRIGGER_LABEL['schedule-impact']}</td>
+                      <td>{formatDateTime(status.queue.pending.requestedAt)}</td>
+                      <td className="muted">Início previsto: {formatDateTime(status.queue.pending.runsAt)}</td>
+                      <td />
+                    </tr>
+                  )}
+                  {pager.slice.map((run) => (
+                    <tr key={run.id}>
+                      <td>
+                        <span className={`splunk-badge splunk-badge--${run.status}`}>{QUEUE_LABEL[run.status]}</span>
+                      </td>
+                      <td>{TRIGGER_LABEL[run.trigger]}</td>
+                      <td>{formatDateTime(run.requestedAt)}</td>
+                      <td>{run.finishedAt ? formatDateTime(run.finishedAt) : <span className="muted">Em andamento desde {formatDateTime(run.startedAt)}</span>}</td>
+                      <td className="ui-col-actions">
+                        <Link to={runPath(run.id)} className="btn sm" aria-label="Ver detalhes da execução">
+                          Ver
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {queueRuns.length > 0 && (
+            <Pagination
+              total={queueRuns.length}
+              filtered={queueRuns.length}
+              page={pager.page}
+              pages={pager.pages}
+              pageSize={pager.pageSize}
+              onPage={pager.setPage}
+              onPageSize={pager.setPageSize}
+            />
+          )}
         </FormSection>
       )}
       {status?.available && status.configured && (

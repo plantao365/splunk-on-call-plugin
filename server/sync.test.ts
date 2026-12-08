@@ -239,6 +239,7 @@ describe('syncTeam', () => {
     const start = t.writes.find((w) => w.sql.includes('insert into sync_runs'))!;
     expect(start.sql).toContain("'running'");
     expect(start.params).toContain('manual');
+    expect(start.sql).toContain('requested_at');
     expect(t.writes.indexOf(start)).toBeLessThan(t.writes.indexOf(runWrite(t.writes)));
     expect(runWrite(t.writes).params).toContain('run-1');
     expect(result.id).toBe('run-1');
