@@ -181,8 +181,34 @@ describe('parâmetros na tela inicial', () => {
   it('mostra a janela de leitura (dias e data final) e a troca da chamada', async () => {
     setupHost(ADMIN, activeStatus(OK));
     renderAt('/ext/splunk-on-call');
-    expect(await screen.findByText(/próximos 30 dias \(até 02\/01\/2027\)/)).toBeTruthy();
+    expect(await screen.findByText(/próximos 30 dias \(enviada ao Splunk até 02\/01\/2027\)/)).toBeTruthy();
     expect(screen.getByText(/Troca da chamada:/).parentElement?.textContent).toContain('15 min antes do início do plantão.');
+  });
+});
+
+describe('plantões além do limite do Splunk', () => {
+  const status = (pending: { shifts: number; nextWindowAt: string | null } | undefined) => ({
+    [`GET ${API}/status`]: {
+      ...activeStatus(OK)[`GET ${API}/status`],
+      horizonDays: 180,
+      splunkMaxAheadDays: 90,
+      pendingBeyondLimit: pending,
+    },
+  });
+
+  it('mostra quantos plantões estão pendentes e quando o primeiro é agendado', async () => {
+    setupHost(ADMIN, status({ shifts: 12, nextWindowAt: '2026-12-20T15:01:00.000Z' }));
+    renderAt('/ext/splunk-on-call');
+    const item = (await screen.findByText(/Além do limite do Splunk \(90 dias\)/)).parentElement;
+    expect(item?.textContent).toContain('12 plantões pendentes');
+    expect(item?.textContent).toContain('o primeiro é agendado em');
+  });
+
+  it('sem pendentes não mostra a linha', async () => {
+    setupHost(ADMIN, status({ shifts: 0, nextWindowAt: null }));
+    renderAt('/ext/splunk-on-call');
+    await screen.findByText(/Janela de leitura da escala/);
+    expect(screen.queryByText(/Além do limite do Splunk/)).toBeNull();
   });
 });
 

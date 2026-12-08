@@ -5,6 +5,8 @@ import {
   DEFAULT_HORIZON_DAYS,
   DEFAULT_SYNC_SCHEDULE,
   MAX_HORIZON_DAYS,
+  BATCH_DAYS_LIMITS,
+  DEFAULT_BATCH_DAYS,
   MAX_OFFSET_MINUTES,
   SYNC_SCHEDULE_LIMITS,
   type SyncSchedule,
@@ -46,8 +48,10 @@ export interface ConfigInput extends SyncSchedule {
   enabled: boolean;
   /** Minutos entre o início do plantão e a troca da chamada: negativo = antes, positivo = depois. */
   handoffOffsetMinutes: number;
-  /** Quantos dias à frente a escala publicada é lida e agendada no Splunk. */
+  /** Quantos dias à frente a escala publicada é acompanhada; só até 90 vão para o Splunk, o resto fica pendente. */
   horizonDays: number;
+  /** Tamanho, em dias, dos lotes em que a janela do Splunk é agendada. */
+  batchDays: number;
   apiUrl: string;
   escalationPolicy: string;
   /** Usuário "base" da policy dedicada: os overrides do plugin recaem sobre ele. */
@@ -68,6 +72,11 @@ export interface ConfigDto extends SyncSchedule {
   enabled: boolean;
   handoffOffsetMinutes: number;
   horizonDays: number;
+  batchDays: number;
+  /** Turnos além da antecedência aceita pelo Splunk, aguardando entrar na janela (da última sincronização). */
+  pendingShifts: number;
+  /** Quando o primeiro turno pendente passa a caber na janela; null = nada pendente. */
+  nextWindowAt: string | null;
   apiUrl: string;
   escalationPolicy: string;
   baseUsername: string;
@@ -113,6 +122,9 @@ interface Row {
   enabled: boolean;
   handoff_offset_minutes: number;
   horizon_days?: number;
+  batch_days?: number;
+  pending_shifts?: number;
+  next_window_at?: Date | null;
   refresh_enabled?: boolean;
   refresh_interval_minutes?: number;
   retry_enabled?: boolean;
@@ -148,6 +160,9 @@ export const DEFAULT_CONFIG: ConfigDto = {
   enabled: false,
   handoffOffsetMinutes: 0,
   horizonDays: DEFAULT_HORIZON_DAYS,
+  batchDays: DEFAULT_BATCH_DAYS,
+  pendingShifts: 0,
+  nextWindowAt: null,
   ...DEFAULT_SYNC_SCHEDULE,
   apiUrl: DEFAULT_API_URL,
   escalationPolicy: '',
@@ -230,6 +245,16 @@ export function parseConfigInput(body: unknown): { value?: ConfigInput; errors: 
     errors.push(`O horizonte de sincronização deve ficar entre 1 e ${MAX_HORIZON_DAYS} dias.`);
   }
 
+  const batch = body.batchDays;
+  if (
+    typeof batch !== 'number' ||
+    !Number.isInteger(batch) ||
+    batch < BATCH_DAYS_LIMITS.min ||
+    batch > BATCH_DAYS_LIMITS.max
+  ) {
+    errors.push(`O lote de agendamento deve ficar entre ${BATCH_DAYS_LIMITS.min} e ${BATCH_DAYS_LIMITS.max} dias.`);
+  }
+
   if (typeof body.refreshEnabled !== 'boolean') errors.push('Informe se a releitura periódica está ligada.');
   if (typeof body.retryEnabled !== 'boolean') errors.push('Informe se a nova tentativa após falha está ligada.');
   const intervalLabel = {
@@ -289,6 +314,7 @@ export function parseConfigInput(body: unknown): { value?: ConfigInput; errors: 
       enabled,
       handoffOffsetMinutes: offset as number,
       horizonDays: horizon as number,
+      batchDays: batch as number,
       refreshEnabled: body.refreshEnabled as boolean,
       refreshIntervalMinutes: body.refreshIntervalMinutes as number,
       retryEnabled: body.retryEnabled as boolean,
@@ -308,6 +334,9 @@ const toDto = (r: Row, coverage: CoverageGroup[] = [], currentMode: RoutingMode 
   enabled: r.enabled,
   handoffOffsetMinutes: r.handoff_offset_minutes,
   horizonDays: r.horizon_days ?? DEFAULT_HORIZON_DAYS,
+  batchDays: r.batch_days ?? DEFAULT_BATCH_DAYS,
+  pendingShifts: r.pending_shifts ?? 0,
+  nextWindowAt: r.next_window_at ? r.next_window_at.toISOString() : null,
   refreshEnabled: r.refresh_enabled ?? DEFAULT_SYNC_SCHEDULE.refreshEnabled,
   refreshIntervalMinutes: r.refresh_interval_minutes ?? DEFAULT_SYNC_SCHEDULE.refreshIntervalMinutes,
   retryEnabled: r.retry_enabled ?? DEFAULT_SYNC_SCHEDULE.retryEnabled,
@@ -409,12 +438,12 @@ export async function saveConfig(
 
   const [row] = await tx<Row[]>`
     insert into team_config (
-      team_id, enabled, handoff_offset_minutes, horizon_days, api_url,
+      team_id, enabled, handoff_offset_minutes, horizon_days, batch_days, api_url,
       refresh_enabled, refresh_interval_minutes, retry_enabled, retry_interval_minutes, skipped_retry_minutes,
       api_id_enc, api_key_enc, routing_key_enc, api_id_hint, api_key_hint, routing_key_hint,
       escalation_policy, base_username, fallback_user_ids, fallback_delay_minutes, updated_by, updated_at
     ) values (
-      ${teamId}, ${input.enabled}, ${input.handoffOffsetMinutes}, ${input.horizonDays}, ${input.apiUrl},
+      ${teamId}, ${input.enabled}, ${input.handoffOffsetMinutes}, ${input.horizonDays}, ${input.batchDays}, ${input.apiUrl},
       ${input.refreshEnabled}, ${input.refreshIntervalMinutes}, ${input.retryEnabled}, ${input.retryIntervalMinutes}, ${input.skippedRetryMinutes},
       ${enc.apiId}, ${enc.apiKey}, ${enc.routingKey}, ${hint.apiId}, ${hint.apiKey}, ${hint.routingKey},
       ${input.escalationPolicy}, ${input.baseUsername}, ${input.fallbackUserIds}::uuid[], ${input.fallbackDelayMinutes},
@@ -423,6 +452,7 @@ export async function saveConfig(
     on conflict (team_id) do update set
       enabled = excluded.enabled, handoff_offset_minutes = excluded.handoff_offset_minutes,
       horizon_days = excluded.horizon_days,
+      batch_days = excluded.batch_days,
       refresh_enabled = excluded.refresh_enabled,
       refresh_interval_minutes = excluded.refresh_interval_minutes,
       retry_enabled = excluded.retry_enabled,

@@ -160,6 +160,7 @@ describe('PUT /config', () => {
     enabled: false,
     handoffOffsetMinutes: 0,
     horizonDays: 14,
+    batchDays: 30,
     refreshEnabled: true,
     refreshIntervalMinutes: 360,
     retryEnabled: true,

@@ -16,6 +16,7 @@ const team = (over: Record<string, unknown> = {}) => ({
   retry_enabled: true,
   retry_interval_minutes: 60,
   skipped_retry_minutes: 360,
+  next_window_at: null,
   ...over,
 });
 
@@ -116,6 +117,27 @@ describe('frequência configurável por equipe', () => {
     expect(await findDueTeams(setup([team({ last_run: ninetyMin, last_status: 'failed', retry_interval_minutes: 30 })]).deps)).toEqual(due);
     expect(await findDueTeams(setup([team({ last_run: ninetyMin, last_status: 'skipped', skipped_retry_minutes: 60 })]).deps)).toEqual(due);
     expect(await findDueTeams(setup([team({ last_run: ninetyMin, last_status: 'skipped', skipped_retry_minutes: 120 })]).deps)).toEqual([]);
+  });
+});
+
+describe('turnos além dos 90 dias do Splunk', () => {
+  const recent = new Date('2026-12-02T14:00:00Z');
+  const ok = { last_success: recent, last_run: recent, last_status: 'success' };
+
+  it('vence quando o primeiro turno pendente passa a caber na janela', async () => {
+    const reached = new Date('2026-12-02T14:59:00Z');
+    expect(await findDueTeams(setup([team({ ...ok, next_window_at: reached })]).deps)).toEqual([{ teamId: 't1', trigger: 'scheduled' }]);
+  });
+
+  it('antes desse momento não vence', async () => {
+    const later = new Date('2026-12-02T15:01:00Z');
+    expect(await findDueTeams(setup([team({ ...ok, next_window_at: later })]).deps)).toEqual([]);
+  });
+
+  it('vence mesmo com a releitura periódica e a nova tentativa desligadas', async () => {
+    const reached = new Date('2026-12-02T10:00:00Z');
+    const off = { refresh_enabled: false, retry_enabled: false, last_run: recent, last_status: 'failed', next_window_at: reached };
+    expect(await findDueTeams(setup([team(off)]).deps)).toEqual([{ teamId: 't1', trigger: 'scheduled' }]);
   });
 });
 

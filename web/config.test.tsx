@@ -18,6 +18,7 @@ const EMPTY: SplunkConfig = {
   enabled: false,
   handoffOffsetMinutes: 0,
   horizonDays: 14,
+  batchDays: 30,
   refreshEnabled: true,
   refreshIntervalMinutes: 360,
   retryEnabled: true,
@@ -180,6 +181,7 @@ describe('formulário de configuração', () => {
             enabled: true,
             handoffOffsetMinutes: 0,
             horizonDays: 14,
+            batchDays: 30,
             refreshEnabled: true,
             refreshIntervalMinutes: 360,
             retryEnabled: true,
@@ -253,7 +255,7 @@ describe('formulário de configuração', () => {
     expect((host.writes()[0]![2] as Record<string, unknown>).handoffOffsetMinutes).toBe(-15);
   });
 
-  it('envia o horizonte (sugerido 14) e valida o teto de 90 dias', async () => {
+  it('envia o horizonte (sugerido 14) e valida o teto de 365 dias', async () => {
     const host = setupHost(ADMIN, loadRoutes(CONFIGURED));
     const user = userEvent.setup();
     renderAt('/ext/splunk-on-call/config');
@@ -261,9 +263,9 @@ describe('formulário de configuração', () => {
     const days = await screen.findByLabelText('Dias à frente');
     expect((days as HTMLInputElement).value).toBe('14');
     await user.clear(days);
-    await user.type(days, '91');
+    await user.type(days, '366');
     await user.click(screen.getByRole('button', { name: 'Salvar' }));
-    expect(screen.getByText('Informe entre 1 e 90 dias.')).toBeTruthy();
+    expect(screen.getByText('Informe entre 1 e 365 dias.')).toBeTruthy();
     expect(host.writes()).toEqual([]);
     await user.clear(days);
     await user.type(days, '45');
@@ -300,6 +302,30 @@ describe('formulário de configuração', () => {
       retryIntervalMinutes: 60,
       skippedRetryMinutes: 360,
     });
+  });
+
+  it('lote de agendamento: padrão 30, valida 7 a 90 e envia; horizonte acima de 90 avisa do pendente', async () => {
+    const host = setupHost(ADMIN, loadRoutes(CONFIGURED));
+    const user = userEvent.setup();
+    renderAt('/ext/splunk-on-call/config');
+    await user.click(await screen.findByRole('button', { name: /^Sincronização/ }));
+    const batch = (await screen.findByLabelText('Tamanho do lote (dias)')) as HTMLInputElement;
+    expect(batch.value).toBe('30');
+    expect(screen.queryByText(/Escala além de 90 dias fica pendente/)).toBeNull();
+    await user.clear(batch);
+    await user.type(batch, '6');
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    expect(screen.getByText('Informe entre 7 e 90 dias.')).toBeTruthy();
+    expect(host.writes()).toEqual([]);
+    await user.clear(batch);
+    await user.type(batch, '15');
+    const days = screen.getByLabelText('Dias à frente');
+    await user.clear(days);
+    await user.type(days, '180');
+    expect(screen.getByText(/Escala além de 90 dias fica pendente/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(host.writes()).toHaveLength(1));
+    expect(host.writes()[0]![2]).toMatchObject({ batchDays: 15, horizonDays: 180 });
   });
 
   it('resumo da frequência acompanha os valores e a configuração fica fora do Escalonamento', async () => {

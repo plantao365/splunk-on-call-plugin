@@ -1,7 +1,7 @@
 import { withProvisionLock } from './locks.js';
 import { failure, fromProviderError, type Failure, type IntegrationDeps } from './members.js';
 import { ProviderError, type OnCallProvider, type PolicyStep } from './provider/types.js';
-import { horizonEnd } from './refresh.js';
+import { horizonEnd, reachDays } from './refresh.js';
 import type { ConfigDto } from './config.js';
 import { loadWeekdayHours } from './coverage.js';
 import { saveRotationSlug } from './settings.js';
@@ -69,7 +69,7 @@ export const ensurePeopleRotation = (
       shifts: planShifts,
       baseUsername: config.baseUsername,
       now,
-      horizonDays: config.horizonDays,
+      horizonDays: reachDays(config.horizonDays),
       members,
     });
     if (plan.shifts.length === 0) return failure(422, 'validation_error', 'A equipe não tem horário de plantão cadastrado.');
@@ -85,7 +85,7 @@ export const ensurePeopleRotation = (
       if (
         existing &&
         existing.shiftCount !== 0 &&
-        !peopleRotationStale(applied, plan, config.baseUsername, now, config.horizonDays)
+        !peopleRotationStale(applied, plan, config.baseUsername, now, reachDays(config.horizonDays))
       ) {
         return { plan, slug: existing.slug, replaced: false };
       }
@@ -139,7 +139,7 @@ export async function loadPlanShifts(
   config: ConfigDto,
   now: Date,
 ): Promise<PlanShift[]> {
-  const shifts = await loadShifts(teamId, now, horizonEnd(now, config.horizonDays), config.handoffOffsetMinutes);
+  const shifts = await loadShifts(teamId, now, horizonEnd(now, reachDays(config.horizonDays)), config.handoffOffsetMinutes);
   const usernames = new Map<string, string | null>();
   const out: PlanShift[] = [];
   for (const s of shifts) {

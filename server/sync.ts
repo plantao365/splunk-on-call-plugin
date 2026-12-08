@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { PluginEmail, PluginLogger, PluginSql, PluginTx } from '@plantao365/plugin-sdk';
-import { horizonEnd, localDateString } from './refresh.js';
+import { batchIndex, horizonEnd, localDateString, reachDays, windowEntryAt } from './refresh.js';
 import { core } from './core.js';
 import { loadShifts, type Shift } from './shifts.js';
 
@@ -152,7 +152,44 @@ interface Loaded {
   config: ConfigDto;
   secrets: { apiId: string; apiKey: string; routingKey: string | null };
   shifts: Shift[];
+  /** Turnos além da antecedência que o Splunk aceita: ficam para quando entrarem na janela. */
+  pending: { count: number; firstStartsAt: Date | null };
   managed: Managed[];
+}
+
+export interface BatchSummary {
+  batch: number;
+  from: string;
+  to: string;
+  created: number;
+  failed: number;
+  deferred: number;
+}
+
+/** Resultado do agendamento agrupado em lotes de `batchDays` a partir de `from` (só criações, falhas e adiados). */
+export function summarizeBatches(results: AssignmentResult[], from: Date, batchDays: number): BatchSummary[] {
+  const byBatch = new Map<number, BatchSummary>();
+  for (const r of results) {
+    if (r.action !== 'created' && r.action !== 'failed' && r.action !== 'deferred') continue;
+    const batch = batchIndex(from, new Date(r.start), batchDays);
+    let s = byBatch.get(batch);
+    if (!s) {
+      const start = new Date(from.getTime() + batch * batchDays * 24 * 3600_000);
+      s = {
+        batch: batch + 1,
+        from: localDateString(start),
+        to: localDateString(new Date(start.getTime() + batchDays * 24 * 3600_000)),
+        created: 0,
+        failed: 0,
+        deferred: 0,
+      };
+      byBatch.set(batch, s);
+    }
+    if (r.action === 'created') s.created++;
+    else if (r.action === 'failed') s.failed++;
+    else s.deferred++;
+  }
+  return [...byBatch.values()].sort((a, b) => a.batch - b.batch);
 }
 
 export const loadManaged = async (
@@ -241,7 +278,8 @@ export async function syncTeam(
       await tx`update team_config set sync_lock_until = null where team_id = ${teamId}`;
       return skipped('Integração desativada ou incompleta.');
     }
-    const to = horizonEnd(startedAt, config.horizonDays);
+    // Só vai para o Splunk o que ele aceita (até 90 dias); o resto do horizonte fica pendente.
+    const to = horizonEnd(startedAt, reachDays(config.horizonDays));
     // Travada a equipe, qualquer registro "em andamento" é de uma execução que caiu antes de terminar.
     await tx`
       update sync_runs
@@ -259,6 +297,7 @@ export async function syncTeam(
       config,
       secrets,
       shifts: await loadShifts(teamId, startedAt, to, config.handoffOffsetMinutes),
+      pending: await loadPending(teamId, to, horizonEnd(startedAt, config.horizonDays), config.handoffOffsetMinutes),
       managed: await loadManaged(tx, teamId, config.escalationPolicy, config.baseUsername),
     };
   });
@@ -451,7 +490,9 @@ export async function syncTeam(
       });
     }
 
-    for (const d of plan.create) {
+    // Do mais próximo para o mais distante: com o tempo esgotado, ficam adiados os plantões mais longe.
+    const creates = [...plan.create].sort((a, b) => a.shift.startsAt.getTime() - b.shift.startsAt.getTime());
+    for (const d of creates) {
       if (!(await hasTime())) {
         deferred++;
         results.push({ ...describe(d.shift, d.username), action: 'deferred' });
@@ -491,6 +532,9 @@ export async function syncTeam(
         });
       }
     }
+
+    const batches = summarizeBatches(results, startedAt, config.batchDays);
+    if (batches.length > 0) deps.logger.info({ teamId, correlationId, batchDays: config.batchDays, batches }, 'Lotes agendados no Splunk');
 
     for (const m of plan.remove) {
       if (!(await hasTime())) {
@@ -572,6 +616,12 @@ export async function syncTeam(
           assignments = ${JSON.stringify(results)}::text::jsonb, error_code = ${errorCode},
           error_message = ${errorMessage}, finished_at = ${finishedAt}
       where id = ${loaded.runId}`;
+    // Turnos além dos 90 dias: guarda quando o primeiro passa a caber, para o job sincronizar nesse momento.
+    await tx`
+      update team_config
+      set pending_shifts = ${loaded.pending.count},
+          next_window_at = ${loaded.pending.firstStartsAt ? windowEntryAt(loaded.pending.firstStartsAt) : null}
+      where team_id = ${teamId}`;
     // Falha numa execução disparada por mudança na escala: pede nova tentativa daqui a ~1 hora.
     if (deferred > 0 && status !== 'failed') {
       // Continua o que sobrou logo (depois do debounce), sem esperar a releitura periódica.
@@ -633,7 +683,7 @@ async function unifiedOverrides(
   now: Date,
 ): Promise<Desired[]> {
   if (members.length === 0) return [];
-  const to = horizonEnd(now, config.horizonDays);
+  const to = horizonEnd(now, reachDays(config.horizonDays));
   const { hours, absences } = await deps.withSchema(async (tx) => ({
     hours: await loadWeekdayHours(tx, teamId),
     absences: await loadAbsences(
@@ -643,11 +693,24 @@ async function unifiedOverrides(
       to,
     ),
   }));
-  return buildMemberOverrides({ hours, members, deviations, absences, now, horizonDays: config.horizonDays, baseUsername: config.baseUsername }).map((o) => ({
+  return buildMemberOverrides({ hours, members, deviations, absences, now, horizonDays: reachDays(config.horizonDays), baseUsername: config.baseUsername }).map((o) => ({
     shift: { startsAt: o.start, endsAt: o.end, userId: o.member.userId, userName: o.member.name, email: '' },
     username: o.replacement,
     baseUsername: o.member.username,
   }));
+}
+
+/** Turnos que começam depois da janela do Splunk, até o fim do horizonte: ainda não podem ser agendados. */
+async function loadPending(
+  teamId: string,
+  from: Date,
+  to: Date,
+  offsetMinutes: number,
+): Promise<Loaded['pending']> {
+  if (to <= from) return { count: 0, firstStartsAt: null };
+  const shifts = (await loadShifts(teamId, from, to, offsetMinutes)).filter((s) => s.startsAt >= from);
+  const first = shifts.reduce<Date | null>((min, s) => (min === null || s.startsAt < min ? s.startsAt : min), null);
+  return { count: shifts.length, firstStartsAt: first };
 }
 
 const removedRow = (m: Managed) => ({

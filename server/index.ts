@@ -1,6 +1,6 @@
 import { definePlugin, type PluginEnv } from '@plantao365/plugin-sdk';
 import type { Context } from 'hono';
-import { horizonEnd, localDateString, nextRefreshAt } from './refresh.js';
+import { horizonEnd, localDateString, nextRefreshAt, reachDays, SPLUNK_MAX_AHEAD_DAYS } from './refresh.js';
 import { getConfig, listTeamMembers, normalizeApiUrl, parseConfigInput, readSecrets, saveConfig } from './config.js';
 import { createSecretCipher, parseKeyring, SecretConfigError, type SecretCipher } from './crypto.js';
 import { createCoreReader, setCoreReader } from './core.js';
@@ -89,7 +89,7 @@ export default definePlugin({
           running: await runningRun(tx, teamId),
           pending: await pendingSyncAt(tx, teamId),
           success: await lastSuccessAt(tx, teamId),
-          onCall: await onCallToday(teamId, new Date(), config.horizonDays, config.handoffOffsetMinutes),
+          onCall: await onCallToday(teamId, new Date(), reachDays(config.horizonDays), config.handoffOffsetMinutes),
         };
       });
       const configured =
@@ -108,7 +108,10 @@ export default definePlugin({
         enabled: config.enabled,
         handoffOffsetMinutes: config.handoffOffsetMinutes,
         horizonDays: config.horizonDays,
-        horizonEndsOn: localDateString(horizonEnd(new Date(), config.horizonDays)),
+        batchDays: config.batchDays,
+        splunkMaxAheadDays: SPLUNK_MAX_AHEAD_DAYS,
+        horizonEndsOn: localDateString(horizonEnd(new Date(), reachDays(config.horizonDays))),
+        pendingBeyondLimit: { shifts: config.pendingShifts, nextWindowAt: config.nextWindowAt },
         lastRun: last,
         queue: {
           pending: config.enabled && pending

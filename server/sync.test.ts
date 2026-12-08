@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { useFakeCore } from './test-core.js';
 import { createSecretCipher, parseKeyring } from './crypto.js';
 import { ProviderError, type OnCallProvider } from './provider/types.js';
-import { adoptable, reconcile, syncTeam, type Desired, type Managed, type Shift, type SyncDeps } from './sync.js';
+import { adoptable, reconcile, summarizeBatches, syncTeam, type Desired, type Managed, type Shift, type SyncDeps } from './sync.js';
 
 const cipher = createSecretCipher(parseKeyring(`1:${randomBytes(32).toString('base64')}`));
 const NOW = new Date('2026-12-02T15:00:00Z'); // 12:00 em São Paulo
@@ -197,6 +197,70 @@ const ROW_ANA = { starts_at: FUTURE.startsAt, ends_at: FUTURE.endsAt, user_id: '
 
 /** Conclusão do registro do histórico (o `update` com o resultado). */
 const runWrite = (writes: { sql: string; params: unknown[] }[]) => writes.find((w) => w.sql.includes('update sync_runs') && w.sql.includes('set status = ?'))!;
+
+describe('horizonte além dos 90 dias do Splunk', () => {
+  const at = (days: number, hours = 9) => new Date(NOW.getTime() + days * 86_400_000 + (hours - 15) * 3_600_000);
+  const rowAt = (days: number) => ({
+    starts_at: at(days),
+    ends_at: new Date(at(days).getTime() + 12 * 3_600_000),
+    user_id: 'u-ana',
+    name: 'Ana',
+    email: 'ana@x.com',
+  });
+  const pendingWrite = (writes: { sql: string; params: unknown[] }[]) =>
+    writes.find((w) => w.sql.includes('set pending_shifts'))!;
+
+  it('agenda só o que cabe nos 90 dias e deixa o restante pendente, com o momento em que ele entra', async () => {
+    const t = setup({ config: configRow({ horizon_days: 180 }), shifts: [rowAt(10), rowAt(89), rowAt(100), rowAt(150)] });
+    const result = await syncTeam(t.deps, 't1', 'scheduled');
+    expect(result.status).toBe('success');
+    expect(t.provider.createOverride).toHaveBeenCalledTimes(2);
+    expect(result.assignments).toHaveLength(2);
+    const w = pendingWrite(t.writes);
+    expect(w.params[0]).toBe(2);
+    expect(w.params[1]).toEqual(new Date(at(100).getTime() - 90 * 86_400_000 + 60_000));
+  });
+
+  it('horizonte até 90 dias não deixa nada pendente', async () => {
+    const t = setup({ config: configRow({ horizon_days: 90 }), shifts: [rowAt(10), rowAt(100)] });
+    await syncTeam(t.deps, 't1', 'scheduled');
+    expect(t.provider.createOverride).toHaveBeenCalledTimes(1);
+    expect(pendingWrite(t.writes).params).toEqual([0, null, 't1']);
+  });
+
+  it('cria do plantão mais próximo para o mais distante', async () => {
+    const t = setup({ config: configRow({ horizon_days: 60 }), shifts: [rowAt(40), rowAt(5), rowAt(20)] });
+    await syncTeam(t.deps, 't1', 'scheduled');
+    const starts = (t.provider.createOverride as ReturnType<typeof vi.fn>).mock.calls.map((c) => (c[0] as { start: string }).start);
+    expect(starts).toEqual([...starts].sort());
+  });
+});
+
+describe('summarizeBatches', () => {
+  const from = new Date('2026-12-02T15:00:00Z');
+  const r = (days: number, action: 'created' | 'failed' | 'deferred' | 'kept') => ({
+    start: new Date(from.getTime() + days * 86_400_000).toISOString(),
+    end: new Date(from.getTime() + (days + 1) * 86_400_000).toISOString(),
+    userId: 'u',
+    userName: 'Ana',
+    splunkUsername: 'ana',
+    action,
+  });
+
+  it('agrupa criações, falhas e adiados por lote e ignora o que foi mantido', () => {
+    const out = summarizeBatches([r(1, 'created'), r(20, 'failed'), r(31, 'created'), r(70, 'deferred'), r(5, 'kept')], from, 30);
+    expect(out.map((b) => [b.batch, b.created, b.failed, b.deferred])).toEqual([
+      [1, 1, 1, 0],
+      [2, 1, 0, 0],
+      [3, 0, 0, 1],
+    ]);
+    expect(out[0]).toMatchObject({ from: '2026-12-02', to: '2027-01-01' });
+  });
+
+  it('sem nada a criar não há lotes', () => {
+    expect(summarizeBatches([r(1, 'kept')], from, 30)).toEqual([]);
+  });
+});
 
 describe('syncTeam', () => {
   it('cria overrides do usuário base atribuídos ao plantonista e grava o histórico', async () => {
