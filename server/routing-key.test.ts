@@ -1,6 +1,5 @@
-import { randomBytes } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
-import { createSecretCipher, parseKeyring } from './crypto.js';
+import { testCipher } from './test-cipher.js';
 import { extraProviderFakes } from './provider/testing.js';
 import type { OnCallProvider } from './provider/types.js';
 import { defaultRoutingKey, ensureRoutingKeyOnSync } from './routing-key.js';
@@ -16,7 +15,7 @@ describe('defaultRoutingKey', () => {
 });
 
 describe('ensureRoutingKeyOnSync', () => {
-  const cipher = createSecretCipher(parseKeyring(`1:${randomBytes(32).toString('base64')}`));
+  const cipher = testCipher();
   const setup = (fakes: Partial<OnCallProvider> = {}) => {
     const sqls: string[] = [];
     const tx = ((strings: TemplateStringsArray) => {

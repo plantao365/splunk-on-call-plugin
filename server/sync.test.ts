@@ -1,13 +1,12 @@
 import { extraProviderFakes } from './provider/testing.js';
-import { randomBytes } from 'node:crypto';
 import type { PluginEmail, PluginSql } from '@plantao365/plugin-sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { useFakeCore } from './test-core.js';
-import { createSecretCipher, parseKeyring } from './crypto.js';
+import { testCipher } from './test-cipher.js';
 import { ProviderError, type OnCallProvider } from './provider/types.js';
 import { adoptable, reconcile, summarizeBatches, syncTeam, type Desired, type Managed, type Shift, type SyncDeps } from './sync.js';
 
-const cipher = createSecretCipher(parseKeyring(`1:${randomBytes(32).toString('base64')}`));
+const cipher = testCipher();
 const NOW = new Date('2026-12-02T15:00:00Z'); // 12:00 em São Paulo
 
 const shift = (startIso: string, endIso: string, over: Partial<Shift> = {}): Shift => ({

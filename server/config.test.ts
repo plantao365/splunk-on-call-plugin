@@ -1,11 +1,10 @@
 import { useFakeCore } from './test-core.js';
-import { randomBytes } from 'node:crypto';
 import type { PluginTx } from '@plantao365/plugin-sdk';
 import { describe, expect, it } from 'vitest';
 import { normalizeApiUrl, parseConfigInput, readSecrets, saveConfig, type ConfigInput } from './config.js';
-import { createSecretCipher, parseKeyring } from './crypto.js';
+import { testCipher } from './test-cipher.js';
 
-const cipher = createSecretCipher(parseKeyring(`1:${randomBytes(32).toString('base64')}`));
+const cipher = testCipher();
 const MEMBER = '11111111-1111-4111-8111-111111111111';
 const OUTSIDER = '22222222-2222-4222-8222-222222222222';
 

@@ -1,12 +1,11 @@
-import { randomBytes } from 'node:crypto';
 import type { PluginEmail, PluginSql } from '@plantao365/plugin-sdk';
 import { describe, expect, it, vi } from 'vitest';
-import { createSecretCipher, parseKeyring } from './crypto.js';
+import { testCipher } from './test-cipher.js';
 import { useFakeCore } from './test-core.js';
 import { alertStaleTeams, isStale, STALE_AFTER_MS, uncoveredShifts } from './staleness.js';
 import type { Managed, Shift, SyncDeps } from './sync.js';
 
-const cipher = createSecretCipher(parseKeyring(`1:${randomBytes(32).toString('base64')}`));
+const cipher = testCipher();
 const NOW = new Date('2026-12-02T15:00:00Z');
 const hoursAgo = (h: number) => new Date(NOW.getTime() - h * 3600_000);
 

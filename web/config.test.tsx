@@ -432,7 +432,7 @@ describe('formulário de configuração', () => {
   it('sem a chave de criptografia no servidor avisa e bloqueia o Salvar', async () => {
     setupHost(ADMIN, loadRoutes(EMPTY, false));
     renderAt('/ext/splunk-on-call/config');
-    expect(await screen.findByText(/SPLUNK_PLUGIN_KEK/)).toBeTruthy();
+    expect(await screen.findByText(/ENCRYPTION_KEY/)).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Salvar' }) as HTMLButtonElement).disabled).toBe(true);
   });
 

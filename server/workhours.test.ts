@@ -1,7 +1,6 @@
-import { randomBytes } from 'node:crypto';
 import type { PluginSql } from '@plantao365/plugin-sdk';
 import { describe, expect, it, vi } from 'vitest';
-import { createSecretCipher, parseKeyring } from './crypto.js';
+import { testCipher } from './test-cipher.js';
 import type { IntegrationDeps } from './members.js';
 import { ProviderError, type OnCallProvider } from './provider/types.js';
 import { useFakeCore } from './test-core.js';
@@ -16,7 +15,7 @@ import {
   signatureOf,
 } from './workhours.js';
 
-const cipher = createSecretCipher(parseKeyring(`1:${randomBytes(32).toString('base64')}`));
+const cipher = testCipher();
 const DEFAULTS = [
   { startMinute: 480, endMinute: 720 },
   { startMinute: 810, endMinute: 1080 },

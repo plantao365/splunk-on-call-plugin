@@ -1,11 +1,10 @@
 import { extraProviderFakes } from './provider/testing.js';
-import { randomBytes } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import type { PluginEmail, PluginSql } from '@plantao365/plugin-sdk';
 import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getConfig, parseConfigInput, readSecrets, saveConfig } from './config.js';
-import { createSecretCipher, parseKeyring } from './crypto.js';
+import { testCipher } from './test-cipher.js';
 import { requestSync, teamsAffected } from './events.js';
 import { findDueTeams } from './job.js';
 import { applyPolicy } from './policy.js';
@@ -25,7 +24,7 @@ import { syncTeam, type SyncDeps } from './sync.js';
  */
 const url = process.env.TEST_DATABASE_URL;
 const SCHEMA = 'plugin_splunk_on_call';
-const cipher = createSecretCipher(parseKeyring(`1:${randomBytes(32).toString('base64')}`));
+const cipher = testCipher();
 
 /** Leitor do core que consulta as tabelas do host que o teste semeia (o plugin só enxerga o core por ctx.core). */
 function useCore(db: postgres.Sql) {
