@@ -1,3 +1,8 @@
+# [v2.1.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v2.0.0...v2.1.0) (2026-12-10)
+
+## ✨ New Features
+- [`4e90f66`](https://github.com/plantao365/splunk-on-call-plugin/commit/4e90f66)  feat(crypto): declara acessos crypto:encrypt e crypto:decrypt do core
+
 # [v2.0.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.29.1...v2.0.0) (2026-12-10)
 
 ## 💥 Breaking Changes
