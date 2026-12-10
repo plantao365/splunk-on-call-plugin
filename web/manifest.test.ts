@@ -15,7 +15,7 @@ const manifest = JSON.parse(readFileSync('plantao365.plugin.json', 'utf8')) as M
 describe('menu declarado no manifesto', () => {
   it('declara a seção Integrações e exige o kernel que a entende', () => {
     expect(manifest.navGroups).toEqual([{ id: 'integrations', label: 'Integrações' }]);
-    expect(manifest.kernelApi).toBe('^2.6.0');
+    expect(manifest.kernelApi).toBe('^2.7.0');
   });
 
   it('todo item de menu aponta para uma seção do app ou declarada no manifesto', () => {

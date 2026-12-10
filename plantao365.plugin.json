@@ -3,7 +3,7 @@
   "name": "Splunk On-Call",
   "version": "2.0.0",
   "description": "Troca quem recebe a chamada no Splunk On-Call conforme a escala de plantão, com fallback.",
-  "kernelApi": "^2.6.0",
+  "kernelApi": "^2.7.0",
   "navGroups": [
     {
       "id": "integrations",
@@ -42,6 +42,14 @@
     {
       "scope": "members:email",
       "reason": "Casar cada membro com o usuário do Splunk On-Call (sempre pelo e-mail) e enviar os avisos de plantão."
+    },
+    {
+      "scope": "crypto:encrypt",
+      "reason": "Cifrar o ID e a chave da API do Splunk On-Call com a chave do servidor antes de gravá-los."
+    },
+    {
+      "scope": "crypto:decrypt",
+      "reason": "Decifrar o ID e a chave da API para chamar o Splunk On-Call na sincronização."
     }
   ]
 }

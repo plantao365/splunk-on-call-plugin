@@ -24,7 +24,7 @@ const ROW = {
 type Handler = (c: unknown) => Promise<unknown>;
 
 /** Contexto falso: o SQL sempre devolve `ROW`. */
-const CORE_ALL = ['schedule:read', 'members:read', 'members:email'];
+const CORE_ALL = ['schedule:read', 'members:read', 'members:email', 'crypto:encrypt', 'crypto:decrypt'];
 
 async function activate(granted: string[] = CORE_ALL, withKey = true) {
   const routes = new Map<string, Handler>();

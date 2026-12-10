@@ -7,7 +7,13 @@ import { localDateString } from './refresh.js';
  */
 
 /** Acessos que o plugin exige do core; sem eles o `setup` falha com mensagem clara. */
-export const REQUIRED_SCOPES = ['schedule:read', 'members:read', 'members:email'] as const;
+export const REQUIRED_SCOPES = [
+  'schedule:read',
+  'members:read',
+  'members:email',
+  'crypto:encrypt',
+  'crypto:decrypt',
+] as const;
 
 export interface CorePerson {
   id: string;
