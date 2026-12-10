@@ -421,7 +421,7 @@ export function ConfigForm() {
       />
       {!available && (
         <p className="alert" role="alert">
-          O servidor não tem a chave de criptografia (SPLUNK_PLUGIN_KEK): não é
+          O servidor não tem a chave de criptografia (ENCRYPTION_KEY): não é
           possível salvar credenciais.
         </p>
       )}

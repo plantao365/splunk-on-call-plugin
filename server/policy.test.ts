@@ -1,9 +1,8 @@
 import { extraProviderFakes } from './provider/testing.js';
-import { randomBytes } from 'node:crypto';
 import type { PluginSql } from '@plantao365/plugin-sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { useFakeCore } from './test-core.js';
-import { createSecretCipher, parseKeyring } from './crypto.js';
+import { testCipher } from './test-cipher.js';
 import {
   applyPolicy,
   buildSteps,
@@ -14,7 +13,7 @@ import {
 } from './policy.js';
 import { ProviderError, type OnCallProvider } from './provider/types.js';
 
-const cipher = createSecretCipher(parseKeyring(`1:${randomBytes(32).toString('base64')}`));
+const cipher = testCipher();
 
 const configRow = (over: Record<string, unknown> = {}) => ({
   team_id: 't1',

@@ -1,6 +1,6 @@
 import { core } from './core.js';
 import type { PluginTx } from '@plantao365/plugin-sdk';
-import { maskSecret, type SecretCipher } from './crypto.js';
+import type { SecretCipher } from './crypto.js';
 import {
   DEFAULT_HORIZON_DAYS,
   DEFAULT_SYNC_SCHEDULE,
@@ -463,7 +463,7 @@ export async function saveConfig(
     const plain = input.secrets[field];
     if (plain === undefined) continue;
     enc[field] = cipher.encrypt(plain, { teamId, field: AAD_FIELD[field] });
-    hint[field] = maskSecret(plain);
+    hint[field] = cipher.mask(plain);
     secretsChanged.push(field);
   }
 
@@ -522,7 +522,7 @@ export async function saveRoutingKey(
   // Chave nova ainda não foi ligada à policy: zera a marca até a integração confirmar.
   await tx`
     insert into team_config (team_id, routing_key_enc, routing_key_hint, updated_by, updated_at)
-    values (${teamId}, ${enc}, ${maskSecret(plain)}, ${actorId}, now())
+    values (${teamId}, ${enc}, ${cipher.mask(plain)}, ${actorId}, now())
     on conflict (team_id) do update set
       routing_key_enc = excluded.routing_key_enc, routing_key_hint = excluded.routing_key_hint,
       routing_key_linked_at = null,

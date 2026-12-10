@@ -1,9 +1,8 @@
-import { randomBytes } from 'node:crypto';
 import type { PluginContext } from '@plantao365/plugin-sdk';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import plugin from './index.js';
+import { fakeCoreCrypto } from './test-cipher.js';
 
-const KEK = `1:${randomBytes(32).toString('base64')}`;
 const ROW = {
   team_id: 't1',
   enabled: true,
@@ -27,7 +26,7 @@ type Handler = (c: unknown) => Promise<unknown>;
 /** Contexto falso: o SQL sempre devolve `ROW`. */
 const CORE_ALL = ['schedule:read', 'members:read', 'members:email'];
 
-async function activate(granted: string[] = CORE_ALL) {
+async function activate(granted: string[] = CORE_ALL, withKey = true) {
   const routes = new Map<string, Handler>();
   const guards = new Map<string, unknown>();
   const requirePermission = vi.fn((...keys: string[]) => ({ guard: keys }));
@@ -48,6 +47,7 @@ async function activate(granted: string[] = CORE_ALL) {
     withSchema: (fn: (t: unknown) => unknown) => Promise.resolve(fn(tx)),
     audit,
     logger: { warn },
+    crypto: fakeCoreCrypto(withKey),
     core: {
       granted,
       schedule: { listShifts: () => Promise.resolve([]) },
@@ -66,11 +66,8 @@ const call = (handler: Handler, body: unknown = {}, vars: Record<string, unknown
   }) as Promise<{ data: Record<string, unknown>; status: number }>;
 };
 
-afterEach(() => vi.unstubAllEnvs());
-
 describe('permissões das rotas', () => {
   it('configuração só com config:manage; status com history:view', async () => {
-    vi.stubEnv('SPLUNK_PLUGIN_KEK', KEK);
     const { guards } = await activate();
     expect(guards.get('GET /config')).toEqual({ guard: ['splunk-on-call.config:manage'] });
     expect(guards.get('PUT /config')).toEqual({ guard: ['splunk-on-call.config:manage'] });
@@ -87,7 +84,6 @@ describe('permissões das rotas', () => {
 
 describe('job de sincronização', () => {
   it('é registrado com a chave de criptografia e fica de fora sem ela', async () => {
-    vi.stubEnv('SPLUNK_PLUGIN_KEK', KEK);
     const withKey = await activate();
     expect(withKey.register).toHaveBeenCalledWith(expect.objectContaining({ name: 'sync', intervalMs: 60000 }));
     expect(withKey.register).toHaveBeenCalledWith(expect.objectContaining({ name: 'reminders', intervalMs: 60000 }));
@@ -98,8 +94,7 @@ describe('job de sincronização', () => {
       'schedule.deleted',
     ]);
 
-    vi.stubEnv('SPLUNK_PLUGIN_KEK', '');
-    const without = await activate();
+    const without = await activate(CORE_ALL, false);
     // Os avisos por e-mail não dependem das credenciais: o job deles sobe mesmo sem a chave.
     expect(without.register).toHaveBeenCalledTimes(1);
     expect(without.register).toHaveBeenCalledWith(expect.objectContaining({ name: 'reminders' }));
@@ -109,8 +104,7 @@ describe('job de sincronização', () => {
 
 describe('POST /sync e /test', () => {
   it('sem a chave de criptografia respondem 503 e não chamam o Splunk', async () => {
-    vi.stubEnv('SPLUNK_PLUGIN_KEK', '');
-    const { routes, audit } = await activate();
+    const { routes, audit } = await activate(CORE_ALL, false);
     expect((await call(routes.get('POST /sync')!)).status).toBe(503);
     expect((await call(routes.get('POST /test')!)).status).toBe(503);
     expect((await call(routes.get('POST /policy')!)).status).toBe(503);
@@ -122,7 +116,6 @@ describe('POST /sync e /test', () => {
   });
 
   it('GET /runs/:id com id inválido responde 404', async () => {
-    vi.stubEnv('SPLUNK_PLUGIN_KEK', KEK);
     const { routes } = await activate();
     const handler = routes.get('GET /runs/:id')!;
     const res = (await handler({
@@ -136,7 +129,6 @@ describe('POST /sync e /test', () => {
 
 describe('GET /config', () => {
   it('nunca devolve credencial nem blob cifrado, só dica e se está definida', async () => {
-    vi.stubEnv('SPLUNK_PLUGIN_KEK', KEK);
     const { routes } = await activate();
     const { data } = await call(routes.get('GET /config')!);
     const json = JSON.stringify(data);
@@ -148,7 +140,6 @@ describe('GET /config', () => {
   });
 
   it('exige equipe ativa', async () => {
-    vi.stubEnv('SPLUNK_PLUGIN_KEK', KEK);
     const { routes } = await activate();
     const { status } = await call(routes.get('GET /config')!, {}, { teamId: undefined });
     expect(status).toBe(400);
@@ -174,9 +165,8 @@ describe('PUT /config', () => {
     apiKey: 'key-abcdefgh',
   };
 
-  it('sem SPLUNK_PLUGIN_KEK responde 503 e avisa no log, sem gravar', async () => {
-    vi.stubEnv('SPLUNK_PLUGIN_KEK', '');
-    const { routes, warn, audit } = await activate();
+  it('sem ENCRYPTION_KEY no core responde 503 e avisa no log, sem gravar', async () => {
+    const { routes, warn, audit } = await activate(CORE_ALL, false);
     const { status, data } = await call(routes.get('PUT /config')!, body);
     expect(status).toBe(503);
     expect(data.error).toBe('encryption_unavailable');
@@ -185,14 +175,12 @@ describe('PUT /config', () => {
   });
 
   it('corpo inválido responde 422', async () => {
-    vi.stubEnv('SPLUNK_PLUGIN_KEK', KEK);
     const { routes } = await activate();
     const { status } = await call(routes.get('PUT /config')!, { ...body, apiUrl: 'http://x.com' });
     expect(status).toBe(422);
   });
 
   it('salva, audita sem credenciais e não devolve o valor enviado', async () => {
-    vi.stubEnv('SPLUNK_PLUGIN_KEK', KEK);
     const { routes, audit } = await activate();
     const { status, data } = await call(routes.get('PUT /config')!, body);
     expect(status).toBe(200);
@@ -211,7 +199,6 @@ describe('PUT /config', () => {
 
 describe('acesso ao core', () => {
   it('setup falha com mensagem clara quando um acesso não foi autorizado', async () => {
-    vi.stubEnv('SPLUNK_PLUGIN_KEK', KEK);
     await expect(activate(['schedule:read', 'members:read'])).rejects.toThrow(/sem acesso ao core/i);
   });
 });

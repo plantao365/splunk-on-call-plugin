@@ -2,7 +2,7 @@ import { definePlugin, type PluginEnv } from '@plantao365/plugin-sdk';
 import type { Context } from 'hono';
 import { horizonEnd, localDateString, nextRefreshAt, reachDays, SPLUNK_MAX_AHEAD_DAYS } from './refresh.js';
 import { getConfig, listTeamMembers, normalizeApiUrl, parseConfigInput, readSecrets, saveConfig } from './config.js';
-import { createSecretCipher, parseKeyring, SecretConfigError, type SecretCipher } from './crypto.js';
+import { createSecretCipher, type SecretCipher } from './crypto.js';
 import { createCoreReader, setCoreReader } from './core.js';
 import { registerSyncEvents } from './events.js';
 import { JOB_INTERVAL_MS, runDueTeams } from './job.js';
@@ -45,13 +45,11 @@ export const PERMISSION = {
  */
 export default definePlugin({
   async setup(ctx) {
-    let cipher: SecretCipher | null = null;
-    try {
-      cipher = createSecretCipher(parseKeyring(process.env.SPLUNK_PLUGIN_KEK));
-    } catch (err) {
-      if (!(err instanceof SecretConfigError)) throw err;
-      // Sem chave não há como guardar credenciais: a integração fica desabilitada, o plugin sobe.
-      ctx.logger.warn({ reason: err.message }, 'Integração Splunk desabilitada: chave ausente ou inválida');
+    // A chave é do core (ENCRYPTION_KEY). Sem ela não há como guardar credenciais: a integração
+    // fica desabilitada, o plugin sobe.
+    const cipher: SecretCipher | null = createSecretCipher(ctx.crypto);
+    if (!cipher) {
+      ctx.logger.warn({ reason: 'ENCRYPTION_KEY não configurada' }, 'Integração Splunk desabilitada: chave ausente');
     }
     const { router, auth } = ctx;
     // Turnos e membros vêm do ctx.core (acessos em `requires`); sem autorização o plugin não sobe.
@@ -73,7 +71,7 @@ export default definePlugin({
       c.json(
         {
           error: 'encryption_unavailable',
-          message: 'A chave de criptografia (SPLUNK_PLUGIN_KEK) não está configurada no servidor.',
+          message: 'A chave de criptografia (ENCRYPTION_KEY) não está configurada no servidor do Plantão365.',
         },
         503,
       );
@@ -531,7 +529,7 @@ export default definePlugin({
         return c.json(
           {
             error: 'encryption_unavailable',
-            message: 'A chave de criptografia (SPLUNK_PLUGIN_KEK) não está configurada no servidor.',
+            message: 'A chave de criptografia (ENCRYPTION_KEY) não está configurada no servidor do Plantão365.',
           },
           503,
         );

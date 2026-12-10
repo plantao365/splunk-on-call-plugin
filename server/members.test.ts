@@ -1,7 +1,6 @@
-import { randomBytes } from 'node:crypto';
 import type { PluginSql } from '@plantao365/plugin-sdk';
 import { describe, expect, it, vi } from 'vitest';
-import { createSecretCipher, parseKeyring } from './crypto.js';
+import { testCipher } from './test-cipher.js';
 import { inviteMember, listMemberLinks, splitName, usernameFromEmail, type IntegrationDeps } from './members.js';
 import { extraProviderFakes } from './provider/testing.js';
 import { ProviderError, type OnCallProvider } from './provider/types.js';
@@ -9,7 +8,7 @@ import { applyRotation, buildShifts, linkRoutingKey } from './rotation.js';
 import { loadCoverage } from './coverage.js';
 import { useFakeCore } from './test-core.js';
 
-const cipher = createSecretCipher(parseKeyring(`1:${randomBytes(32).toString('base64')}`));
+const cipher = testCipher();
 
 function setup(configOver: Record<string, unknown> = {}, providerOver: Partial<OnCallProvider> = {}) {
   const writes: string[] = [];
