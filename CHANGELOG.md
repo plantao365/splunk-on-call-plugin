@@ -1,3 +1,8 @@
+# [v2.0.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.29.1...v2.0.0) (2026-12-10)
+
+## 💥 Breaking Changes
+- [`26f21ce`](https://github.com/plantao365/splunk-on-call-plugin/commit/26f21ce)  feat(crypto): usa a criptografia do core (ctx.crypto) e remove SPLUNK_PLUGIN_KEK
+
 # [v1.29.1](https://github.com/plantao365/splunk-on-call-plugin/compare/v1.29.0...v1.29.1) (2026-12-08)
 
 ## 🐛 Bug Fixes
