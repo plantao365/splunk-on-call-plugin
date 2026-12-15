@@ -1,0 +1,55 @@
+name: compat
+
+# Compatibilidade com o app: o ci.yml só roda a cada push; aqui o plugin é refeito toda semana
+# e confrontado com a versão mais recente do app, para a quebra aparecer antes do cliente.
+on:
+  schedule:
+    - cron: '17 9 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  compat:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: kernelApi do plugin aceita o kernel da última release do app?
+        run: |
+          tag="$(gh api repos/plantao365/app/releases/latest --jq .tag_name)"
+          kernel="$(curl -fsSL "https://raw.githubusercontent.com/plantao365/app/${tag}/apps/api/src/plugins/types.ts" \
+            | sed -n "s/.*KERNEL_API_VERSION = '\([0-9.]*\)'.*/\1/p")"
+          range="$(node -p "require('./plantao365.plugin.json').kernelApi")"
+          if [ -z "$kernel" ]; then
+            echo "::error::KERNEL_API_VERSION não encontrado em ${tag} do app"
+            exit 1
+          fi
+          if [ "${kernel%%.*}" != "$(echo "${range#^}" | cut -d. -f1)" ]; then
+            echo "::error::app ${tag} usa kernel ${kernel}; o plugin declara kernelApi ${range}. Veja o aviso em Discussions do app e o guia de migração."
+            exit 1
+          fi
+          echo "app ${tag}: kernel ${kernel}, plugin kernelApi ${range}"
+      - name: Abre (ou atualiza) a issue de compatibilidade
+        if: failure()
+        run: |
+          title="Compatibilidade com o app falhou"
+          body="O workflow compat falhou: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          n="$(gh issue list --state open --search "\"${title}\" in:title" --json number --jq '.[0].number // empty')"
+          if [ -n "$n" ]; then
+            gh issue comment "$n" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body" --label bug
+          fi
