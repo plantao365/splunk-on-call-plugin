@@ -53,6 +53,10 @@ A cada push em `main`, o workflow [ci](.github/workflows/ci.yml) valida (tipos, 
 3. publica os dois no GitHub Packages, como `@plantao365/plugin-splunk-on-call`;
 4. cria a tag `vX.Y.Z` e publica o GitHub Release com os mesmos arquivos anexados.
 
+### Release candidate (mudança de grande impacto)
+
+Para os usuários testarem antes de a mudança chegar na `main`, crie uma branch `rc-<nome>` (só letras minúsculas, dígitos e hífen, por exemplo `rc-permissoes`) e dê push. O [ci](.github/workflows/ci.yml) valida e publica um pré-release `X.Y.Z-rc-<nome>.N`: tag, GitHub Release marcado como pré-release com o `.p365` e o `.p365.sig`, e pacote npm na dist-tag `rc-<nome>` (`latest` só muda pela `main`). A RC não gera commit de release nem altera o `CHANGELOG.md`; a versão final sai no merge para a `main`. Quem quiser testar baixa o `.p365` do pré-release e instala (CLI ou "Instalar de arquivo"). Anuncie a RC em Discussions › Announcements e apague a branch depois do merge.
+
 ### Chave de assinatura
 
 O release usa o secret `PLUGIN_SIGNING_KEY` do repositório (chave privada Ed25519 em PEM); sem ele o job falha antes de publicar. Para criar ou trocar:

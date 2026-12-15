@@ -2,7 +2,8 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    # rc-* publica pré-release; o padrão precisa bater com release.config.js.
+    branches: [main, 'rc-*']
   pull_request:
 
 permissions:
@@ -55,7 +56,7 @@ jobs:
           printf '%s\n' "$PLUGIN_SIGNING_KEY" > "$RUNNER_TEMP/plugin-signing.pem"
       - run: npx semantic-release
         env:
-          # RELEASE_TOKEN só é necessário se um ruleset passar a proteger a main
-          GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          # RELEASE_TOKEN só é necessário se um ruleset passar a proteger a main; a RC usa sempre o do workflow
+          GITHUB_TOKEN: ${{ github.ref_name == 'main' && secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           # publica no GitHub Packages; usa sempre o token do workflow (packages: write)
           NPM_TOKEN: ${{ secrets.GITHUB_TOKEN }}
