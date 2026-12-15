@@ -63,6 +63,14 @@ Tela Membros (`MembersPage.tsx`) foi entregue fora do padrão e corrigida depois
 
 ## Mapa de repositórios
 
-- Telas do plugin (config, membros, badges, histórico de avisos, StatusPage) vivem aqui; o core (API, SDK, web, kernel) é o repo `plantao360`.
+- Telas do plugin (config, membros, badges, histórico de avisos, StatusPage) vivem aqui; o core (API, SDK, web, kernel) é o repo [`plantao365/app`](https://github.com/plantao365/app).
 - Evento novo consumido pelo plugin (ex.: `schedule.*`) exige mudança no core também; atualize a lista de eventos em `server/events.test.ts` e a do core.
 - Rode `npm run typecheck && npm test` antes do push.
+
+## Regras do core: fonte única no `app`
+
+Não copie regra do core para cá: a cópia envelhece quando o core muda. Antes de mexer em contrato (`ctx`, eventos, `kernelApi`), permissões, telas ou migrações, leia a versão atual no `app`:
+
+- [`docs/plugins.md`](https://github.com/plantao365/app/blob/main/docs/plugins.md) (contrato, eventos, versionamento do `KERNEL_API_VERSION`) e o [`CLAUDE.md`](https://github.com/plantao365/app/blob/main/CLAUDE.md) do app (padrão de telas). Via CLI: `gh api repos/plantao365/app/contents/docs/plugins.md --jq .content | base64 -d`.
+- Quebras de compatibilidade e datas previstas: Discussions › Announcements do `app` (vale dar Watch › Custom › Discussions).
+- O workflow `compat` roda toda semana e abre issue se o plugin deixar de servir ao app mais recente.
