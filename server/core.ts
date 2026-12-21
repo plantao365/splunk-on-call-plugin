@@ -11,6 +11,7 @@ export const REQUIRED_SCOPES = [
   'schedule:read',
   'members:read',
   'members:email',
+  'teams:read',
   'crypto:encrypt',
   'crypto:decrypt',
 ] as const;
@@ -30,6 +31,8 @@ export interface CoreShift {
 }
 
 export interface CoreReader {
+  /** Nome da equipe no Plantão365 (`teams:read`); "equipe" quando não existe. */
+  teamName(teamId: string): Promise<string>;
   /** Plantões publicados que intersectam [from, to), com o e-mail de quem cumpre. */
   shifts(teamId: string, from: Date, to: Date): Promise<CoreShift[]>;
   /** Membros ativos da equipe (qualquer convite) escolhidos por id; ids fora da equipe somem. */
@@ -64,9 +67,12 @@ const withEmail = (m: { id: string; name: string; email?: string }): CorePerson 
 
 export function createCoreReader(core: Core): CoreReader {
   assertCoreAccess(core);
-  const { schedule, members } = core;
-  if (!schedule || !members) throw new Error('ctx.core sem schedule/members.');
+  const { schedule, members, teams } = core;
+  if (!schedule || !members || !teams) throw new Error('ctx.core sem schedule/members/teams.');
   return {
+    async teamName(teamId) {
+      return (await teams.get(teamId))?.name ?? 'equipe';
+    },
     async shifts(teamId, from, to) {
       // `date` do core é o dia local do início; um turno que vem da véspera também interessa.
       const rows = await schedule.listShifts({

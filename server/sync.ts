@@ -781,7 +781,7 @@ async function notifyFallback(
   at: Date,
 ): Promise<number> {
   const recipients = await core().peopleByIds(teamId, config.fallbackUserIds);
-  const [team] = await tx<{ name: string }[]>`select name from teams where id = ${teamId}`;
+  const teamName = await core().teamName(teamId);
   const problems = results
     .filter((r) => r.action === 'failed' || r.action === 'skipped')
     .slice(0, 10)
@@ -790,10 +790,10 @@ async function notifyFallback(
   for (const person of recipients) {
     await deps.enqueueEmail(tx, {
       to: person.email,
-      subject: `Splunk On-Call: troca de plantonista ${status === 'failed' ? 'falhou' : 'parcial'} (${team?.name ?? 'equipe'})`,
+      subject: `Splunk On-Call: troca de plantonista ${status === 'failed' ? 'falhou' : 'parcial'} (${teamName})`,
       heading: 'Atenção: quem recebe a chamada pode estar errado',
       paragraphs: [
-        `Olá, ${person.name}. Você está como fallback da equipe ${team?.name ?? ''} na integração com o Splunk On-Call.`,
+        `Olá, ${person.name}. Você está como fallback da equipe ${teamName} na integração com o Splunk On-Call.`,
         message ?? 'A sincronização da escala com o Splunk teve problemas.',
         'Confira quem está de plantão e, se necessário, ajuste no Splunk.',
       ],

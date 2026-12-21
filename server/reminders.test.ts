@@ -92,13 +92,13 @@ describe('sendTeamReminders', () => {
   function world(logged: Set<string> = new Set()) {
     const sql: string[] = [];
     useFakeCore({
+      teamName: async () => 'Infra',
       shifts: async () => [shiftOf('2026-12-05T21:00:00Z', '2026-12-06T11:00:00Z')],
       peopleByIds: async () => [{ id: 'u2', name: 'Bruno', email: 'bruno@x.com' }],
     });
     const tx = ((strings: TemplateStringsArray, ...params: unknown[]) => {
       const text = strings.join('?');
       sql.push(text);
-      if (text.includes('from teams')) return Promise.resolve([{ name: 'Infra' }]);
       if (text.includes('insert into reminder_log')) {
         const key = `${params[1]}|${params[2]}|${params[3]}|${params[4]}`;
         if (logged.has(key)) return Promise.resolve([]);

@@ -1,4 +1,5 @@
 import { withProvisionLock } from './locks.js';
+import { core } from './core.js';
 import { failure, fromProviderError, type Failure, type IntegrationDeps } from './members.js';
 import { ProviderError, type OnCallProvider, type PolicyStep } from './provider/types.js';
 import { horizonEnd, reachDays } from './refresh.js';
@@ -89,9 +90,7 @@ export const ensurePeopleRotation = (
       ) {
         return { plan, slug: existing.slug, replaced: false };
       }
-      const teamName = await deps.withSchema(
-        async (tx) => (await tx<{ name: string }[]>`select name from teams where id = ${teamId}`)[0]?.name ?? 'equipe',
-      );
+      const teamName = await core().teamName(teamId);
       const label = `Plantão365 - ${teamName} (${stampOf(now)})`.slice(0, 100);
       const slug = await provider.createRotation({ teamSlug: config.splunkTeamSlug, label, shifts: plan.shifts });
       if (config.rotationSlug && config.escalationPolicy) {

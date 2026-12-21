@@ -102,16 +102,16 @@ async function alertTeam(deps: SyncDeps, row: Row, now: Date): Promise<number> {
     if (problems.length === 0) return 0;
 
     const recipients = await core().peopleByIds(row.team_id, config.fallbackUserIds);
-    const [team] = await tx<{ name: string }[]>`select name from teams where id = ${row.team_id}`;
+    const teamName = await core().teamName(row.team_id);
     const day = localDateString(now);
     let sent = 0;
     for (const p of problems) {
       for (const person of recipients) {
         await deps.enqueueEmail(tx, {
           to: person.email,
-          subject: `Splunk On-Call: ${p.kind === 'stale' ? 'sincronização parada' : 'plantão sem troca agendada'} (${team?.name ?? 'equipe'})`,
+          subject: `Splunk On-Call: ${p.kind === 'stale' ? 'sincronização parada' : 'plantão sem troca agendada'} (${teamName})`,
           heading: 'Atenção: quem recebe a chamada pode estar errado',
-          paragraphs: [`Olá, ${person.name}. Você está como fallback da equipe ${team?.name ?? ''}.`, p.message],
+          paragraphs: [`Olá, ${person.name}. Você está como fallback da equipe ${teamName}.`, p.message],
           lines: p.lines,
           dedupeKey: `sync-${p.kind}:${row.team_id}:${day}:${person.id}`,
         });

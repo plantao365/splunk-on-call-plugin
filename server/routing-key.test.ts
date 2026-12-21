@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { testCipher } from './test-cipher.js';
 import { extraProviderFakes } from './provider/testing.js';
 import type { OnCallProvider } from './provider/types.js';
+import { useFakeCore } from './test-core.js';
 import { defaultRoutingKey, ensureRoutingKeyOnSync } from './routing-key.js';
 
 describe('defaultRoutingKey', () => {
@@ -18,10 +19,11 @@ describe('ensureRoutingKeyOnSync', () => {
   const cipher = testCipher();
   const setup = (fakes: Partial<OnCallProvider> = {}) => {
     const sqls: string[] = [];
+    useFakeCore({ teamName: async () => 'SRE Central' });
     const tx = ((strings: TemplateStringsArray) => {
       const sql = strings.join('?');
       sqls.push(sql);
-      return Promise.resolve(sql.includes('from teams') ? [{ name: 'SRE Central' }] : []);
+      return Promise.resolve([]);
     }) as never;
     const logger = { info: vi.fn(), warn: vi.fn() };
     const provider = { ...extraProviderFakes(), ...fakes } as unknown as OnCallProvider;

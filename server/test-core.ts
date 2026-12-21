@@ -3,6 +3,7 @@ import { setCoreReader, type CorePerson, type CoreReader, type CoreShift } from 
 /** Instala um leitor do core falso para os testes; o que não for passado devolve vazio. */
 export function useFakeCore(parts: Partial<CoreReader> = {}): CoreReader {
   const reader: CoreReader = {
+    teamName: async () => 'equipe',
     shifts: async () => [],
     peopleByIds: async () => [],
     teamMembers: async () => [],

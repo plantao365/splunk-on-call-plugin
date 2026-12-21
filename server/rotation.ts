@@ -1,4 +1,5 @@
 import { withProvisionLock } from './locks.js';
+import { core } from './core.js';
 import { connect, failure, fromProviderError, type Failure, type IntegrationDeps } from './members.js';
 import { ProviderError, type OnCallProvider, type RotationInfo, type RotationShiftInput, type WeekDay } from './provider/types.js';
 import { TIME_ZONE } from './refresh.js';
@@ -73,9 +74,7 @@ export async function replaceRotation(
 ): Promise<string> {
   const shifts = buildShifts(coverage, config.baseUsername, now);
   if (shifts.length === 0) throw new ProviderError('invalid', 'A equipe não tem horário de plantão cadastrado.');
-  const teamName = await deps.withSchema(
-    async (tx) => (await tx<{ name: string }[]>`select name from teams where id = ${teamId}`)[0]?.name ?? 'equipe',
-  );
+  const teamName = await core().teamName(teamId);
   const label = `Plantão365 - ${teamName} (${stampOf(now)})`.slice(0, 100);
   const slug = await provider.createRotation({ teamSlug: config.splunkTeamSlug, label, shifts });
   const moved = config.escalationPolicy
@@ -122,9 +121,7 @@ async function doApplyRotation(deps: IntegrationDeps, teamId: string, now: Date)
     return failure(422, 'config_incomplete', 'Salve o usuário base antes de criar a rotação.');
   }
   if (config.peopleRotation) return applyPeopleRotation(deps, provider, teamId, config, now);
-  const teamName = await deps.withSchema(
-    async (tx) => (await tx<{ name: string }[]>`select name from teams where id = ${teamId}`)[0]?.name ?? 'equipe',
-  );
+  const teamName = await core().teamName(teamId);
   const label = `Plantão365 - ${teamName}`.slice(0, 100);
   const coverage = await deps.withSchema((tx) => loadCoverage(tx, teamId));
   const shifts = buildShifts(coverage, config.baseUsername, now);
