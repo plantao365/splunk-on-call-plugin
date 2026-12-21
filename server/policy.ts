@@ -250,7 +250,7 @@ async function doApplyPolicy(deps: PolicyDeps, teamId: string, input: ApplyPolic
     const secrets = await readSecrets(tx, deps.cipher, teamId).catch(() => null);
     if (!secrets || !config.apiUrl) return null;
     const fallback = await core().peopleByIds(teamId, config.fallbackUserIds);
-    const [team] = await tx<{ name: string }[]>`select name from teams where id = ${teamId}`;
+    const teamName = await core().teamName(teamId);
     return {
       secrets,
       apiUrl: config.apiUrl,
@@ -258,7 +258,7 @@ async function doApplyPolicy(deps: PolicyDeps, teamId: string, input: ApplyPolic
       policySlug: config.escalationPolicy,
       delay: config.fallbackDelayMinutes,
       fallback,
-      teamName: team?.name ?? 'equipe',
+      teamName,
       splunkTeamSlug: config.splunkTeamSlug,
       rotationSlug: config.rotationSlug,
     };

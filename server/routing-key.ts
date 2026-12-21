@@ -1,5 +1,6 @@
 import type { PluginLogger, PluginSql } from '@plantao365/plugin-sdk';
 import { markRoutingKeyLinked, saveRoutingKey } from './config.js';
+import { core } from './core.js';
 import type { SecretCipher } from './crypto.js';
 import { ProviderError, type OnCallProvider } from './provider/types.js';
 
@@ -69,9 +70,7 @@ export async function ensureRoutingKeyOnSync(
   savedKey: string | null,
 ): Promise<EnsureRoutingKeyResult | 'failed'> {
   try {
-    const teamName = await deps.withSchema(
-      async (tx) => (await tx<{ name: string }[]>`select name from teams where id = ${teamId}`)[0]?.name ?? 'equipe',
-    );
+    const teamName = await core().teamName(teamId);
     const key = savedKey ?? defaultRoutingKey(teamName);
     const result = await ensureRoutingKey(provider, key, policy, { appendToExisting: savedKey !== null });
     if (result === 'conflict') {

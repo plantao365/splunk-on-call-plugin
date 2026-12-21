@@ -24,7 +24,7 @@ const ROW = {
 type Handler = (c: unknown) => Promise<unknown>;
 
 /** Contexto falso: o SQL sempre devolve `ROW`. */
-const CORE_ALL = ['schedule:read', 'members:read', 'members:email', 'crypto:encrypt', 'crypto:decrypt'];
+const CORE_ALL = ['schedule:read', 'members:read', 'members:email', 'teams:read', 'crypto:encrypt', 'crypto:decrypt'];
 
 async function activate(granted: string[] = CORE_ALL, withKey = true) {
   const routes = new Map<string, Handler>();
@@ -52,6 +52,7 @@ async function activate(granted: string[] = CORE_ALL, withKey = true) {
       granted,
       schedule: { listShifts: () => Promise.resolve([]) },
       members: { list: () => Promise.resolve([]), listOnRotation: () => Promise.resolve([]) },
+      teams: { get: () => Promise.resolve({ id: 't1', name: 'Infra' }) },
     },
   } as unknown as PluginContext);
   return { routes, guards, audit, warn, register, subscribe };

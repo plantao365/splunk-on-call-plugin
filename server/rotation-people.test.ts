@@ -5,6 +5,7 @@ import type { IntegrationDeps } from './members.js';
 import type { OnCallProvider, PolicyInfo } from './provider/types.js';
 import { buildPeoplePlan, peopleSnapshot, type PlanShift, type WeekdayHour } from './rotation-plan.js';
 import { ensurePeopleRotation, repointPolicy } from './rotation-people.js';
+import { useFakeCore } from './test-core.js';
 
 const NOW = new Date('2026-12-04T16:15:00-03:00');
 const sp = (iso: string) => new Date(`${iso}:00-03:00`);
@@ -29,12 +30,12 @@ const config = (over: Partial<ConfigDto> = {}): ConfigDto =>
   }) as ConfigDto;
 
 function setup(opts: { applied?: unknown; policy?: PolicyInfo; shiftCount?: number } = {}) {
+  useFakeCore({ teamName: async () => 'SRE Central' });
   const writes: { sql: string; params: unknown[] }[] = [];
   const tx = ((strings: TemplateStringsArray, ...params: unknown[]) => {
     const sql = strings.join('?');
     if (sql.includes('integration_locks') && sql.includes('returning')) return Promise.resolve([{ team_id: 't1' }]);
     if (sql.includes('select rotation_applied')) return Promise.resolve([{ rotation_applied: opts.applied ?? {} }]);
-    if (sql.includes('from teams')) return Promise.resolve([{ name: 'SRE Central' }]);
     if (sql.includes('from shift_settings') || sql.includes('from shift_weekday_times')) return Promise.resolve([]);
     writes.push({ sql, params });
     return Promise.resolve([]);

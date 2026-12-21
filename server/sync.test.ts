@@ -145,7 +145,6 @@ function fakeWorld(world: World) {
     if (sql.includes('from users')) {
       return Promise.resolve([{ id: 'f1', email: 'fallback@x.com', name: 'Fábio' }]);
     }
-    if (sql.includes('from teams')) return Promise.resolve([{ name: 'Infra' }]);
     if (sql.includes('from team_parameters')) return Promise.resolve([{ include_pending: false }]);
     if (sql.includes('from team_members')) {
       return world.peopleFail ? Promise.reject(new Error('db fora')) : Promise.resolve(world.people ?? []);
@@ -160,6 +159,7 @@ function fakeWorld(world: World) {
 function setup(world: World, providerOver: Partial<OnCallProvider> = {}) {
   const { tx, writes } = fakeWorld(world);
   useFakeCore({
+    teamName: async () => 'Infra',
     shifts: async () =>
       (world.shifts ?? []).map((r) => ({ startsAt: r.starts_at, endsAt: r.ends_at, userId: r.user_id, userName: r.name, email: r.email })),
     peopleByIds: async (_teamId, ids) => ids.map((id) => (id === 'f1' ? { id, email: 'fallback@x.com', name: 'Fábio' } : { id, email: `${id}@x.com`, name: id })),

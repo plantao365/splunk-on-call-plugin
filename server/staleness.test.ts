@@ -49,6 +49,7 @@ describe('uncoveredShifts', () => {
 function setup(world: { lastSuccess: Date | null; updatedAt?: Date; shifts?: Shift[]; managed?: Managed[]; fallback?: string[] }) {
   const emails: PluginEmail[] = [];
   useFakeCore({
+    teamName: async () => 'Infra',
     shifts: async () => world.shifts ?? [],
     peopleByIds: async () => [{ id: 'f1', email: 'fb@x.com', name: 'Fábio' }],
   });
@@ -66,7 +67,6 @@ function setup(world: { lastSuccess: Date | null; updatedAt?: Date; shifts?: Shi
     if (sql.includes('from managed_overrides')) {
       return Promise.resolve((world.managed ?? []).map((m) => ({ public_id: m.publicId, starts_at: m.startsAt, ends_at: m.endsAt, assigned_username: m.assignedUsername, created_at: hoursAgo(1) })));
     }
-    if (sql.includes('from teams')) return Promise.resolve([{ name: 'Infra' }]);
     return Promise.resolve([]);
   }) as unknown as PluginSql;
   const deps = {

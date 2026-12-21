@@ -167,8 +167,7 @@ export async function sendTeamReminders(
   const fallback = await core().peopleByIds(teamId, fallbackIds);
   const due = dueReminders(shifts, rules, fallback, now);
   if (due.length === 0) return 0;
-  const [team] = await tx<{ name: string }[]>`select name from teams where id = ${teamId}`;
-  const teamName = team?.name ?? 'equipe';
+  const teamName = await core().teamName(teamId);
   const fallbackNames = fallback.map((f) => f.name);
 
   let sent = 0;

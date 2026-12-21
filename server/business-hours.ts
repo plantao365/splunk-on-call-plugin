@@ -95,8 +95,7 @@ export type BusinessResult = { ok: true; policySlug: string; enabled: boolean; m
 export const setBusinessHours = (deps: BusinessDeps, teamId: string, enabled: boolean): Promise<BusinessResult> =>
   withProvisionLock(deps, teamId, 'business-hours', () => doSetBusinessHours(deps, teamId, enabled));
 
-const teamNameOf = (deps: BusinessDeps, teamId: string) =>
-  deps.withSchema(async (tx) => (await tx<{ name: string }[]>`select name from teams where id = ${teamId}`)[0]?.name ?? 'equipe');
+const teamNameOf = (_deps: BusinessDeps, teamId: string) => core().teamName(teamId);
 
 async function resolveKey(deps: BusinessDeps, teamId: string, saved: string | null): Promise<string> {
   return saved || defaultRoutingKey(await teamNameOf(deps, teamId));

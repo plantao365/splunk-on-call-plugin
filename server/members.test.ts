@@ -34,13 +34,12 @@ function setup(configOver: Record<string, unknown> = {}, providerOver: Partial<O
     { id: 'u2', name: 'Bruno', email: 'bruno@x.com' },
     { id: 'u3', name: 'Carla Dias', email: 'carla@x.com' },
   ]);
-  useFakeCore({ onRotation });
+  useFakeCore({ onRotation, teamName: async () => 'Infra' });
   const tx = ((strings: TemplateStringsArray) => {
     const sql = strings.join('?');
     if (sql.includes('integration_locks') && sql.includes('returning')) return Promise.resolve([{ team_id: 't1' }]);
     if (sql.includes('from team_config')) return Promise.resolve([row]);
     if (sql.includes('from shift_settings') || sql.includes('from shift_weekday_times')) return Promise.resolve(shiftRows[sql.includes('shift_settings') ? 'types' : 'days']);
-    if (sql.includes('from teams')) return Promise.resolve([{ name: 'Infra' }]);
     writes.push(sql);
     return Promise.resolve([]);
   }) as unknown as PluginSql;

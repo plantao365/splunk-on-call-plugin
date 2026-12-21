@@ -44,6 +44,7 @@ function setup(
 ) {
   const writes: { sql: string; params: unknown[] }[] = [];
   useFakeCore({
+    teamName: async () => 'Infra',
     peopleByIds: async (_team, ids) =>
       ids.length === 0 ? [] : fallbackRows.map((r, i) => ({ id: `f${i + 1}`, name: r.name, email: r.email })),
   });
@@ -51,7 +52,6 @@ function setup(
     const sql = strings.join('?');
     if (sql.includes('integration_locks') && sql.includes('returning')) return Promise.resolve([{ team_id: 't1' }]);
     if (sql.includes('from team_config')) return Promise.resolve([configRow(configOver)]);
-    if (sql.includes('from teams')) return Promise.resolve([{ name: 'Infra' }]);
     writes.push({ sql, params });
     return Promise.resolve([]);
   }) as unknown as PluginSql;
