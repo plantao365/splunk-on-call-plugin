@@ -1,3 +1,8 @@
+# [v2.2.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v2.1.0...v2.2.0) (2026-12-22)
+
+## ✨ New Features
+- [`d50604a`](https://github.com/plantao365/splunk-on-call-plugin/commit/d50604a)  feat(core): acesso ao core só pelo contrato público do app 2.8
+
 # [v2.1.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v2.0.0...v2.1.0) (2026-12-10)
 
 ## ✨ New Features
