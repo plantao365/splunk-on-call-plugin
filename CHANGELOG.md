@@ -1,3 +1,8 @@
+# [v2.2.1](https://github.com/plantao365/splunk-on-call-plugin/compare/v2.2.0...v2.2.1) (2026-12-22)
+
+## 🐛 Bug Fixes
+- [`c845fe1`](https://github.com/plantao365/splunk-on-call-plugin/commit/c845fe1)  fix(config): salva a conexão no primeiro uso e marca a etapa após o teste
+
 # [v2.2.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v2.1.0...v2.2.0) (2026-12-22)
 
 ## ✨ New Features
