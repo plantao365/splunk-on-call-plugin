@@ -10,9 +10,9 @@ Troca quem recebe a chamada no Splunk On-Call conforme a escala de plantão publ
 
 ## Requisitos
 
-- Plantão365 com o kernel de plugins **2.5.0 ou mais novo** (`kernelApi` `^2.5.0`). Em kernel anterior o plugin não instala.
+- Plantão365 **2.8.0 ou mais novo**, com o kernel de plugins **2.9.0** (`kernelApi` `^2.9.0`). Em kernel anterior o plugin não instala.
 - Node 22 ou mais novo.
-- Cinco acessos ao core, declarados em `requires` no manifesto e autorizados pelo administrador na instalação: `schedule:read` (plantões publicados), `members:read` (quem participa do rodízio e pode ser fallback) `members:email` (casar o membro com o usuário do Splunk e enviar os avisos), `crypto:encrypt` e `crypto:decrypt` (cifrar e decifrar as credenciais com a chave do core). Sem eles o `setup` falha com mensagem clara. O plugin lê esses dados pelo `ctx.core`, não direto das tabelas.
+- Seis acessos ao core, declarados em `requires` no manifesto e autorizados pelo administrador na instalação: `schedule:read` (plantões publicados), `members:read` (quem participa do rodízio e pode ser fallback) `members:email` (casar o membro com o usuário do Splunk e enviar os avisos), `teams:read` (nome da equipe na rotação, na routing key e nos avisos), `crypto:encrypt` e `crypto:decrypt` (cifrar e decifrar as credenciais com a chave do core). Sem eles o `setup` falha com mensagem clara. O plugin lê esses dados pelo `ctx.core`, não direto das tabelas.
 - `ENCRYPTION_KEY` configurada no servidor do Plantão365 (veja [Credenciais e criptografia](#credenciais-e-criptografia)). Sem ela o plugin sobe, mas a integração fica indisponível.
 - No Splunk: API ID e API key **com escrita** (só admins do Splunk criam, em Integrations > API).
 
@@ -71,7 +71,7 @@ A criptografia é a do core (`ctx.crypto`, kernel 2.6): o plugin **não tem chav
 
 ### Migração da 1.x para a 2.0
 
-A 2.0 remove a variável `SPLUNK_PLUGIN_KEK` e exige o Plantão365 com kernel `^2.6.0` (2.1 em diante exige `^2.7.0`).
+A 2.0 remove a variável `SPLUNK_PLUGIN_KEK` e exige o Plantão365 com kernel `^2.6.0` (2.1 exige `^2.7.0`; 2.2 em diante, `^2.9.0`).
 
 1. Atualize o Plantão365 para uma versão com `ctx.crypto`.
 2. Defina `ENCRYPTION_KEY` no servidor com **o mesmo valor** que `SPLUNK_PLUGIN_KEK` tinha (`1:<base64>[,2:<...>]`). O formato do blob e o contexto autenticado não mudaram: as credenciais já gravadas continuam legíveis, sem regravar.
