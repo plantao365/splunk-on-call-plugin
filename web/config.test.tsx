@@ -154,12 +154,34 @@ describe('formulário de configuração', () => {
       'Informe a API ID para ativar.',
       'Informe a API key para ativar.',
     ]);
-    await user.click(screen.getByRole('button', { name: /^Time e política/ }));
-    expect(screen.getAllByRole('alert').map((a) => a.textContent)).toEqual([
-      'Escolha o usuário base para ativar; a política é criada em seguida pelo plugin.',
-      'Clique em "Criar política no Splunk" (ou informe uma existente em Avançado) para ativar.',
-    ]);
     expect(host.writes()).toEqual([]);
+  });
+
+  it('primeiro salvamento com a integração ativa grava a conexão sem política nem usuário base', async () => {
+    const host = setupHost(ADMIN, loadRoutes(EMPTY));
+    const user = userEvent.setup();
+    renderAt('/ext/splunk-on-call/config');
+    await user.click(await screen.findByLabelText(/Integração ativa/));
+    await user.type(screen.getByLabelText('API ID'), 'id-1');
+    await user.type(screen.getByLabelText('API key'), 'key-2');
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(host.writes()).toHaveLength(1));
+    expect(host.writes()[0]![2]).toMatchObject({ enabled: true, apiId: 'id-1', apiKey: 'key-2' });
+  });
+
+  it('teste de conexão bem-sucedido tira a pendência da etapa; editar a credencial volta a marcar', async () => {
+    setupHost(ADMIN, { ...loadRoutes(EMPTY), [`POST ${API}/connection/test`]: { teams: 2 } });
+    const user = userEvent.setup();
+    renderAt('/ext/splunk-on-call/config');
+    await user.type(await screen.findByLabelText('API ID'), 'id-1');
+    await user.type(screen.getByLabelText('API key'), 'key-2');
+    expect(screen.getByRole('button', { name: /^Conexão/ }).textContent).toContain('(pendente)');
+    await user.click(screen.getByRole('button', { name: 'Testar conexão' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /^Conexão/ }).textContent).not.toContain('(pendente)'),
+    );
+    await user.type(screen.getByLabelText('API key'), 'x');
+    expect(screen.getByRole('button', { name: /^Conexão/ }).textContent).toContain('(pendente)');
   });
 
   it('envia credenciais novas e os demais campos; campos em branco não vão no corpo', async () => {
