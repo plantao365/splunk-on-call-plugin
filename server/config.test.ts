@@ -234,8 +234,17 @@ describe('saveConfig', () => {
     expect(calls.some((c) => c.sql.includes('insert into'))).toBe(false);
   });
 
-  it('ativar também exige política e usuário base', async () => {
-    const { tx } = fakeTx({ members: [MEMBER] });
+  it('com política e usuário base já definidos, ativar não deixa apagá-los', async () => {
+    const existing = {
+      escalation_policy: 'pol-abc',
+      base_username: 'base',
+      api_id_enc: 'x',
+      api_key_enc: 'y',
+      updated_at: new Date('2026-12-01T10:00:00Z'),
+      fallback_user_ids: [],
+      reminders: [],
+    };
+    const { tx } = fakeTx({ existing, members: [MEMBER] });
     const result = await saveConfig(
       tx,
       cipher,

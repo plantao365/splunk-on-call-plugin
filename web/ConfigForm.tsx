@@ -133,6 +133,8 @@ export function ConfigForm() {
   const [usersError, setUsersError] = useState<string | null>(null);
   const [handoffOpen, setHandoffOpen] = useState(false);
   const [testing, setTesting] = useState(false);
+  // Conexão testada com o que está na tela; qualquer edição dela invalida o teste.
+  const [tested, setTested] = useState(false);
   const [openHelp, setOpenHelp] = useState<SecretField | null>(null);
   const [policyName, setPolicyName] = useState("");
   const [confirmingApply, setConfirmingApply] = useState(false);
@@ -219,6 +221,7 @@ export function ConfigForm() {
   const { config, available } = loaded;
   const set = (patch: Partial<ConfigValues>) => {
     setErrors({});
+    if ("apiUrl" in patch || "apiId" in patch || "apiKey" in patch) setTested(false);
     setValues({ ...values, ...patch });
   };
 
@@ -350,6 +353,7 @@ export function ConfigForm() {
   /** Testa com o que está na tela (credencial em branco usa a salva). */
   const testConnection = async () => {
     setTesting(true);
+    setTested(false);
     try {
       const body: Record<string, string> = { apiUrl: values.apiUrl.trim() };
       for (const f of FORM_SECRET_FIELDS)
@@ -358,6 +362,7 @@ export function ConfigForm() {
         apiPath("/connection/test"),
         body,
       );
+      setTested(true);
       toast.success(`Conexão ok: ${teams} time(s) encontrado(s) no Splunk.`);
     } catch {
       // erro exibido pelo toast do host
@@ -427,22 +432,25 @@ export function ConfigForm() {
       )}
       <div className="splunk-config">
         <nav className="splunk-subnav" aria-label="Etapas da configuração">
-          {STEPS.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              className="splunk-subnav-item"
-              aria-current={step === s.id ? "step" : undefined}
-              onClick={() => setStep(s.id)}
-            >
-              <span
-                className={`splunk-dot${stepOk(s.id, config) ? "" : " splunk-dot--warn"}`}
-                aria-hidden="true"
-              />
-              {s.label}
-              {!stepOk(s.id, config) && <span className="sr-only"> (pendente)</span>}
-            </button>
-          ))}
+          {STEPS.map((s) => {
+            const ok = stepOk(s.id, config) || (s.id === "conn" && tested);
+            return (
+              <button
+                key={s.id}
+                type="button"
+                className="splunk-subnav-item"
+                aria-current={step === s.id ? "step" : undefined}
+                onClick={() => setStep(s.id)}
+              >
+                <span
+                  className={`splunk-dot${ok ? "" : " splunk-dot--warn"}`}
+                  aria-hidden="true"
+                />
+                {s.label}
+                {!ok && <span className="sr-only"> (pendente)</span>}
+              </button>
+            );
+          })}
         </nav>
         {step === "rot" ? (
           <div className="splunk-config-body">

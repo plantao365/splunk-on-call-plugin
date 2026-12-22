@@ -414,7 +414,7 @@ export type SaveResult =
 
 /**
  * Grava a configuração da equipe. Credenciais enviadas são cifradas; as ausentes mantêm o valor
- * guardado. Ativar exige endereço e as três credenciais. O fallback só aceita membros da equipe que participam do rodízio.
+ * guardado. Ativar exige endereço, API ID e API key. O fallback só aceita membros da equipe que participam do rodízio.
  */
 export async function saveConfig(
   tx: PluginTx,
@@ -430,8 +430,10 @@ export async function saveConfig(
   const errors: string[] = [];
   if (input.enabled) {
     if (!input.apiUrl) errors.push('Informe o endereço da API para ativar.');
-    if (!input.escalationPolicy) errors.push('Informe a política de escalonamento para ativar.');
-    if (!input.baseUsername) errors.push('Informe o usuário base para ativar.');
+    // Política e usuário base só existem depois de salvar a conexão: não bloqueiam o primeiro
+    // salvamento (a sincronização ignora equipe incompleta). Já definidos, não podem ser apagados.
+    if (existing?.escalation_policy && !input.escalationPolicy) errors.push('Informe a política de escalonamento para ativar.');
+    if (existing?.base_username && !input.baseUsername) errors.push('Informe o usuário base para ativar.');
     for (const field of REQUIRED_SECRET_FIELDS) {
       if (!finalSet(field)) errors.push(`Informe a ${SECRET_LABEL[field]} para ativar.`);
     }

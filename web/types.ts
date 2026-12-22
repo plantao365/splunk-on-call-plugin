@@ -438,7 +438,7 @@ export const valuesFrom = (config: SplunkConfig): ConfigValues => ({
   apiKey: '',
 });
 
-/** Validação do cliente (a API valida de novo): ativar exige endereço e as três credenciais. */
+/** Validação do cliente (a API valida de novo): ativar exige endereço, API ID e API key. */
 export function validateConfig(values: ConfigValues, config: SplunkConfig): ConfigErrors {
   const errors: ConfigErrors = {};
   const offset = Number(values.handoffMinutes);
@@ -477,8 +477,8 @@ export function validateConfig(values: ConfigValues, config: SplunkConfig): Conf
     }
   } else if (values.enabled) errors.apiUrl = 'Informe o endereço da API para ativar.';
   if (values.enabled) {
-    if (!values.escalationPolicy.trim()) errors.escalationPolicy = 'Clique em "Criar política no Splunk" (ou informe uma existente em Avançado) para ativar.';
-    if (!values.baseUsername.trim()) errors.baseUsername = 'Escolha o usuário base para ativar; a política é criada em seguida pelo plugin.';
+    if (config.escalationPolicy && !values.escalationPolicy.trim()) errors.escalationPolicy = 'Clique em "Criar política no Splunk" (ou informe uma existente em Avançado) para ativar.';
+    if (config.baseUsername && !values.baseUsername.trim()) errors.baseUsername = 'Escolha o usuário base para ativar; a política é criada em seguida pelo plugin.';
     for (const field of REQUIRED_SECRET_FIELDS) {
       if (!values[field].trim() && !config.secrets[field].set) {
         errors[field] = `Informe a ${SECRET_LABEL[field]} para ativar.`;
