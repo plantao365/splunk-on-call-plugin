@@ -487,7 +487,7 @@ describe('SentRemindersPage', () => {
     await screen.findByText('Bruno (fallback)');
     await user.selectOptions(screen.getByLabelText('Destinatário'), 'fallback');
     expect(screen.queryByText('Pessoa 2 (plantonista)')).toBeNull();
-    expect(screen.getByText('1 de 2 registros')).toBeTruthy();
+    expect(screen.getByText('1 de 1 registro (2 sem filtro)')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Limpar filtros' }));
     expect(screen.getByText('Pessoa 2 (plantonista)')).toBeTruthy();
     await user.type(screen.getByLabelText('Buscar por aviso, destinatário ou data'), 'zzz');
