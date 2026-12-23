@@ -35,9 +35,17 @@ function setup(configOver: Record<string, unknown> = {}, providerOver: Partial<O
     { id: 'u3', name: 'Carla Dias', email: 'carla@x.com' },
   ]);
   useFakeCore({ onRotation, teamName: async () => 'Infra' });
-  const tx = ((strings: TemplateStringsArray) => {
+  const locks = new Set<unknown>();
+  const tx = ((strings: TemplateStringsArray, ...params: unknown[]) => {
     const sql = strings.join('?');
-    if (sql.includes('integration_locks') && sql.includes('returning')) return Promise.resolve([{ team_id: 't1' }]);
+    if (sql.includes('integration_locks')) {
+      const scope = params[1];
+      if (sql.includes('delete from')) locks.delete(scope);
+      if (!sql.includes('returning')) return Promise.resolve([]);
+      if (locks.has(scope)) return Promise.resolve([]);
+      locks.add(scope);
+      return Promise.resolve([{ team_id: 't1' }]);
+    }
     if (sql.includes('from team_config')) return Promise.resolve([row]);
     if (sql.includes('from shift_settings') || sql.includes('from shift_weekday_times')) return Promise.resolve(shiftRows[sql.includes('shift_settings') ? 'types' : 'days']);
     writes.push(sql);
@@ -225,6 +233,11 @@ describe('rotation', () => {
     const again = setup({}, { listRotations: vi.fn(async () => [{ slug: 'rtg-1', label: 'Plantão365 - Infra' }]) });
     expect(await applyRotation(again.deps, 't1', NOW)).toEqual({ ok: true, slug: 'rtg-1', created: false, outdated: false });
     expect(again.provider.createRotation).not.toHaveBeenCalled();
+  });
+
+  it('rotação com as pessoas: cria sem esbarrar na própria trava', async () => {
+    const t = setup({ people_rotation: true });
+    expect(await applyRotation(t.deps, 't1', NOW)).toMatchObject({ ok: true, slug: 'rtg-novo', created: true });
   });
 
   it('rotation existente sem turnos: apaga e recria (idempotente)', async () => {

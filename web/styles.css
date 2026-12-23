@@ -587,6 +587,7 @@
 
 .plg-splunk-on-call .splunk-num {
   display: inline-flex;
+  margin-right: var(--space);
   flex: none;
   align-items: center;
   justify-content: center;
@@ -598,11 +599,13 @@
 }
 
 .plg-splunk-on-call .splunk-num--ok {
-  border-color: currentColor;
+  border-color: var(--success);
+  color: var(--success);
 }
 
 .plg-splunk-on-call .splunk-num--warn {
-  border-color: currentColor;
+  border-color: var(--warning);
+  color: var(--warning);
   font-weight: 700;
 }
 

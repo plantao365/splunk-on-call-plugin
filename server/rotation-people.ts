@@ -55,6 +55,11 @@ export const stampOf = (now: Date) => new Date(now.getTime() - 3 * 3600_000).toI
  * cria a nova, religa a policy e apaga a antiga.
  */
 export const ensurePeopleRotation = (
+  ...args: Parameters<typeof refreshPeopleRotation>
+): Promise<PeopleRefresh | Failure> => withProvisionLock(args[0], args[2], 'rotation', () => refreshPeopleRotation(...args));
+
+/** O mesmo, para quem já segura a trava `rotation` (pegá-la de novo daria "operação em andamento"). */
+const refreshPeopleRotation = async (
   deps: IntegrationDeps,
   provider: OnCallProvider,
   teamId: string,
@@ -62,68 +67,67 @@ export const ensurePeopleRotation = (
   planShifts: PlanShift[],
   now: Date,
   members?: string[],
-): Promise<PeopleRefresh | Failure> =>
-  withProvisionLock(deps, teamId, 'rotation', async (): Promise<PeopleRefresh | Failure> => {
-    const hours = await deps.withSchema((tx) => loadWeekdayHours(tx, teamId));
-    const plan = buildPeoplePlan({
-      hours,
-      shifts: planShifts,
-      baseUsername: config.baseUsername,
-      now,
-      horizonDays: reachDays(config.horizonDays),
-      members,
-    });
-    if (plan.shifts.length === 0) return failure(422, 'validation_error', 'A equipe não tem horário de plantão cadastrado.');
-    const applied = await deps.withSchema(
-      async (tx) =>
-        (await tx<{ rotation_applied: unknown }[]>`select rotation_applied from team_config where team_id = ${teamId}`)[0]
-          ?.rotation_applied,
-    );
-    try {
-      const existing = config.rotationSlug
-        ? (await provider.listRotations(config.splunkTeamSlug)).find((r) => r.slug === config.rotationSlug)
-        : undefined;
-      if (
-        existing &&
-        existing.shiftCount !== 0 &&
-        !peopleRotationStale(applied, plan, config.baseUsername, now, reachDays(config.horizonDays))
-      ) {
-        return { plan, slug: existing.slug, replaced: false };
-      }
-      const teamName = await core().teamName(teamId);
-      const label = `Plantão365 - ${teamName} (${stampOf(now)})`.slice(0, 100);
-      const slug = await provider.createRotation({ teamSlug: config.splunkTeamSlug, label, shifts: plan.shifts });
-      if (config.rotationSlug && config.escalationPolicy) {
-        const moved = await repointPolicy(provider, config.escalationPolicy, config.rotationSlug, slug).catch((err) => {
-          deps.logger.warn(
-            { teamId, err: err instanceof Error ? err.message : 'unknown' },
-            'Policy não religada à rotação nova',
-          );
-          return false;
-        });
-        if (!moved) deps.logger.warn({ teamId }, 'Passo da policy não apontava para a rotação anterior: mantido como está');
-      }
-      try {
-        await deps.withSchema((tx) => saveRotationSlug(tx, teamId, slug, peopleSnapshot(plan, config.baseUsername)));
-      } catch {
-        deps.logger.error({ teamId, slug }, 'Rotação criada no Splunk, mas o slug não foi salvo');
-        return failure(502, 'slug_not_saved', `Rotação criada no Splunk (${slug}), mas não foi possível salvar o slug.`);
-      }
-      if (existing) {
-        await provider.deleteRotation(config.splunkTeamSlug, existing).catch((err) => {
-          deps.logger.warn(
-            { teamId, slug: existing.slug, err: err instanceof Error ? err.message : 'unknown' },
-            'Rotação anterior não apagada: fica órfã',
-          );
-        });
-      }
-      deps.logger.info({ teamId, slug, shifts: plan.shifts.length }, 'Rotação com as pessoas do plantão criada');
-      return { plan, slug, replaced: true };
-    } catch (err) {
-      if (err instanceof ProviderError) return fromProviderError(err);
-      throw err;
-    }
+): Promise<PeopleRefresh | Failure> => {
+  const hours = await deps.withSchema((tx) => loadWeekdayHours(tx, teamId));
+  const plan = buildPeoplePlan({
+    hours,
+    shifts: planShifts,
+    baseUsername: config.baseUsername,
+    now,
+    horizonDays: reachDays(config.horizonDays),
+    members,
   });
+  if (plan.shifts.length === 0) return failure(422, 'validation_error', 'A equipe não tem horário de plantão cadastrado.');
+  const applied = await deps.withSchema(
+    async (tx) =>
+      (await tx<{ rotation_applied: unknown }[]>`select rotation_applied from team_config where team_id = ${teamId}`)[0]
+        ?.rotation_applied,
+  );
+  try {
+    const existing = config.rotationSlug
+      ? (await provider.listRotations(config.splunkTeamSlug)).find((r) => r.slug === config.rotationSlug)
+      : undefined;
+    if (
+      existing &&
+      existing.shiftCount !== 0 &&
+      !peopleRotationStale(applied, plan, config.baseUsername, now, reachDays(config.horizonDays))
+    ) {
+      return { plan, slug: existing.slug, replaced: false };
+    }
+    const teamName = await core().teamName(teamId);
+    const label = `Plantão365 - ${teamName} (${stampOf(now)})`.slice(0, 100);
+    const slug = await provider.createRotation({ teamSlug: config.splunkTeamSlug, label, shifts: plan.shifts });
+    if (config.rotationSlug && config.escalationPolicy) {
+      const moved = await repointPolicy(provider, config.escalationPolicy, config.rotationSlug, slug).catch((err) => {
+        deps.logger.warn(
+          { teamId, err: err instanceof Error ? err.message : 'unknown' },
+          'Policy não religada à rotação nova',
+        );
+        return false;
+      });
+      if (!moved) deps.logger.warn({ teamId }, 'Passo da policy não apontava para a rotação anterior: mantido como está');
+    }
+    try {
+      await deps.withSchema((tx) => saveRotationSlug(tx, teamId, slug, peopleSnapshot(plan, config.baseUsername)));
+    } catch {
+      deps.logger.error({ teamId, slug }, 'Rotação criada no Splunk, mas o slug não foi salvo');
+      return failure(502, 'slug_not_saved', `Rotação criada no Splunk (${slug}), mas não foi possível salvar o slug.`);
+    }
+    if (existing) {
+      await provider.deleteRotation(config.splunkTeamSlug, existing).catch((err) => {
+        deps.logger.warn(
+          { teamId, slug: existing.slug, err: err instanceof Error ? err.message : 'unknown' },
+          'Rotação anterior não apagada: fica órfã',
+        );
+      });
+    }
+    deps.logger.info({ teamId, slug, shifts: plan.shifts.length }, 'Rotação com as pessoas do plantão criada');
+    return { plan, slug, replaced: true };
+  } catch (err) {
+    if (err instanceof ProviderError) return fromProviderError(err);
+    throw err;
+  }
+};
 
 /** A policy tem algum passo apontando para a rotation `slug`? */
 export async function policyUsesRotation(provider: OnCallProvider, policySlug: string, slug: string): Promise<boolean> {
@@ -173,7 +177,7 @@ export async function applyPeopleRotation(
       }
     }
     const planShifts = await loadPlanShifts(provider, teamId, config, now);
-    const result = await ensurePeopleRotation(deps, provider, teamId, config, planShifts, now);
+    const result = await refreshPeopleRotation(deps, provider, teamId, config, planShifts, now);
     if (!('plan' in result)) return result;
     return { ok: true, slug: result.slug, created: result.replaced, outdated: false };
   } catch (err) {
