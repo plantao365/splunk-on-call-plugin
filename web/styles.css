@@ -584,3 +584,34 @@
   align-items: center;
   gap: var(--space-2, 0.5rem);
 }
+
+.plg-splunk-on-call .splunk-num {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.5em;
+  height: 1.5em;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  font-size: 0.8em;
+}
+
+.plg-splunk-on-call .splunk-num--ok {
+  border-color: currentColor;
+}
+
+.plg-splunk-on-call .splunk-num--warn {
+  border-color: currentColor;
+  font-weight: 700;
+}
+
+.plg-splunk-on-call .splunk-advanced-link {
+  margin-top: var(--space);
+}
+
+.plg-splunk-on-call .splunk-results {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

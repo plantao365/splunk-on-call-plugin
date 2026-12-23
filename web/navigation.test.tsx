@@ -166,13 +166,13 @@ describe('visão geral: preparação da integração', () => {
     const list = within(await screen.findByRole('list', { name: 'Etapas da preparação' }));
     expect(list.getAllByRole('listitem').map((li) => li.querySelector('strong')?.textContent)).toEqual([
       'Conexão',
-      'Time e política',
-      'Rotação',
+      'Time e pessoas',
       'Escalonamento',
-      'Ativação',
+      'Modo de chamada',
+      'Revisar e ativar',
       'Membros',
     ]);
-    expect(list.getByRole('link', { name: 'Resolver Rotação' }).getAttribute('href')).toBe(tabPath('config', 'rot'));
+    expect(list.getByRole('link', { name: 'Resolver Revisar e ativar' }).getAttribute('href')).toBe(tabPath('config', 'review'));
     expect(list.getByRole('link', { name: 'Abrir Conexão' }).getAttribute('href')).toBe(tabPath('config', 'conn'));
     expect(screen.getByText(/4 de 5 etapas concluídas/)).toBeTruthy();
   });
@@ -209,16 +209,12 @@ describe('visão geral: preparação da integração', () => {
     expect(setupSteps(CONFIG).map((s) => s.state)).toEqual(['ok', 'ok', 'ok', 'ok', 'ok']);
     expect(setupSteps(CONFIG)[1]?.detail).toContain('Time A');
     expect(setupSteps({ ...CONFIG, splunkTeamName: '' })[1]?.detail).not.toContain('team-a');
-    expect(setupSteps({ ...CONFIG, rotationOutdated: true })[2]?.state).toBe('warn');
-    const released = setupSteps({ ...CONFIG, rotationSlug: '', coverageReleased: true })[2];
-    expect(released?.state).toBe('warn');
-    expect(released?.detail).toContain('Sem plantão publicado');
-    const noKey = { ...CONFIG, enabled: true, routingKeyLinked: false };
-    expect(setupSteps(noKey)[1]?.state).toBe('warn');
-    expect(setupSteps(noKey)[1]?.detail).toContain('sem routing key');
-    const notYet = { ...CONFIG, enabled: false, routingKeyLinked: false };
-    expect(setupSteps(notYet)[1]?.state).toBe('todo');
-    expect(setupSteps(notYet)[1]?.detail).toContain('ao ativar a integração');
+    expect(setupSteps({ ...CONFIG, fallbackUserIds: [] })[2]?.state).toBe('warn');
+    const review = (change: Partial<SplunkConfig>) => setupSteps({ ...CONFIG, ...change })[4]!;
+    expect(review({ rotationOutdated: true }).state).toBe('warn');
+    expect(review({ rotationSlug: '', coverageReleased: true }).detail).toContain('Sem plantão publicado');
+    expect(review({ enabled: true, routingKeyLinked: false }).detail).toContain('sem routing key');
+    expect(review({ enabled: false }).state).toBe('todo');
   });
 });
 
