@@ -13,6 +13,7 @@ import { InfoHint } from "./InfoHint";
 import { RotationStep } from "./RotationStep";
 import { RoutingKeyOverride, RoutingKeyRow } from "./RoutingKeyField";
 import { StateRow } from "./StateRow";
+import { rotationStep } from "./setup-texts";
 import { SplunkTeamPicker } from "./SplunkTeamPicker";
 import {
   apiPath,
@@ -99,7 +100,7 @@ function stepOk(id: ConfigStep, c: SplunkConfig): boolean {
     case "team":
       return c.escalationPolicy !== "" && c.baseUsername !== "" && c.secrets.routingKey.set;
     case "rot":
-      return c.escalationPolicy !== "" && !c.rotationOutdated;
+      return rotationStep(c).state === "ok";
     default:
       return true;
   }

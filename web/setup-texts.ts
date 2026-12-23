@@ -1,5 +1,14 @@
 import type { SplunkConfig } from './types';
 
+/** Situação da rotação, a mesma na Visão geral e no menu da Configuração. */
+export function rotationStep(config: SplunkConfig): { state: StepState; detail: string } {
+  const { details } = SETUP_TEXTS;
+  if (config.coverageReleased) return { state: 'warn', detail: details.rotReleased };
+  if (config.rotationSlug === '') return { state: 'todo', detail: details.rotTodo };
+  if (config.rotationOutdated) return { state: 'warn', detail: details.rotOutdated };
+  return { state: 'ok', detail: details.rotOk };
+}
+
 /** Textos da preparação da integração (Visão geral), centralizados para revisão e ajuste. */
 export type StepState = 'ok' | 'warn' | 'todo';
 
@@ -39,6 +48,8 @@ export const SETUP_TEXTS = {
     rotTodo: 'A rotação ainda não foi criada no Splunk.',
     rotOutdated: 'Os horários da escala mudaram: a rotação no Splunk está desatualizada.',
     rotOk: 'Rotação criada e em dia com a escala.',
+    rotReleased:
+      'Sem plantão publicado, a cobertura do Splunk foi esvaziada. A rotação volta quando houver escala publicada e sincronizada.',
     escOk: (count: number, delayMinutes: SplunkConfig['fallbackDelayMinutes']) =>
       `${count} ${count === 1 ? 'pessoa' : 'pessoas'} no fallback, após ${delayMinutes} min.`,
     escTodo: 'Nenhuma pessoa escolhida para o fallback.',
