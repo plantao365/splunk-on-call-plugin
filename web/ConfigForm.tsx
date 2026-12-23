@@ -110,6 +110,10 @@ interface ConfigResponse {
   config: SplunkConfig;
 }
 
+/** 409 da API: a política tem passos que o plugin não criou e só troca com confirmação. */
+const needsReplaceConfirmation = (err: unknown): boolean =>
+  (err as { body?: { error?: string } } | null)?.body?.error === "policy_has_custom_steps";
+
 /** Configuração da integração da equipe ativa: conexão, troca da chamada e fallback (rota própria). */
 export function ConfigForm() {
   const navigate = useNavigate();
@@ -309,11 +313,30 @@ export function ConfigForm() {
         },
       });
       setValues({ ...values, escalationPolicy: slug });
-    } catch {
+      setConfirmingApply(false);
+    } catch (err) {
       // erro exibido pelo toast do host
+      if (!confirmReplace && needsReplaceConfirmation(err)) await confirmAdoptedPolicy();
+      else setConfirmingApply(false);
     } finally {
       setPolicyBusy(false);
-      setConfirmingApply(false);
+    }
+  };
+
+  /**
+   * Criar encontrou no Splunk uma política de mesmo nome: o servidor a adotou e gravou o slug. Relê a
+   * configuração (senão o Salvar apagaria o slug) e pede a confirmação para substituir os passos.
+   */
+  const confirmAdoptedPolicy = async () => {
+    try {
+      const fresh = await api.get<ConfigResponse>(apiPath("/config"));
+      const { escalationPolicy } = fresh.config;
+      if (!escalationPolicy) return;
+      setLoaded(fresh);
+      setValues((current) => current && { ...current, escalationPolicy });
+      setConfirmingApply(true);
+    } catch {
+      // sem a releitura fica como estava; recarregar a tela mostra a política adotada
     }
   };
 
