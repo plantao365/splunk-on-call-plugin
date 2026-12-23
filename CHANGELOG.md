@@ -1,3 +1,8 @@
+# [v2.3.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v2.2.3...v2.3.0) (2026-12-23)
+
+## ✨ New Features
+- [`319b749`](https://github.com/plantao365/splunk-on-call-plugin/commit/319b749)  feat(web): configuração vira assistente com revisão e ativação em um clique
+
 # [v2.2.3](https://github.com/plantao365/splunk-on-call-plugin/compare/v2.2.2...v2.2.3) (2026-12-23)
 
 ## 🐛 Bug Fixes
