@@ -569,6 +569,35 @@ describe('time e política no Splunk', () => {
     expect((screen.getByLabelText(/^Política de escalonamento/) as HTMLInputElement).value).toBe('pol-novo');
   });
 
+  it('política adotada com passos manuais: pede confirmação e só então substitui', async () => {
+    const conflict = Object.assign(new Error('A política tem passos que não foram criados pelo plugin.'), {
+      body: { error: 'policy_has_custom_steps' },
+    });
+    const routes: Record<string, unknown> = {
+      ...loadRoutes({ ...WITH_TEAM, baseUsername: 'ana' }),
+      ...teamRoutes,
+      [`POST ${API}/policy`]: conflict,
+    };
+    const host = setupHost(ADMIN, routes);
+    const user = userEvent.setup();
+    renderAt('/ext/splunk-on-call/config?step=team');
+    const create = await screen.findByRole('button', { name: 'Criar política no Splunk' });
+    // O servidor adota a política de mesmo nome e grava o slug antes de responder 409.
+    Object.assign(routes, loadRoutes({ ...WITH_TEAM, baseUsername: 'ana', escalationPolicy: 'pol-adotada' }));
+    await user.click(create);
+
+    expect(await screen.findByText(/Os passos de pol-adotada serão substituídos/)).toBeTruthy();
+    expect((screen.getByLabelText(/^Política de escalonamento/) as HTMLInputElement).value).toBe('pol-adotada');
+
+    routes[`POST ${API}/policy`] = { slug: 'pol-adotada', created: false };
+    await user.click(screen.getByRole('button', { name: 'Substituir' }));
+    await waitFor(() => expect(screen.queryByText(/serão substituídos/)).toBeNull());
+    expect(host.writes()).toEqual([
+      ['POST', `${API}/policy`, { teamSlug: 'team-a', confirmReplace: false }],
+      ['POST', `${API}/policy`, { teamSlug: 'team-a', confirmReplace: true }],
+    ]);
+  });
+
   it('com política: só aplica depois da confirmação; cancelar não envia', async () => {
     const host = setupHost(ADMIN, {
       ...loadRoutes({ ...CONFIGURED, splunkTeamSlug: 'team-a' }),
