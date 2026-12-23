@@ -1,3 +1,8 @@
+# [v2.2.2](https://github.com/plantao365/splunk-on-call-plugin/compare/v2.2.1...v2.2.2) (2026-12-23)
+
+## 🐛 Bug Fixes
+- [`b0f6b29`](https://github.com/plantao365/splunk-on-call-plugin/commit/b0f6b29)  fix(config): pede confirmação quando a política adotada tem passos manuais
+
 # [v2.2.1](https://github.com/plantao365/splunk-on-call-plugin/compare/v2.2.0...v2.2.1) (2026-12-22)
 
 ## 🐛 Bug Fixes
