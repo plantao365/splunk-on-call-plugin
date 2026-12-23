@@ -6,7 +6,10 @@ Troca quem recebe a chamada no Splunk On-Call conforme a escala de plantão publ
 
 > **Status: em desenvolvimento.** Configuração por equipe, leitura periódica da escala e por mudança nela, status e histórico.
 
-![Visão geral do plugin](docs/images/tela-visao-geral.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/tela-visao-geral-dark.png">
+  <img alt="Visão geral do plugin" src="docs/images/tela-visao-geral.png">
+</picture>
 
 ## Requisitos
 
@@ -31,29 +34,77 @@ Limites do Splunk: 2 chamadas por segundo (o plugin espera 550 ms entre chamadas
 
 ## Configuração
 
-Em **Integrações > Splunk** (permissão `splunk-on-call.config:manage`), por equipe. A **Visão geral** guia as etapas, na ordem:
+Em **Integrações > Splunk > Configuração** (permissão `splunk-on-call.config:manage`), por equipe. É um assistente de cinco etapas, todas com **Voltar**, **Sair** e **Salvar e continuar**; a **Visão geral** mostra o que falta em cada uma.
 
-1. **Conexão:** endereço da API, API ID e API key.
-2. **Time e política:** time do Splunk, usuário base (use uma conta de serviço) e **Criar política no Splunk**.
-3. **Rotação:** horários do plantão (lidos da escala) e modo de chamada: só plantão, plantão e horário comercial, ou policy única.
-4. **Sincronização:** janela de leitura (até 365 dias), lotes de agendamento e frequência. A frequência liga/desliga e ajusta, por equipe, a releitura periódica (15 a 1440 min, padrão 360), a nova tentativa após falha (5 a 1440 min, padrão 60) e a espera de equipe sem turnos publicados (15 a 1440 min, padrão 360). Com a releitura desligada, só mudança na escala e **Sincronizar agora** atualizam o Splunk, e o alerta de sincronização parada fica desligado para a equipe.
-5. **Escalonamento:** atraso do fallback (0 a 1440 min), membros do fallback e, para o turno em que o fallback é o próprio plantonista, quem recebe a segunda chamada no lugar dele: o próximo membro da lista de fallback ou o gestor (membro da equipe). O plugin troca o fallback só naquele turno, por override.
-6. **Membros:** vínculo de cada membro com o Splunk, pelo e-mail, e convites.
-7. Marque **Integração ativa** em Conexão e use **Sincronizar agora**.
+**1. Conexão:** endereço da API, API ID e API key, com **Testar conexão**.
 
-![Configuração: time e política](docs/images/tela-config-time-politica.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/tela-config-conexao-dark.png">
+  <img alt="Etapa Conexão" src="docs/images/tela-config-conexao.png">
+</picture>
 
-![Membros no Splunk](docs/images/tela-membros.png)
+**2. Time e pessoas:** time do Splunk, usuário base (use uma conta de serviço) e quem da equipe já tem conta no Splunk, com o convite ali mesmo.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/tela-config-time-dark.png">
+  <img alt="Etapa Time e pessoas" src="docs/images/tela-config-time.png">
+</picture>
+
+**3. Escalonamento:** atraso do fallback (0 a 1440 min), membros do fallback e, para o turno em que o fallback é o próprio plantonista, quem recebe a segunda chamada no lugar dele: o próximo membro da lista de fallback ou o gestor. O plugin troca o fallback só naquele turno, por override.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/tela-config-escalonamento-dark.png">
+  <img alt="Etapa Escalonamento" src="docs/images/tela-config-escalonamento.png">
+</picture>
+
+**4. Modo de chamada:** horários do plantão (lidos da escala), modo (só plantão, plantão e horário comercial, ou policy única), rotação com as pessoas e prévia da semana. Antes da primeira ativação a tela sugere a policy única.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/tela-config-modo-dark.png">
+  <img alt="Etapa Modo de chamada" src="docs/images/tela-config-modo.png">
+</picture>
+
+**5. Revisar e ativar:** resumo das etapas e o botão **Ativar integração** (depois de ativa, **Aplicar no Splunk**). Ele cria ou atualiza a rotação e a política, aplica o modo de chamada, ativa a integração, liga a routing key e sincroniza, com o resultado de cada item.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/tela-config-revisao-dark.png">
+  <img alt="Etapa Revisar e ativar" src="docs/images/tela-config-revisao.png">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/tela-config-ativacao-dark.png">
+  <img alt="Resultado da ativação, item a item" src="docs/images/tela-config-ativacao.png">
+</picture>
+
+**Ajustes avançados** (no menu das etapas): janela de leitura (até 365 dias), lotes de agendamento, releitura periódica (15 a 1440 min, padrão 360), nova tentativa após falha (5 a 1440 min, padrão 60), espera de equipe sem turnos publicados (15 a 1440 min, padrão 360) e horário da troca no Splunk. Com a releitura desligada, só mudança na escala e **Sincronizar agora** atualizam o Splunk, e o alerta de sincronização parada fica desligado para a equipe. Os padrões servem para começar.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/tela-config-ajustes-dark.png">
+  <img alt="Ajustes avançados" src="docs/images/tela-config-ajustes.png">
+</picture>
+
+A aba **Membros** mostra o vínculo de cada membro com o Splunk, pelo e-mail, e os convites.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/tela-membros-dark.png">
+  <img alt="Membros no Splunk" src="docs/images/tela-membros.png">
+</picture>
 
 Quando a sincronização falha ou fica parcial, os membros de fallback recebem e-mail (uma vez por dia por pessoa). Quando não há nenhum turno publicado, o plugin esvazia a cobertura no Splunk, para não acionar ninguém sem escala. Cada execução fica em **Histórico**.
 
 A **Visão geral** mostra a **Fila de sincronização**: só o que ainda não terminou, com o pedido **Pendente** (mudança na escala aguardando o intervalo de 2 minutos; mostra quando foi criado e o início previsto) e a execução **Processando**. Quando a execução termina, a linha sai da fila e o resultado vai para o Histórico.
 
-![Fila de sincronização](docs/images/tela-fila-sincronizacao.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/tela-fila-sincronizacao-dark.png">
+  <img alt="Fila de sincronização" src="docs/images/tela-fila-sincronizacao.png">
+</picture>
 
 Sem pedido nem execução em andamento, a fila mostra "Nada aguardando". Detalhes na [wiki](https://github.com/plantao365/splunk-on-call-plugin/wiki/Telas-e-permissoes#fila-de-sincronização).
 
-![Histórico de sincronizações](docs/images/tela-historico.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/tela-historico-dark.png">
+  <img alt="Histórico de sincronizações" src="docs/images/tela-historico.png">
+</picture>
 
 ### Opcionais
 
