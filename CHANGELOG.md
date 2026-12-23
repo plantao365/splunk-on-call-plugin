@@ -1,3 +1,8 @@
+# [v2.2.3](https://github.com/plantao365/splunk-on-call-plugin/compare/v2.2.2...v2.2.3) (2026-12-23)
+
+## 🐛 Bug Fixes
+- [`21333f4`](https://github.com/plantao365/splunk-on-call-plugin/commit/21333f4)  fix(web): status da rotação igual na Configuração e na Visão geral
+
 # [v2.2.2](https://github.com/plantao365/splunk-on-call-plugin/compare/v2.2.1...v2.2.2) (2026-12-23)
 
 ## 🐛 Bug Fixes
