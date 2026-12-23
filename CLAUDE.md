@@ -41,8 +41,8 @@ Tela Membros (`MembersPage.tsx`) foi entregue fora do padrão e corrigida depois
 
 ## Navegação: um único item de menu
 
-- `nav` registra **um** item (grupo Integrações). Tudo o mais é aba de `SplunkPage` (`?tab=overview|config|members|reminders|history`); a Configuração tem etapas (`?step=conn|team|rot|sync|esc`). Paths só em `web/paths.ts` (`tabPath()`); nunca monte URL à mão.
-- Aba de listagem (Membros, Avisos, Histórico) não tem Salvar; formulário e detalhe têm rota própria (`reminders/new`, `reminders/:key`, `history/:id`) e voltam para a aba de origem. Só etapas de formulário da Configuração têm `FormActions`.
+- `nav` registra **um** item (grupo Integrações). Tudo o mais é aba de `SplunkPage` (`?tab=overview|config|members|reminders|history`); a Configuração é um assistente (`?step=conn|team|esc|rot|review`, mais `sync` para os ajustes avançados); o status de cada etapa vem só de `web/setup-status.ts`. Paths só em `web/paths.ts` (`tabPath()`); nunca monte URL à mão.
+- Aba de listagem (Membros, Avisos, Histórico) não tem Salvar; formulário e detalhe têm rota própria (`reminders/new`, `reminders/:key`, `history/:id`) e voltam para a aba de origem. As etapas da Configuração têm a mesma barra: Voltar, Sair e Salvar e continuar; a última é Revisar e ativar.
 - Dado de configuração única (ex.: time do Splunk) é escolhido em um só lugar; as outras telas leem e linkam para a etapa.
 - Rota renomeada entra como redirect em `index.tsx` (`config`, `members`, `rotation`, `reminders`, `history` já redirecionam), por causa de links de e-mail e favoritos.
 - O mockup aprovado está em `docs/mockups/navegacao-item-unico.html`.

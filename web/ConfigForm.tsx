@@ -3,7 +3,6 @@ import { useNavigate, useSearchParams } from "react-router";
 import {
   api,
   ConfirmDialog,
-  FormActions,
   FormSection,
   PageHeader,
   toast,
@@ -13,7 +12,11 @@ import { InfoHint } from "./InfoHint";
 import { RotationStep } from "./RotationStep";
 import { RoutingKeyOverride, RoutingKeyRow } from "./RoutingKeyField";
 import { StateRow } from "./StateRow";
-import { rotationStep } from "./setup-texts";
+import { applyCallMode, APPLY_EFFECT, callModeOf } from "./call-mode";
+import { ReviewStep } from "./ReviewStep";
+import { stepStatus } from "./setup-status";
+import { SETUP_TEXTS } from "./setup-texts";
+import { TeamPeople } from "./TeamPeople";
 import { SplunkTeamPicker } from "./SplunkTeamPicker";
 import {
   apiPath,
@@ -31,10 +34,12 @@ import {
   syncScheduleSummary,
   MAX_OFFSET_MINUTES,
   FORM_SECRET_FIELDS,
+  payloadOf,
   SECRET_LABEL,
   SPLUNK_PATH,
   valuesFrom,
   validateConfig,
+  type CallMode,
   type ConfigErrors,
   type ConfigStep,
   type ConfigValues,
@@ -45,13 +50,9 @@ import {
   type TeamUser,
 } from "./types";
 
-const STEPS: { id: ConfigStep; label: string }[] = [
-  { id: "conn", label: "Conexão" },
-  { id: "team", label: "Time e política" },
-  { id: "rot", label: "Rotação" },
-  { id: "sync", label: "Sincronização" },
-  { id: "esc", label: "Escalonamento" },
-];
+type WizardStep = Exclude<ConfigStep, "sync">;
+
+const STEPS: WizardStep[] = ["conn", "team", "esc", "rot", "review"];
 /** Etapa de cada campo, na ordem do setup (a primeira com erro é aberta ao salvar). */
 const STEP_OF_FIELD: Partial<Record<keyof ConfigValues, ConfigStep>> = {
   apiUrl: "conn",
@@ -59,7 +60,7 @@ const STEP_OF_FIELD: Partial<Record<keyof ConfigValues, ConfigStep>> = {
   apiKey: "conn",
   baseUsername: "team",
   escalationPolicy: "team",
-  handoffMinutes: "esc",
+  handoffMinutes: "sync",
   horizonDays: "sync",
   batchDays: "sync",
   refreshIntervalMinutes: "sync",
@@ -92,35 +93,17 @@ const SECRET_HELP: Record<
   },
 };
 
-/** Etapa pronta (ponto verde) ou com pendência (ponto âmbar) no menu lateral. */
-function stepOk(id: ConfigStep, c: SplunkConfig): boolean {
-  switch (id) {
-    case "conn":
-      return c.secrets.apiId.set && c.secrets.apiKey.set;
-    case "team":
-      return c.escalationPolicy !== "" && c.baseUsername !== "" && c.secrets.routingKey.set;
-    case "rot":
-      return rotationStep(c).state === "ok";
-    default:
-      return true;
-  }
-}
-
 interface ConfigResponse {
   available: boolean;
   config: SplunkConfig;
 }
-
-/** 409 da API: a política tem passos que o plugin não criou e só troca com confirmação. */
-const needsReplaceConfirmation = (err: unknown): boolean =>
-  (err as { body?: { error?: string } } | null)?.body?.error === "policy_has_custom_steps";
 
 /** Configuração da integração da equipe ativa: conexão, troca da chamada e fallback (rota própria). */
 export function ConfigForm() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const requested = params.get("step");
-  const step: ConfigStep = STEPS.some((s) => s.id === requested)
+  const step: ConfigStep = [...STEPS, "sync"].includes(requested as ConfigStep)
     ? (requested as ConfigStep)
     : "conn";
   const setStep = (id: ConfigStep) =>
@@ -133,7 +116,6 @@ export function ConfigForm() {
   const [errors, setErrors] = useState<ConfigErrors>({});
   const [busy, setBusy] = useState(false);
   const [policyBusy, setPolicyBusy] = useState(false);
-  const [routingKeyWarning, setRoutingKeyWarning] = useState('');
   const [teamUsers, setTeamUsers] = useState<TeamUser[] | null>(null);
   const [usersError, setUsersError] = useState<string | null>(null);
   const [handoffOpen, setHandoffOpen] = useState(false);
@@ -141,8 +123,9 @@ export function ConfigForm() {
   // Conexão testada com o que está na tela; qualquer edição dela invalida o teste.
   const [tested, setTested] = useState(false);
   const [openHelp, setOpenHelp] = useState<SecretField | null>(null);
-  const [policyName, setPolicyName] = useState("");
-  const [confirmingApply, setConfirmingApply] = useState(false);
+  /** Modo escolhido e ainda não aplicado. */
+  const [picked, setPicked] = useState<CallMode | null>(null);
+  const [confirmingMode, setConfirmingMode] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -230,51 +213,39 @@ export function ConfigForm() {
     setValues({ ...values, ...patch });
   };
 
+  const current = callModeOf(config);
+  // Antes de ativar, a sugestão é a policy única; depois, vale o que está em uso.
+  const mode: CallMode =
+    picked ?? (config.escalationPolicy === "" && current === "oncall" ? "unified" : current);
+  const index = STEPS.indexOf(step as WizardStep);
+  const previous = STEPS[index - 1];
+  const goNext = () => setStep(STEPS[index + 1] ?? "review");
+
+  /** Salva e segue para a próxima etapa (nos ajustes avançados, fica onde está). */
   const save = async () => {
     const found = validateConfig(values, config);
     setErrors(found);
     const failing = Object.keys(found) as (keyof ConfigValues)[];
     if (failing.length > 0) {
-      const first = STEPS.find((s) =>
-        failing.some((f) => STEP_OF_FIELD[f] === s.id),
+      const first = [...STEPS, "sync" as const].find((s) =>
+        failing.some((f) => STEP_OF_FIELD[f] === s),
       );
-      if (first) setStep(first.id);
+      if (first) setStep(first);
       return;
     }
     setBusy(true);
     try {
       const saved = await api.put<{ policy?: { applied: boolean; warning?: string } }>(
         apiPath("/config"),
-        {
-          enabled: values.enabled,
-          handoffOffsetMinutes: handoffOffsetOf(values),
-          horizonDays: Number(values.horizonDays),
-          batchDays: Number(values.batchDays),
-          refreshEnabled: values.refreshEnabled,
-          refreshIntervalMinutes: Number(values.refreshIntervalMinutes),
-          retryEnabled: values.retryEnabled,
-          retryIntervalMinutes: Number(values.retryIntervalMinutes),
-          skippedRetryMinutes: Number(values.skippedRetryMinutes),
-          apiUrl: values.apiUrl.trim(),
-          escalationPolicy: values.escalationPolicy.trim(),
-          baseUsername: values.baseUsername.trim(),
-          fallbackUserIds: values.fallbackUserIds,
-          fallbackDelayMinutes: Number(values.fallbackDelayMinutes),
-          fallbackOnDutyStrategy: values.fallbackOnDutyStrategy,
-          fallbackManagerId: values.fallbackManagerId || null,
-          // Só segue credencial digitada agora; em branco mantém a guardada no servidor.
-          ...Object.fromEntries(
-            FORM_SECRET_FIELDS.filter((f) => values[f].trim()).map((f) => [
-              f,
-              values[f].trim(),
-            ]),
-          ),
-        },
+        payloadOf(values),
         { successMessage: "Configuração salva." },
       );
       // Configuração já salva, mas a política do Splunk não acompanhou: o aviso fica no toast.
       if (saved?.policy?.warning) toast.warning(saved.policy.warning);
-      back();
+      const fresh = await api.get<ConfigResponse>(apiPath("/config")).catch(() => null);
+      if (fresh?.config) setLoaded(fresh);
+      setValues({ ...values, apiId: "", apiKey: "" });
+      if (step !== "sync") goNext();
     } catch {
       // erro exibido pelo toast do host
     } finally {
@@ -282,62 +253,18 @@ export function ConfigForm() {
     }
   };
 
-  /** Cria ou atualiza a política no Splunk com a configuração SALVA; depois relê o slug. */
-  const applyPolicy = async (confirmReplace: boolean) => {
-    setPolicyBusy(true);
+  /** Aplica o modo escolhido; sem política ele fica para a ativação. */
+  const applyMode = async () => {
+    setBusy(true);
     try {
-      setRoutingKeyWarning("");
-      const { slug, routingKey: linkedKey, routingKeyWarning: warning } = await api.post<{
-        slug: string;
-        routingKey?: string | null;
-        routingKeyWarning?: string;
-      }>(
-        apiPath("/policy"),
-        {
-          teamSlug: config.splunkTeamSlug,
-          name: policyName.trim() || undefined,
-          confirmReplace,
-        },
-        {
-          successMessage: config.escalationPolicy
-            ? "Política do Splunk atualizada."
-            : "Política criada no Splunk.",
-        },
-      );
-      setRoutingKeyWarning(warning ?? "");
-      setLoaded({
-        ...loaded,
-        config: {
-          ...config,
-          escalationPolicy: slug,
-          routingKeyLinked: config.routingKeyLinked || typeof linkedKey === "string",
-        },
-      });
-      setValues({ ...values, escalationPolicy: slug });
-      setConfirmingApply(false);
-    } catch (err) {
-      // erro exibido pelo toast do host
-      if (!confirmReplace && needsReplaceConfirmation(err)) await confirmAdoptedPolicy();
-      else setConfirmingApply(false);
-    } finally {
-      setPolicyBusy(false);
-    }
-  };
-
-  /**
-   * Criar encontrou no Splunk uma política de mesmo nome: o servidor a adotou e gravou o slug. Relê a
-   * configuração (senão o Salvar apagaria o slug) e pede a confirmação para substituir os passos.
-   */
-  const confirmAdoptedPolicy = async () => {
-    try {
-      const fresh = await api.get<ConfigResponse>(apiPath("/config"));
-      const { escalationPolicy } = fresh.config;
-      if (!escalationPolicy) return;
-      setLoaded(fresh);
-      setValues((current) => current && { ...current, escalationPolicy });
-      setConfirmingApply(true);
+      await applyCallMode(config, mode, (next) => setLoaded({ ...loaded, config: next }));
+      setPicked(null);
+      goNext();
     } catch {
-      // sem a releitura fica como estava; recarregar a tela mostra a política adotada
+      // erro exibido pelo toast do host
+    } finally {
+      setBusy(false);
+      setConfirmingMode(false);
     }
   };
 
@@ -363,7 +290,6 @@ export function ConfigForm() {
   const canManagePolicy =
     available &&
     config.splunkTeamSlug !== "" &&
-    config.baseUsername !== "" &&
     config.secrets.apiId.set &&
     config.secrets.apiKey.set;
 
@@ -442,6 +368,36 @@ export function ConfigForm() {
     );
   };
 
+  // Credencial nova (ou ainda não salva) precisa passar pelo teste antes de avançar.
+  const untested =
+    step === "conn" &&
+    !tested &&
+    (stepStatus("conn", config).state !== "ok" || values.apiId.trim() !== "" || values.apiKey.trim() !== "");
+  const advanceLabel = config.enabled ? "Salvar e aplicar" : "Salvar e continuar";
+
+  /** Barra de navegação, igual em todas as etapas. Sem `onClick`, o botão principal envia o formulário. */
+  const actions = (primary: { label: string; disabled?: boolean; onClick?: () => void }) => (
+    <div className="ui-actions">
+      {previous && (
+        <button type="button" className="btn" onClick={() => setStep(previous)}>
+          Voltar
+        </button>
+      )}
+      <span className="ui-actions-spacer" />
+      <button type="button" className="btn" onClick={back}>
+        Sair
+      </button>
+      <button
+        type={primary.onClick ? "button" : "submit"}
+        className="btn primary"
+        disabled={busy || primary.disabled}
+        onClick={primary.onClick}
+      >
+        {busy ? "Salvando…" : primary.label}
+      </button>
+    </div>
+  );
+
   return (
     <>
       <PageHeader
@@ -455,33 +411,58 @@ export function ConfigForm() {
         </p>
       )}
       <div className="splunk-config">
-        <nav className="splunk-subnav" aria-label="Etapas da configuração">
-          {STEPS.map((s) => {
-            const ok = stepOk(s.id, config) || (s.id === "conn" && tested);
-            return (
-              <button
-                key={s.id}
-                type="button"
-                className="splunk-subnav-item"
-                aria-current={step === s.id ? "step" : undefined}
-                onClick={() => setStep(s.id)}
-              >
-                <span
-                  className={`splunk-dot${ok ? "" : " splunk-dot--warn"}`}
-                  aria-hidden="true"
-                />
-                {s.label}
-                {!ok && <span className="sr-only"> (pendente)</span>}
-              </button>
-            );
-          })}
-        </nav>
-        {step === "rot" ? (
+        <div>
+          <nav className="splunk-subnav" aria-label="Etapas da configuração">
+            {STEPS.map((id, i) => {
+              const state = id === "conn" && tested ? "ok" : stepStatus(id, config).state;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className="splunk-subnav-item"
+                  aria-current={step === id ? "step" : undefined}
+                  onClick={() => setStep(id)}
+                >
+                  <span className={`splunk-num splunk-num--${state}`} aria-hidden="true">
+                    {state === "ok" ? "✓" : state === "warn" ? "!" : i + 1}
+                  </span>
+                  {SETUP_TEXTS.titles[id]}
+                  {state !== "ok" && (
+                    <span className="sr-only"> ({SETUP_TEXTS.stateLabel[state].toLowerCase()})</span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+          <button type="button" className="btn sm splunk-advanced-link" onClick={() => setStep("sync")}>
+            Ajustes avançados
+          </button>
+        </div>
+        {step === "review" ? (
+          <div className="splunk-config-body">
+            <ReviewStep
+              config={config}
+              mode={mode}
+              onChange={(next) => {
+                setLoaded({ ...loaded, config: next });
+                setValues((v) => v && { ...v, enabled: next.enabled, escalationPolicy: next.escalationPolicy });
+              }}
+              onEdit={setStep}
+              onBack={() => setStep("rot")}
+            />
+          </div>
+        ) : step === "rot" ? (
           <div className="splunk-config-body">
             <RotationStep
               config={config}
+              selected={mode}
+              onSelect={setPicked}
               onChange={(next) => setLoaded({ ...loaded, config: next })}
             />
+            {actions({
+              label: advanceLabel,
+              onClick: () => (config.escalationPolicy && mode !== current ? setConfirmingMode(true) : goNext()),
+            })}
           </div>
         ) : (
           <form
@@ -524,31 +505,16 @@ export function ConfigForm() {
                     </div>
                   </div>
                 </FormSection>
-                <FormSection title="Ativação">
-                  <label className="ui-choice">
-                    <input
-                      type="checkbox"
-                      checked={values.enabled}
-                      onChange={(e) => set({ enabled: e.target.checked })}
-                    />
-                    Integração ativa para esta equipe
-                  </label>
-                </FormSection>
               </>
             )}
             {step === "team" && (
               <>
                 <FormSection
-                  title="Estado da integração"
-                  description="O plugin cria e mantém a política: usuário base no primeiro passo, fallback no seguinte."
+                  title="Time do Splunk"
+                  description="Onde a política e a rotação serão criadas."
                 >
                   {!(config.secrets.apiId.set && config.secrets.apiKey.set) ? (
-                    <p className="muted">
-                      A política é criada pelo plugin, você não precisa criá-la
-                      no Splunk. Salve a conexão (API ID e API key), escolha o
-                      time e o usuário base e clique em "Criar política no
-                      Splunk": o plugin cria e guarda o slug sozinho.
-                    </p>
+                    <p className="muted">Salve a conexão (API ID e API key) para escolher o time.</p>
                   ) : (
                     <div className="splunk-rows">
                       <SplunkTeamPicker
@@ -561,49 +527,6 @@ export function ConfigForm() {
                           })
                         }
                       />
-                      {canManagePolicy && config.escalationPolicy && (
-                        <StateRow
-                          label="Política"
-                          tag="Criada"
-                          action={
-                            <button
-                              type="button"
-                              className="btn sm"
-                              disabled={policyBusy}
-                              onClick={() => setConfirmingApply(true)}
-                            >
-                              Reaplicar passos
-                            </button>
-                          }
-                        >
-                          <span className="splunk-mono">{config.escalationPolicy}</span>
-                        </StateRow>
-                      )}
-                      {canManagePolicy && !config.escalationPolicy && (
-                        <StateRow
-                          label="Política"
-                          tag="Não criada"
-                          tone="warn"
-                          action={
-                            <button
-                              type="button"
-                              className="btn sm"
-                              disabled={policyBusy}
-                              onClick={() => void applyPolicy(false)}
-                            >
-                              Criar política no Splunk
-                            </button>
-                          }
-                        >
-                          <input
-                            type="text"
-                            aria-label="Nome da política"
-                            placeholder="Plantão365 - nome da equipe"
-                            value={policyName}
-                            onChange={(e) => setPolicyName(e.target.value)}
-                          />
-                        </StateRow>
-                      )}
                       {config.escalationPolicy && (
                         <RoutingKeyRow
                           config={config}
@@ -612,20 +535,8 @@ export function ConfigForm() {
                       )}
                     </div>
                   )}
-                  {config.secrets.apiId.set &&
-                    config.secrets.apiKey.set &&
-                    !canManagePolicy && (
-                      <p className="muted">
-                        Escolha o time e o usuário base para criar a política.
-                      </p>
-                    )}
                   {config.splunkTeamSlug === "" && fieldError("baseUsername")}
                   {fieldError("escalationPolicy")}
-                  {routingKeyWarning && (
-                    <p className="muted" role="status">
-                      {routingKeyWarning}
-                    </p>
-                  )}
                 </FormSection>
                 {config.secrets.apiId.set &&
                   config.secrets.apiKey.set &&
@@ -670,6 +581,7 @@ export function ConfigForm() {
                       </div>
                     </FormSection>
                   )}
+                {canManagePolicy && <TeamPeople key={config.splunkTeamSlug} />}
                 <details className="ui-section splunk-advanced">
                   <summary>Avançado: usar uma política que já existe</summary>
                   <div className="splunk-advanced-body">
@@ -826,6 +738,66 @@ export function ConfigForm() {
                     </p>
                   )}
                 </FormSection>
+                <details
+                  open={
+                    handoffOpen ||
+                    config.handoffOffsetMinutes !== 0 ||
+                    Boolean(errors.handoffMinutes)
+                  }
+                  onToggle={(e) => setHandoffOpen(e.currentTarget.open)}
+                >
+                  <summary>Avançado: horário da troca no Splunk</summary>
+                  <FormSection
+                    title="Horário da troca no Splunk"
+                    description="Por padrão a chamada troca exatamente no início do plantão. Ajuste só se precisar antecipar ou atrasar a troca no Splunk. Não envia e-mail: para avisar as pessoas, use a aba Avisos."
+                  >
+                    <div className="ui-fields">
+                      <label className="ui-field">
+                        Momento da troca
+                        <select
+                          value={values.handoffDirection}
+                          onChange={(e) =>
+                            set({
+                              handoffDirection: e.target
+                                .value as HandoffDirection,
+                            })
+                          }
+                        >
+                          {(
+                            Object.keys(
+                              HANDOFF_DIRECTION_LABEL,
+                            ) as HandoffDirection[]
+                          ).map((d) => (
+                            <option key={d} value={d}>
+                              {HANDOFF_DIRECTION_LABEL[d]}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="ui-field">
+                        Minutos de diferença
+                        <input
+                          type="number"
+                          min={0}
+                          max={MAX_OFFSET_MINUTES}
+                          value={values.handoffMinutes}
+                          aria-invalid={
+                            errors.handoffMinutes ? true : undefined
+                          }
+                          onChange={(e) =>
+                            set({ handoffMinutes: e.target.value })
+                          }
+                        />
+                        {fieldError("handoffMinutes")}
+                      </label>
+                      <p className="ui-field ui-field--wide muted">
+                        Hoje: a chamada troca{" "}
+                        {handoffText(handoffOffsetOf(values))}. O fim de cada
+                        plantão acompanha a mesma diferença.
+                      </p>
+                    </div>
+                  </FormSection>
+                </details>
               </>
             )}
             {step === "esc" && (
@@ -925,84 +897,24 @@ export function ConfigForm() {
                     </label>
                   </div>
                 </FormSection>
-                <details
-                  open={
-                    handoffOpen ||
-                    config.handoffOffsetMinutes !== 0 ||
-                    Boolean(errors.handoffMinutes)
-                  }
-                  onToggle={(e) => setHandoffOpen(e.currentTarget.open)}
-                >
-                  <summary>Avançado: horário da troca no Splunk</summary>
-                  <FormSection
-                    title="Horário da troca no Splunk"
-                    description="Por padrão a chamada troca exatamente no início do plantão. Ajuste só se precisar antecipar ou atrasar a troca no Splunk. Não envia e-mail: para avisar as pessoas, use a aba Avisos."
-                  >
-                    <div className="ui-fields">
-                      <label className="ui-field">
-                        Momento da troca
-                        <select
-                          value={values.handoffDirection}
-                          onChange={(e) =>
-                            set({
-                              handoffDirection: e.target
-                                .value as HandoffDirection,
-                            })
-                          }
-                        >
-                          {(
-                            Object.keys(
-                              HANDOFF_DIRECTION_LABEL,
-                            ) as HandoffDirection[]
-                          ).map((d) => (
-                            <option key={d} value={d}>
-                              {HANDOFF_DIRECTION_LABEL[d]}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="ui-field">
-                        Minutos de diferença
-                        <input
-                          type="number"
-                          min={0}
-                          max={MAX_OFFSET_MINUTES}
-                          value={values.handoffMinutes}
-                          aria-invalid={
-                            errors.handoffMinutes ? true : undefined
-                          }
-                          onChange={(e) =>
-                            set({ handoffMinutes: e.target.value })
-                          }
-                        />
-                        {fieldError("handoffMinutes")}
-                      </label>
-                      <p className="ui-field ui-field--wide muted">
-                        Hoje: a chamada troca{" "}
-                        {handoffText(handoffOffsetOf(values))}. O fim de cada
-                        plantão acompanha a mesma diferença.
-                      </p>
-                    </div>
-                  </FormSection>
-                </details>
               </>
             )}
-            <FormActions
-              busy={busy}
-              saveDisabled={!available}
-              onCancel={back}
-            />
+            {actions(
+              step === "sync"
+                ? { label: "Salvar", disabled: !available }
+                : { label: advanceLabel, disabled: !available || untested },
+            )}
           </form>
         )}
       </div>
-      {confirmingApply && (
+      {confirmingMode && (
         <ConfirmDialog
-          title="Substituir os passos da política?"
-          message={`Os passos de ${config.escalationPolicy} serão substituídos: usuário base no primeiro passo e o fallback no seguinte. Passos criados à mão no Splunk serão perdidos.`}
-          confirmLabel="Substituir"
-          busy={policyBusy}
-          onConfirm={() => void applyPolicy(true)}
-          onCancel={() => setConfirmingApply(false)}
+          title="Aplicar o modo de chamada?"
+          message={APPLY_EFFECT[mode]}
+          confirmLabel="Aplicar"
+          busy={busy}
+          onConfirm={() => void applyMode()}
+          onCancel={() => setConfirmingMode(false)}
         />
       )}
     </>

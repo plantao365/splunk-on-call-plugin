@@ -183,26 +183,16 @@ describe('etapa Rotação', () => {
     expect(screen.queryByLabelText('Routing key')).toBeNull();
   });
 
-  const rotationDot = async () =>
-    (await screen.findByRole('button', { name: /^Rotação/ })).querySelector('.splunk-dot')!.className;
-
-  it('menu: rotação não criada não fica marcada como pronta', async () => {
-    setupHost({ [`GET ${API}/config`]: { available: true, config: CONFIG } });
+  it('menu: etapa sem time escolhido fica pendente', async () => {
+    setupHost({ [`GET ${API}/config`]: { available: true, config: { ...CONFIG, splunkTeamSlug: '' } } });
     renderRotation();
-    expect(await rotationDot()).toContain('splunk-dot--warn');
-  });
-
-  it('menu: rotação criada e em dia fica pronta', async () => {
-    setupHost({ [`GET ${API}/config`]: { available: true, config: { ...CONFIG, rotationSlug: 'rtg-1' } } });
-    renderRotation();
-    expect(await rotationDot()).not.toContain('splunk-dot--warn');
+    expect((await screen.findByRole('button', { name: /^Modo de chamada/ })).textContent).toContain('(pendente)');
   });
 
   it('avisa que a cobertura foi esvaziada por falta de plantão publicado', async () => {
     setupHost({ [`GET ${API}/config`]: { available: true, config: { ...CONFIG, coverageReleased: true } } });
     renderRotation();
     expect((await screen.findByRole('alert')).textContent).toContain('Sem plantão publicado');
-    expect(await rotationDot()).toContain('splunk-dot--warn');
   });
 
   it('avisa que a rotação do Splunk ficou desatualizada (sem atualização pela API)', async () => {
@@ -244,15 +234,15 @@ describe('etapa Rotação', () => {
 });
 
 describe('etapa Rotação: modo de chamada', () => {
-  it('só plantão em uso: nada a aplicar até escolher outro modo', async () => {
-    setupHost({ [`GET ${API}/config`]: { available: true, config: CONFIG } });
+  it('escolher outro modo não grava antes do botão de avançar', async () => {
+    const host = setupHost({ [`GET ${API}/config`]: { available: true, config: CONFIG } });
     const user = userEvent.setup();
     renderRotation();
     await screen.findByRole('radio', { name: /Só plantão/ });
     expect((screen.getByRole('radio', { name: /Só plantão/ }) as HTMLInputElement).checked).toBe(true);
-    expect(screen.queryByRole('button', { name: 'Aplicar modo' })).toBeNull();
     await user.click(screen.getByRole('radio', { name: /Plantão e horário comercial/ }));
-    expect(screen.getByRole('button', { name: 'Aplicar modo' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Salvar e aplicar' })).toBeTruthy();
+    expect(host.writes()).toEqual([]);
   });
 
   it('escolher não grava: só aplica depois de confirmar o efeito', async () => {
@@ -263,10 +253,12 @@ describe('etapa Rotação: modo de chamada', () => {
     const user = userEvent.setup();
     renderRotation();
     await user.click(await screen.findByRole('radio', { name: /Plantão e horário comercial/ }));
-    await user.click(screen.getByRole('button', { name: 'Aplicar modo' }));
+    await user.click(screen.getByRole('button', { name: 'Salvar e aplicar' }));
     expect(host.writes()).toHaveLength(0);
     expect(screen.getByRole('dialog').textContent).toContain('a routing key vira sozinha na troca de horário');
     await user.click(screen.getByRole('button', { name: 'Aplicar' }));
+    await screen.findByRole('button', { name: 'Aplicar no Splunk' });
+    await user.click(screen.getByRole('button', { name: 'Voltar' }));
     expect(await screen.findByText(/Horário comercial ligado \(pol-comercial\)\. Agora vale horário comercial \(time todo\)/)).toBeTruthy();
     expect(host.writes()).toEqual([['PUT', `${API}/business-hours`, { enabled: true }]]);
   });
@@ -294,8 +286,10 @@ describe('etapa Rotação: modo de chamada', () => {
     const user = userEvent.setup();
     renderRotation();
     await user.click(await screen.findByRole('radio', { name: /Só plantão/ }));
-    await user.click(screen.getByRole('button', { name: 'Aplicar modo' }));
+    await user.click(screen.getByRole('button', { name: 'Salvar e aplicar' }));
     await user.click(screen.getByRole('button', { name: 'Aplicar' }));
+    await screen.findByRole('button', { name: 'Aplicar no Splunk' });
+    await user.click(screen.getByRole('button', { name: 'Voltar' }));
     await waitFor(() => expect(host.writes()).toHaveLength(1));
     expect(host.writes()[0]).toEqual(['PUT', `${API}/business-hours`, { enabled: false }]);
     expect((await screen.findByText('Em uso')).closest('.splunk-mode')?.textContent).toContain('Só plantão');
@@ -310,8 +304,10 @@ describe('etapa Rotação: modo de chamada', () => {
     const user = userEvent.setup();
     renderRotation();
     await user.click(await screen.findByRole('radio', { name: /Policy única/ }));
-    await user.click(screen.getByRole('button', { name: 'Aplicar modo' }));
+    await user.click(screen.getByRole('button', { name: 'Salvar e aplicar' }));
     await user.click(screen.getByRole('button', { name: 'Aplicar' }));
+    await screen.findByRole('button', { name: 'Aplicar no Splunk' });
+    await user.click(screen.getByRole('button', { name: 'Voltar' }));
     expect(await screen.findByText('Obrigatória na policy única.')).toBeTruthy();
     expect(host.writes()).toEqual([['PUT', `${API}/unified-policy`, { enabled: true }]]);
     const people = screen.getByRole('switch', { name: /Mostrar as pessoas na rotação/ }) as HTMLInputElement;
@@ -328,8 +324,10 @@ describe('etapa Rotação: modo de chamada', () => {
     const user = userEvent.setup();
     renderRotation();
     await user.click(await screen.findByRole('radio', { name: /Plantão e horário comercial/ }));
-    await user.click(screen.getByRole('button', { name: 'Aplicar modo' }));
+    await user.click(screen.getByRole('button', { name: 'Salvar e aplicar' }));
     await user.click(screen.getByRole('button', { name: 'Aplicar' }));
+    await screen.findByRole('button', { name: 'Aplicar no Splunk' });
+    await user.click(screen.getByRole('button', { name: 'Voltar' }));
     await waitFor(() => expect(host.writes()).toHaveLength(2));
     expect(host.writes()).toEqual([
       ['PUT', `${API}/unified-policy`, { enabled: false }],
@@ -338,17 +336,21 @@ describe('etapa Rotação: modo de chamada', () => {
     expect(await screen.findByText(/Horário comercial ligado \(pol-comercial\)/)).toBeTruthy();
   });
 
-  it('sem política do plantão pede para criá-la antes', async () => {
-    setupHost({ [`GET ${API}/config`]: { available: true, config: { ...CONFIG, escalationPolicy: '' } } });
+  it('sem política ainda: o modo é escolhido aqui e aplicado na ativação', async () => {
+    const host = setupHost({ [`GET ${API}/config`]: { available: true, config: { ...CONFIG, escalationPolicy: '', enabled: false } } });
+    const user = userEvent.setup();
     renderRotation();
-    expect(await screen.findByText(/Crie a política do plantão em/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Aplicar modo' })).toBeNull();
+    expect(await screen.findByText(/aplicado quando a integração for ativada/)).toBeTruthy();
+    expect((screen.getByRole('radio', { name: /Policy única/ }) as HTMLInputElement).checked).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Salvar e continuar' }));
+    expect(await screen.findByRole('button', { name: 'Ativar integração' })).toBeTruthy();
+    expect(host.writes()).toEqual([]);
   });
 });
 
 const renderTeamStep = () => renderPage('/ext/splunk-on-call/config?step=team', <ConfigForm />);
 
-describe('etapa Time e política: routing key', () => {
+describe('etapa Time e pessoas: routing key', () => {
   const withPolicy = (routingKey: { set: boolean; hint: string | null }) => ({
     ...CONFIG,
     escalationPolicy: 'pol-1',
@@ -391,7 +393,7 @@ describe('etapa Time e política: routing key', () => {
   it('sem política criada o campo não aparece', async () => {
     setupHost({ [`GET ${API}/config`]: { available: true, config: { ...CONFIG, escalationPolicy: '' } } });
     renderTeamStep();
-    await screen.findByRole('button', { name: 'Criar política no Splunk' });
+    await screen.findByText('Time A');
     expect(screen.queryByLabelText('Routing key')).toBeNull();
   });
 });
@@ -635,7 +637,7 @@ describe('menu lateral da configuração', () => {
       [`GET ${API}/config`]: { available: true, config: { ...CONFIG, escalationPolicy: '', baseUsername: '' } },
     });
     renderRotation();
-    expect(await screen.findByRole('button', { name: /Time e política\s*\(pendente\)/ })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /Time e pessoas\s*\(pendente\)/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /^Conexão$/ })).toBeTruthy();
   });
 });

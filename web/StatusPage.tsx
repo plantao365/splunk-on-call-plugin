@@ -17,7 +17,8 @@ import {
   type SplunkConfig,
   type SplunkStatus,
 } from './types';
-import { rotationStep, SETUP_TEXTS as T, type StepState } from './setup-texts';
+import { stepStatus } from './setup-status';
+import { SETUP_TEXTS as T, type StepState } from './setup-texts';
 
 /** Intervalo de atualização da fila enquanto há atividade. */
 const QUEUE_POLL_MS = 5000;
@@ -28,7 +29,7 @@ interface TestResult {
 }
 
 interface SetupStep {
-  id: ConfigStep | 'activation';
+  id: ConfigStep;
   title: string;
   state: StepState;
   detail: string;
@@ -37,51 +38,12 @@ interface SetupStep {
 
 /** Etapas da preparação, na ordem em que a configuração é feita; a ativação fecha a lista. */
 export function setupSteps(config: SplunkConfig): SetupStep[] {
-  const connected = config.apiUrl !== '' && config.secrets.apiId.set && config.secrets.apiKey.set;
-  const policyReady = config.splunkTeamSlug !== '' && config.baseUsername !== '' && config.escalationPolicy !== '';
-  const fallbacks = config.fallbackUserIds.length;
-  return [
-    {
-      id: 'conn',
-      title: T.titles.conn,
-      state: connected ? 'ok' : 'todo',
-      detail: connected ? T.details.connOk : T.details.connTodo,
-      to: tabPath('config', 'conn'),
-    },
-    {
-      id: 'team',
-      title: T.titles.team,
-      state: !policyReady ? 'todo' : config.routingKeyLinked ? 'ok' : config.enabled ? 'warn' : 'todo',
-      detail: !policyReady
-        ? T.details.teamTodo
-        : config.routingKeyLinked
-          ? T.details.teamOk(config.splunkTeamName)
-          : config.enabled
-            ? T.details.teamNoKey(config.splunkTeamName)
-            : T.details.teamKeyPending(config.splunkTeamName),
-      to: tabPath('config', 'team'),
-    },
-    {
-      id: 'rot',
-      title: T.titles.rot,
-      ...rotationStep(config),
-      to: tabPath('config', 'rot'),
-    },
-    {
-      id: 'esc',
-      title: T.titles.esc,
-      state: fallbacks > 0 ? 'ok' : 'todo',
-      detail: fallbacks > 0 ? T.details.escOk(fallbacks, config.fallbackDelayMinutes) : T.details.escTodo,
-      to: tabPath('config', 'esc'),
-    },
-    {
-      id: 'activation',
-      title: T.titles.activation,
-      state: config.enabled ? 'ok' : 'todo',
-      detail: config.enabled ? T.details.activationOk : T.details.activationTodo,
-      to: tabPath('config', 'conn'),
-    },
-  ];
+  return (['conn', 'team', 'esc', 'rot', 'review'] as const).map((id) => ({
+    id,
+    title: T.titles[id],
+    ...stepStatus(id, config),
+    to: tabPath('config', id),
+  }));
 }
 
 /** Visão geral: resultado da última troca, preparação da integração e ações manuais. */

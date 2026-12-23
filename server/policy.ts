@@ -211,12 +211,12 @@ export async function reapplyPolicyOnConfigSave(
       applied: false,
       warning:
         result.status === 409
-          ? 'Configuração salva, mas a política do Splunk tem passos que o plugin não criou. Use "Aplicar política" na tela Rotação para substituí-los.'
+          ? 'Configuração salva, mas a política do Splunk tem passos que o plugin não criou. Para substituí-los, use "Aplicar no Splunk" na etapa Revisar e ativar.'
           : `Configuração salva, mas a política do Splunk não foi atualizada: ${result.message}`,
     };
   } catch (err) {
     deps.logger.warn({ teamId, err }, 'Falha ao reaplicar a política ao salvar a configuração');
-    return { applied: false, warning: 'Configuração salva, mas não foi possível atualizar a política no Splunk. Use "Aplicar política".' };
+    return { applied: false, warning: 'Configuração salva, mas não foi possível atualizar a política no Splunk. Use "Aplicar no Splunk" na etapa Revisar e ativar.' };
   }
 }
 

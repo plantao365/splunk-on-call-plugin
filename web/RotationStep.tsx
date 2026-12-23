@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { api, ConfirmDialog, FormSection } from '@plantao365/web-sdk';
+import { api, FormSection } from '@plantao365/web-sdk';
+import { callModeOf, putBusiness } from './call-mode';
 import { InfoHint } from './InfoHint';
 import { RotationPreview } from './RotationPreview';
 import { SETUP_TEXTS } from './setup-texts';
@@ -66,29 +67,21 @@ const CALL_MODES: { id: CallMode; label: string; hint: string; help?: ModeHelp }
   },
 ];
 
-const APPLY_EFFECT: Record<CallMode, string> = {
-  oncall: 'A routing key passa a apontar sempre para a política do plantão.',
-  business:
-    'O time todo passa a tocar no expediente e a routing key vira sozinha na troca de horário (conferida a cada minuto).',
-  unified:
-    'A rotação é recriada no Splunk com o expediente e o plantão numa policy só, e a rotação com as pessoas é ligada.',
-};
-
-export function callModeOf(config: SplunkConfig): CallMode {
-  if (config.unifiedPolicy) return 'unified';
-  return config.businessHours.enabled ? 'business' : 'oncall';
+interface Props {
+  config: SplunkConfig;
+  /** Modo escolhido na tela; só é gravado pelo botão de avançar do assistente. */
+  selected: CallMode;
+  onSelect(mode: CallMode): void;
+  onChange(config: SplunkConfig): void;
 }
 
-/** Etapa Rotação: cobertura (lida do cadastro de escala), modo de chamada e prévia. A rotation no Splunk é criada ao aplicar a política. */
-export function RotationStep({ config, onChange }: { config: SplunkConfig; onChange(config: SplunkConfig): void }) {
+/** Etapa Modo de chamada: cobertura (lida do cadastro de escala), modo e prévia. */
+export function RotationStep({ config, selected, onSelect, onChange }: Props) {
   const [busy, setBusy] = useState(false);
   const [peopleBusy, setPeopleBusy] = useState(false);
-  const [picked, setPicked] = useState<CallMode | null>(null);
-  const [confirming, setConfirming] = useState(false);
   const [help, setHelp] = useState<HelpId | null>(null);
   const bh = config.businessHours;
   const current = callModeOf(config);
-  const selected = picked ?? current;
   const noPolicy = config.escalationPolicy === '' || config.splunkTeamSlug === '';
 
   const hint = (id: HelpId, title: string, body: ReactNode, text?: string) => (
@@ -117,59 +110,6 @@ export function RotationStep({ config, onChange }: { config: SplunkConfig; onCha
       // erro exibido pelo toast do host
     } finally {
       setPeopleBusy(false);
-    }
-  };
-
-  const putUnified = async (cfg: SplunkConfig, enabled: boolean): Promise<SplunkConfig> => {
-    const result = await api.put<{ enabled: boolean }>(
-      apiPath('/unified-policy'),
-      { enabled },
-      { successMessage: enabled ? 'Policy única ligada.' : 'Policy única desligada.' },
-    );
-    return {
-      ...cfg,
-      unifiedPolicy: result.enabled,
-      peopleRotation: result.enabled ? true : cfg.peopleRotation,
-      businessHours: result.enabled ? { ...cfg.businessHours, enabled: false, appliedMode: null } : cfg.businessHours,
-    };
-  };
-
-  const putBusiness = async (cfg: SplunkConfig, enabled: boolean): Promise<SplunkConfig> => {
-    const result = await api.put<{ enabled: boolean; policySlug: string; mode: RoutingMode | null }>(
-      apiPath('/business-hours'),
-      { enabled },
-      { successMessage: enabled ? 'Horário comercial ligado.' : 'Horário comercial desligado.' },
-    );
-    return {
-      ...cfg,
-      businessHours: {
-        enabled: result.enabled,
-        policySlug: result.policySlug,
-        appliedMode: result.mode,
-        currentMode: cfg.businessHours.currentMode,
-      },
-    };
-  };
-
-  /** Leva o Splunk do modo atual ao escolhido, uma chamada por vez, repassando o que já deu certo. */
-  const applyMode = async () => {
-    setBusy(true);
-    let next = config;
-    try {
-      if (selected === 'unified') {
-        if (!next.unifiedPolicy) next = await putUnified(next, true);
-      } else {
-        if (next.unifiedPolicy) next = await putUnified(next, false);
-        if (selected === 'business' && !next.businessHours.enabled) next = await putBusiness(next, true);
-        if (selected === 'oncall' && next.businessHours.enabled) next = await putBusiness(next, false);
-      }
-      setPicked(null);
-    } catch {
-      // erro exibido pelo toast do host
-    } finally {
-      if (next !== config) onChange(next);
-      setBusy(false);
-      setConfirming(false);
     }
   };
 
@@ -233,12 +173,8 @@ export function RotationStep({ config, onChange }: { config: SplunkConfig; onCha
         title="Modo de chamada"
         description="Escolha como o Splunk chama as pessoas. A prévia mostra quem toca em cada janela."
       >
-        {noPolicy ? (
-          <p className="muted">
-            Crie a política do plantão em <Link to={tabPath('config', 'team')}>Time e política</Link> antes.
-          </p>
-        ) : (
-          <>
+        {noPolicy && <p className="muted">O modo escolhido é aplicado quando a integração for ativada.</p>}
+        <>
             <fieldset className="ui-choice-group">
               <legend className="sr-only">Modo de chamada</legend>
               {CALL_MODES.map((m) => (
@@ -248,13 +184,13 @@ export function RotationStep({ config, onChange }: { config: SplunkConfig; onCha
                       type="radio"
                       name="splunk-call-mode"
                       checked={selected === m.id}
-                      onChange={() => setPicked(m.id === current ? null : m.id)}
+                      onChange={() => onSelect(m.id)}
                     />
                     <span>
                       <span className="splunk-mode-title">
                         <strong>{m.label}</strong>
                         {m.id === 'unified' && <span className="splunk-state splunk-state--ok">Recomendado</span>}
-                        {m.id === current && <span className="splunk-state splunk-state--info">Em uso</span>}
+                        {!noPolicy && m.id === current && <span className="splunk-state splunk-state--info">Em uso</span>}
                       </span>
                       <span className="muted splunk-mode-hint">{m.hint}</span>
                     </span>
@@ -270,19 +206,13 @@ export function RotationStep({ config, onChange }: { config: SplunkConfig; onCha
               </p>
             )}
             <div className="splunk-inline">
-              {selected !== current && (
-                <button type="button" className="btn sm" disabled={busy} onClick={() => setConfirming(true)}>
-                  Aplicar modo
-                </button>
-              )}
               {current === 'business' && selected === 'business' && (
                 <button type="button" className="btn sm" disabled={busy} onClick={() => void refreshMembers()}>
                   Atualizar membros
                 </button>
               )}
             </div>
-          </>
-        )}
+        </>
       </FormSection>
 
       <FormSection
@@ -321,16 +251,6 @@ export function RotationStep({ config, onChange }: { config: SplunkConfig; onCha
         <RotationPreview groups={config.rotation} mode={selected} />
       </FormSection>
 
-      {confirming && (
-        <ConfirmDialog
-          title={`Aplicar "${CALL_MODES.find((m) => m.id === selected)?.label ?? ''}"?`}
-          message={APPLY_EFFECT[selected]}
-          confirmLabel="Aplicar"
-          busy={busy}
-          onConfirm={() => void applyMode()}
-          onCancel={() => setConfirming(false)}
-        />
-      )}
     </>
   );
 }

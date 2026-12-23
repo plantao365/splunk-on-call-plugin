@@ -489,3 +489,24 @@ export function validateConfig(values: ConfigValues, config: SplunkConfig): Conf
   }
   return errors;
 }
+
+/** Corpo do PUT /config. Só segue credencial digitada agora; em branco mantém a guardada no servidor. */
+export const payloadOf = (values: ConfigValues) => ({
+  enabled: values.enabled,
+  handoffOffsetMinutes: handoffOffsetOf(values),
+  horizonDays: Number(values.horizonDays),
+  batchDays: Number(values.batchDays),
+  refreshEnabled: values.refreshEnabled,
+  refreshIntervalMinutes: Number(values.refreshIntervalMinutes),
+  retryEnabled: values.retryEnabled,
+  retryIntervalMinutes: Number(values.retryIntervalMinutes),
+  skippedRetryMinutes: Number(values.skippedRetryMinutes),
+  apiUrl: values.apiUrl.trim(),
+  escalationPolicy: values.escalationPolicy.trim(),
+  baseUsername: values.baseUsername.trim(),
+  fallbackUserIds: values.fallbackUserIds,
+  fallbackDelayMinutes: Number(values.fallbackDelayMinutes),
+  fallbackOnDutyStrategy: values.fallbackOnDutyStrategy,
+  fallbackManagerId: values.fallbackManagerId || null,
+  ...Object.fromEntries(FORM_SECRET_FIELDS.filter((f) => values[f].trim()).map((f) => [f, values[f].trim()])),
+});

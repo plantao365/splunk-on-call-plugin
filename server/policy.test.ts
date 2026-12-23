@@ -404,7 +404,7 @@ describe('reaplicar a política ao salvar a configuração', () => {
     );
     const result = await reapplyPolicyOnConfigSave(t.deps, 't1', before, { ...before, fallbackDelayMinutes: 10 }, 'u1');
     expect(result).toMatchObject({ applied: false });
-    expect(result?.warning).toMatch(/Aplicar política/);
+    expect(result?.warning).toMatch(/Aplicar no Splunk/);
     expect(t.provider.updatePolicySteps).not.toHaveBeenCalled();
   });
 

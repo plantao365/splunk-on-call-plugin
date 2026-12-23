@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: jornada de configuração do Splunk On-Call</title>
+<style>
+:root{--bg:#f5f4ee;--card:#fff;--text:#1a1a1a;--muted:#5c5c5a;--border:#dcdad0;--sel:#e8e6dc;--primary:#191919;--on-primary:#fff;--ok-bg:#e6f2d8;--ok:#27500a;--wr-bg:#faeeda;--wr:#633806;--er-bg:#fcebeb;--er:#791f1f;--info-bg:#e6f1fb;--info:#0c447c}
+@media (prefers-color-scheme:dark){:root{--bg:#0b0c0e;--card:#141518;--text:#efefec;--muted:#a5a49e;--border:#2b2d31;--sel:#22242a;--primary:#efefec;--on-primary:#141518;--ok-bg:#1d3a10;--ok:#c0dd97;--wr-bg:#4a2c05;--wr:#fac775;--er-bg:#4d1616;--er:#f7c1c1;--info-bg:#0c2f55;--info:#b5d4f4}}
+*{box-sizing:border-box}
+body{margin:0;padding:24px;font:14px/1.45 system-ui,"Segoe UI",sans-serif;background:var(--bg);color:var(--text)}
+.wrap{max-width:920px;margin:0 auto}
+h1{font-size:19px;margin:0 0 4px}
+h2{font-size:17px;margin:0}
+h3{font-size:14px;margin:0 0 2px}
+p{margin:0 0 8px}
+.muted{color:var(--muted);font-size:12.5px}
+.demo{display:flex;flex-wrap:wrap;gap:12px;align-items:center;border:1px dashed var(--border);border-radius:8px;padding:8px 12px;margin:12px 0;font-size:12.5px}
+.app{border:1px solid var(--border);border-radius:12px;padding:16px;background:var(--bg)}
+.tabs{display:flex;border-bottom:1px solid var(--border);margin:10px 0 16px}
+.tab{background:none;border:0;border-bottom:2px solid transparent;color:var(--muted);padding:6px 12px;cursor:pointer;font:inherit}
+.tab.on{color:var(--text);border-color:var(--text);font-weight:600}
+.layout{display:grid;grid-template-columns:200px minmax(0,1fr);gap:16px}
+@media (max-width:640px){.layout{grid-template-columns:1fr}}
+.steps button{display:flex;gap:8px;align-items:center;width:100%;text-align:left;background:none;border:0;border-radius:6px;color:var(--muted);padding:7px 8px;cursor:pointer;font:inherit}
+.steps button.on{background:var(--sel);color:var(--text);font-weight:600}
+.n{width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;background:var(--sel);flex:none}
+.n.ok{background:var(--ok-bg);color:var(--ok)}
+.n.wr{background:var(--wr-bg);color:var(--wr)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px 16px;margin:0 0 12px}
+.row{display:flex;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--border)}
+.row:first-of-type{border-top:0}
+.row .g{flex:1;min-width:0}
+.bd{font-size:11px;border-radius:4px;padding:1px 7px;white-space:nowrap}
+.bd.ok{background:var(--ok-bg);color:var(--ok)}
+.bd.wr{background:var(--wr-bg);color:var(--wr)}
+.bd.er{background:var(--er-bg);color:var(--er)}
+.bd.in{background:var(--info-bg);color:var(--info)}
+.btn{font:inherit;font-size:13px;border:1px solid var(--border);border-radius:7px;padding:6px 12px;background:none;color:var(--text);cursor:pointer}
+.btn.p{background:var(--primary);color:var(--on-primary);border-color:transparent;font-weight:600}
+.btn.s{font-size:12px;padding:3px 9px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.bar{display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--border);padding-top:12px}
+label.f{display:block;font-size:12.5px;color:var(--muted);margin:8px 0 0}
+input[type=text],input[type=password],input[type=number],select{display:block;width:100%;max-width:360px;margin-top:3px;padding:6px 9px;border:1px solid var(--border);border-radius:7px;background:var(--bg);color:var(--text);font:inherit}
+.opt{display:flex;gap:9px;padding:7px 0}
+.tl{display:flex;border-radius:6px;overflow:hidden;font-size:11.5px;text-align:center;margin:4px 0 10px}
+.tl span{padding:4px;background:var(--info-bg);color:var(--info)}
+.tl span.t{background:var(--ok-bg);color:var(--ok)}
+.al{border-radius:8px;padding:9px 12px;margin:0 0 12px;font-size:13px}
+.al.wr{background:var(--wr-bg);color:var(--wr)}
+.al.ok{background:var(--ok-bg);color:var(--ok)}
+.al.in{background:var(--info-bg);color:var(--info)}
+.link{background:none;border:0;padding:0;color:inherit;text-decoration:underline;cursor:pointer;font:inherit}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Splunk On-Call: nova jornada de configuração</h1>
+  <p class="muted">Mockup para validação do fluxo. Dados fictícios, nada é enviado. As caixas pontilhadas simulam situações e não fazem parte da tela.</p>
+  <div class="demo">
+    <strong>Simular:</strong>
+    <label><input type="checkbox" id="sim-sched"> sem plantão publicado</label>
+    <label><input type="checkbox" id="sim-fail"> falha ao criar a rotação</label>
+    <button class="btn s" id="sim-reset">Recomeçar do zero</button>
+    <button class="btn s" id="sim-done">Ver já ativada</button>
+  </div>
+  <div class="app">
+    <h2>Splunk On-Call</h2>
+    <div class="muted">Quem recebe a chamada conforme a escala de plantão.</div>
+    <div class="tabs" id="tabs"></div>
+    <div id="view"></div>
+  </div>
+</div>
+<script>
+var STEPS = [
+  ['conn', 'Conexão'],
+  ['team', 'Time e pessoas'],
+  ['esc', 'Escalonamento'],
+  ['mode', 'Modo de chamada'],
+  ['review', 'Revisar e ativar']
+];
+var S;
+function fresh() {
+  S = { tab: 'over', step: 'conn', saved: {}, tested: false, invited: false, fallback: false, mode: 'unified', active: false, result: null };
+}
+function done() {
+  fresh();
+  S.saved = { conn: 1, team: 1, esc: 1, mode: 1 };
+  S.tested = S.invited = S.fallback = S.active = true;
+}
+var sim = function (id) { return document.getElementById(id).checked; };
+
+/* Regra única de status: o menu, a revisão e a Visão geral usam esta função. */
+function status(id) {
+  if (id === 'review') {
+    if (!S.active) return ['', 'Pendente'];
+    return sim('sim-sched') || sim('sim-fail') ? ['wr', 'Atenção'] : ['ok', 'Concluída'];
+  }
+  if (!S.saved[id]) return ['', 'Pendente'];
+  if (id === 'team' && !S.invited) return ['wr', 'Atenção'];
+  if (id === 'esc' && !S.fallback) return ['wr', 'Atenção'];
+  return ['ok', 'Concluída'];
+}
+function badge(id) {
+  var s = status(id);
+  return '<span class="bd ' + (s[0] || 'in') + '">' + s[1] + '</span>';
+}
+function card(title, text, body) {
+  return '<div class="card"><h3>' + title + '</h3>' + (text ? '<p class="muted">' + text + '</p>' : '') + body + '</div>';
+}
+function row(title, text, right) {
+  return '<div class="row"><div class="g"><strong>' + title + '</strong><div class="muted">' + text + '</div></div>' + right + '</div>';
+}
+function act(name, label, cls) {
+  return '<button class="btn ' + (cls || '') + '" data-a="' + name + '">' + label + '</button>';
+}
+
+var BODY = {
+  conn: function () {
+    return card('Conexão', 'Credenciais da API do Splunk On-Call (Integrations &gt; API).',
+      '<label class="f">Endereço da API<input type="text" value="https://api.victorops.com"></label>' +
+      '<label class="f">API ID<input type="password" value="' + (S.tested ? '12345678' : '') + '"></label>' +
+      '<label class="f">API key<input type="password" value="' + (S.tested ? '12345678' : '') + '"></label>' +
+      '<p style="margin-top:12px">' + act('test', 'Testar conexão') + ' ' +
+      (S.tested ? '<span class="bd ok">Conexão ok: 4 times encontrados</span>' : '<span class="muted">Teste para continuar.</span>') + '</p>');
+  },
+  team: function () {
+    return card('Time do Splunk', 'Onde a política e a rotação serão criadas.',
+      '<label class="f">Time<select><option>SRE Central</option><option>Plataforma</option></select></label>' +
+      '<label class="f">Usuário base (recebe quando ninguém está de plantão)<select><option>Conta de serviço (svc-plantao)</option></select></label>') +
+      card('Pessoas no Splunk', 'Quem não tem conta não recebe chamada. O vínculo é pelo e-mail.',
+        row('Ana', 'ana@exemplo.com', '<span class="bd ok">Vinculada</span>') +
+        row('Bruno', 'bruno@exemplo.com', S.invited ? '<span class="bd in">Convite enviado</span>' : '<span class="bd wr">Sem conta</span> ' + act('invite', 'Convidar', 's')));
+  },
+  esc: function () {
+    return card('Se o plantonista não atender', '',
+      '<label class="f">Chamar o fallback após (minutos)<input type="number" value="5"></label>' +
+      '<label class="opt"><input type="checkbox" data-a="fallback"' + (S.fallback ? ' checked' : '') + '> Ana (fallback)</label>' +
+      (S.fallback ? '' : '<div class="al wr">Sem fallback, um chamado não atendido não escala para ninguém.</div>'));
+  },
+  mode: function () {
+    var modes = [['unified', 'Policy única', 'Expediente para o time todo; fora dele, o plantonista.'], ['oncall', 'Só plantão', 'Sempre o plantonista, inclusive no expediente.'], ['business', 'Plantão e horário comercial', 'A routing key alterna na troca de horário.']];
+    var options = modes.map(function (m) {
+      return '<label class="opt"><input type="radio" name="m" data-a="mode:' + m[0] + '"' + (S.mode === m[0] ? ' checked' : '') + '><span><strong>' + m[1] + '</strong>' + (m[0] === 'unified' ? ' <span class="bd ok">Recomendado</span>' : '') + '<div class="muted">' + m[2] + '</div></span></label>';
+    }).join('');
+    var middle = S.mode === 'oncall' ? '<span style="flex:2">Plantonista</span>' : '<span class="t" style="flex:2">Time todo</span>';
+    return card('Como o Splunk chama as pessoas', '', options) +
+      card('Prévia da semana', 'Horários vêm do cadastro da escala. <button class="link">Editar horários</button>',
+        '<div class="muted">Seg a Sex</div><div class="tl"><span style="flex:2">Plantonista</span>' + middle + '<span style="flex:1.5">Plantonista</span></div>' +
+        '<div class="muted">Sáb e Dom</div><div class="tl"><span style="flex:1">Plantonista</span></div>');
+  },
+  review: function () {
+    var missing = ['conn', 'team', 'esc', 'mode'].filter(function (id) { return !S.saved[id]; });
+    var rows = STEPS.slice(0, 4).map(function (s) {
+      return row(s[1], summary(s[0]), badge(s[0]) + ' ' + act('go:' + s[0], 'Editar', 's'));
+    }).join('');
+    var out = '';
+    if (sim('sim-sched')) out += '<div class="al wr"><strong>Nenhum plantão publicado nos próximos 14 dias.</strong> A integração pode ser ativada, mas o Splunk não terá plantonista até a escala ser publicada. <button class="link">Publicar escala</button></div>';
+    out += card('Revisão', 'Confira antes de ativar.', rows);
+    if (S.result) {
+      var fail = sim('sim-fail');
+      var wait = sim('sim-sched');
+      out += card('Resultado da ativação', '',
+        row('Política de escalonamento', 'pol-exemplo', '<span class="bd ok">Criada</span>') +
+        row('Rotação', fail ? 'O Splunk recusou o usuário svc-plantao: ele não é membro do time SRE Central.' : 'Com as pessoas do plantão', fail ? '<span class="bd er">Falhou</span> ' + act('activate', 'Tentar de novo', 's') : '<span class="bd ok">Criada</span>') +
+        row('Routing key', 'Alertas chegam à política', '<span class="bd ok">Ligada</span>') +
+        row('Sincronização', wait ? 'Sem plantão publicado para enviar' : '8 plantões enviados', wait ? '<span class="bd wr">Aguardando escala</span>' : '<span class="bd ok">Concluída</span>'));
+    }
+    if (missing.length) out += '<div class="al in">Falta concluir: ' + missing.map(function (id) { return '<button class="link" data-a="go:' + id + '">' + title(id) + '</button>'; }).join(', ') + '.</div>';
+    return out;
+  }
+};
+function title(id) { return STEPS.filter(function (s) { return s[0] === id; })[0][1]; }
+function summary(id) {
+  if (!S.saved[id]) return 'Ainda não preenchido';
+  return { conn: 'API ID e API key salvos', team: 'SRE Central' + (S.invited ? '' : ' · 1 pessoa sem conta'), esc: S.fallback ? 'Ana, após 5 min' : 'Sem fallback', mode: { unified: 'Policy única', oncall: 'Só plantão', business: 'Plantão e horário comercial' }[S.mode] }[id];
+}
+
+function config() {
+  var i = STEPS.map(function (s) { return s[0]; }).indexOf(S.step);
+  var menu = STEPS.map(function (s, n) {
+    var st = status(s[0]);
+    return '<button data-a="go:' + s[0] + '" class="' + (S.step === s[0] ? 'on' : '') + '"><span class="n ' + st[0] + '">' + (st[0] === 'ok' ? '✓' : st[0] === 'wr' ? '!' : n + 1) + '</span>' + s[1] + '</button>';
+  }).join('');
+  var blocked = S.step === 'conn' && !S.tested;
+  var primary;
+  if (S.step === 'review') {
+    var ready = S.saved.conn && S.saved.team && S.saved.esc && S.saved.mode;
+    primary = '<button class="btn p" data-a="activate"' + (ready ? '' : ' disabled') + '>' + (S.active ? 'Aplicar no Splunk' : 'Ativar integração') + '</button>';
+  } else {
+    primary = '<button class="btn p" data-a="next"' + (blocked ? ' disabled' : '') + '>' + (S.active ? 'Salvar e aplicar' : 'Salvar e continuar') + '</button>';
+  }
+  return '<div class="layout"><div><div class="steps">' + menu + '</div><p style="margin-top:12px"><button class="link muted" data-a="go:adv">Ajustes avançados</button></p></div><div>' +
+    (S.step === 'adv'
+      ? card('Ajustes avançados', 'Já vêm preenchidos; não são necessários para ativar.', '<label class="f">Dias de escala à frente<input type="number" value="14"></label><label class="f">Reler a escala a cada (minutos)<input type="number" value="360"></label><label class="f">Momento da troca<select><option>No início do plantão</option></select></label>') + '<div class="bar">' + act('go:conn', 'Voltar') + act('go:conn', 'Salvar', 'p') + '</div>'
+      : BODY[S.step]() + '<div class="bar">' + (i > 0 ? act('back', 'Voltar') : '<span></span>') + primary + '</div>') +
+    '</div></div>';
+}
+
+function overview() {
+  var head = !S.active
+    ? '<div class="al in"><strong>Integração ainda não ativada.</strong> ' + act('resume', 'Continuar configuração', 'p s') + '</div>'
+    : sim('sim-sched')
+      ? '<div class="al wr"><strong>Ativa, sem plantão publicado.</strong> Publique a escala para o Splunk saber quem chamar. <button class="link">Publicar escala</button></div>'
+      : sim('sim-fail')
+        ? '<div class="al wr"><strong>Ativa, mas a rotação falhou.</strong> ' + act('go:review', 'Resolver', 's') + '</div>'
+        : '<div class="al ok"><strong>Integração ativa.</strong> Hoje quem recebe a chamada é Ana.</div>';
+  var rows = STEPS.map(function (s) {
+    var ok = status(s[0])[0] === 'ok';
+    return row(s[1], s[0] === 'review' ? (S.active ? 'Ativada' : 'Falta ativar') : summary(s[0]), badge(s[0]) + ' ' + act('go:' + s[0], ok ? 'Abrir' : 'Resolver', 's'));
+  }).join('');
+  return head + card('Preparação da integração', 'Mesmas etapas e mesma situação do menu da Configuração.', rows);
+}
+
+function render() {
+  document.getElementById('tabs').innerHTML = [['over', 'Visão geral'], ['cfg', 'Configuração']].map(function (t) {
+    return '<button class="tab' + (S.tab === t[0] ? ' on' : '') + '" data-a="tab:' + t[0] + '">' + t[1] + '</button>';
+  }).join('');
+  document.getElementById('view').innerHTML = S.tab === 'over' ? overview() : config();
+}
+
+document.addEventListener('click', function (e) {
+  if (e.target.id === 'sim-reset') { fresh(); return render(); }
+  if (e.target.id === 'sim-done') { done(); return render(); }
+  if (e.target.id === 'sim-sched' || e.target.id === 'sim-fail') return render();
+  var el = e.target.closest('[data-a]');
+  if (!el) return;
+  var parts = el.getAttribute('data-a').split(':');
+  var a = parts[0], v = parts[1];
+  var ids = STEPS.map(function (s) { return s[0]; });
+  var i = ids.indexOf(S.step);
+  if (a === 'tab') S.tab = v;
+  if (a === 'go') { S.tab = 'cfg'; S.step = v; }
+  if (a === 'resume') { S.tab = 'cfg'; S.step = ids.filter(function (id) { return !S.saved[id]; })[0] || 'review'; }
+  if (a === 'test') S.tested = true;
+  if (a === 'invite') S.invited = true;
+  if (a === 'fallback') S.fallback = el.checked;
+  if (a === 'mode') S.mode = v;
+  if (a === 'back') S.step = ids[i - 1];
+  if (a === 'next') { S.saved[S.step] = 1; S.step = ids[i + 1]; }
+  if (a === 'activate') { S.active = true; S.result = true; }
+  render();
+});
+
+fresh();
+var h = location.hash.slice(1);
+if (h) { done(); S.tab = 'cfg'; S.step = h; S.result = h === 'review'; if (h === 'over') S.tab = 'over'; }
+render();
+</script>
+</body>
+</html>
