@@ -269,6 +269,8 @@ export interface SplunkConfig {
   rotationSlug: string;
   /** Horários mudaram depois de a rotation ser criada no Splunk. */
   rotationOutdated: boolean;
+  /** Cobertura esvaziada no Splunk por falta de plantão publicado. */
+  coverageReleased: boolean;
   peopleRotation: boolean;
   unifiedPolicy: boolean;
   /** Horários da rotation, derivados do cadastro de escala. */

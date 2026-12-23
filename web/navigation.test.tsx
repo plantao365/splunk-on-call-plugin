@@ -32,6 +32,7 @@ const CONFIG: SplunkConfig = {
   splunkTeamName: 'Time A',
   rotationSlug: 'rtg-1',
   rotationOutdated: false,
+  coverageReleased: false,
   peopleRotation: false,
   unifiedPolicy: false,
   rotation: [],
@@ -209,6 +210,9 @@ describe('visão geral: preparação da integração', () => {
     expect(setupSteps(CONFIG)[1]?.detail).toContain('Time A');
     expect(setupSteps({ ...CONFIG, splunkTeamName: '' })[1]?.detail).not.toContain('team-a');
     expect(setupSteps({ ...CONFIG, rotationOutdated: true })[2]?.state).toBe('warn');
+    const released = setupSteps({ ...CONFIG, rotationSlug: '', coverageReleased: true })[2];
+    expect(released?.state).toBe('warn');
+    expect(released?.detail).toContain('Sem plantão publicado');
     const noKey = { ...CONFIG, enabled: true, routingKeyLinked: false };
     expect(setupSteps(noKey)[1]?.state).toBe('warn');
     expect(setupSteps(noKey)[1]?.detail).toContain('sem routing key');

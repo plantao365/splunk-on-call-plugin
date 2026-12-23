@@ -17,7 +17,7 @@ import {
   type SplunkConfig,
   type SplunkStatus,
 } from './types';
-import { SETUP_TEXTS as T, type StepState } from './setup-texts';
+import { rotationStep, SETUP_TEXTS as T, type StepState } from './setup-texts';
 
 /** Intervalo de atualização da fila enquanto há atividade. */
 const QUEUE_POLL_MS = 5000;
@@ -64,13 +64,7 @@ export function setupSteps(config: SplunkConfig): SetupStep[] {
     {
       id: 'rot',
       title: T.titles.rot,
-      state: config.rotationSlug === '' ? 'todo' : config.rotationOutdated ? 'warn' : 'ok',
-      detail:
-        config.rotationSlug === ''
-          ? T.details.rotTodo
-          : config.rotationOutdated
-            ? T.details.rotOutdated
-            : T.details.rotOk,
+      ...rotationStep(config),
       to: tabPath('config', 'rot'),
     },
     {

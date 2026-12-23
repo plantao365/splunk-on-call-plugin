@@ -34,6 +34,7 @@ const CONFIG: SplunkConfig = {
   splunkTeamName: 'Time A',
   rotationSlug: '',
   rotationOutdated: false,
+  coverageReleased: false,
   peopleRotation: false,
   unifiedPolicy: false,
   rotation: [
@@ -180,6 +181,28 @@ describe('etapa Rotação', () => {
     renderRotation();
     await screen.findByRole('list', { name: 'Horários de cobertura' });
     expect(screen.queryByLabelText('Routing key')).toBeNull();
+  });
+
+  const rotationDot = async () =>
+    (await screen.findByRole('button', { name: /^Rotação/ })).querySelector('.splunk-dot')!.className;
+
+  it('menu: rotação não criada não fica marcada como pronta', async () => {
+    setupHost({ [`GET ${API}/config`]: { available: true, config: CONFIG } });
+    renderRotation();
+    expect(await rotationDot()).toContain('splunk-dot--warn');
+  });
+
+  it('menu: rotação criada e em dia fica pronta', async () => {
+    setupHost({ [`GET ${API}/config`]: { available: true, config: { ...CONFIG, rotationSlug: 'rtg-1' } } });
+    renderRotation();
+    expect(await rotationDot()).not.toContain('splunk-dot--warn');
+  });
+
+  it('avisa que a cobertura foi esvaziada por falta de plantão publicado', async () => {
+    setupHost({ [`GET ${API}/config`]: { available: true, config: { ...CONFIG, coverageReleased: true } } });
+    renderRotation();
+    expect((await screen.findByRole('alert')).textContent).toContain('Sem plantão publicado');
+    expect(await rotationDot()).toContain('splunk-dot--warn');
   });
 
   it('avisa que a rotação do Splunk ficou desatualizada (sem atualização pela API)', async () => {

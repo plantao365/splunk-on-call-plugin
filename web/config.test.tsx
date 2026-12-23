@@ -35,6 +35,7 @@ const EMPTY: SplunkConfig = {
   splunkTeamName: '',
   rotationSlug: '',
   rotationOutdated: false,
+  coverageReleased: false,
   peopleRotation: false,
   unifiedPolicy: false,
   rotation: [

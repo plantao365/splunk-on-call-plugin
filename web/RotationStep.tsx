@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { api, ConfirmDialog, FormSection } from '@plantao365/web-sdk';
 import { InfoHint } from './InfoHint';
 import { RotationPreview } from './RotationPreview';
+import { SETUP_TEXTS } from './setup-texts';
 import {
   apiPath,
   SCHEDULE_TIMES_PATH,
@@ -193,6 +194,11 @@ export function RotationStep({ config, onChange }: { config: SplunkConfig; onCha
             </li>
           ))}
         </ul>
+        {config.coverageReleased && (
+          <p className="ui-field-error" role="alert">
+            {SETUP_TEXTS.details.rotReleased}
+          </p>
+        )}
         {config.rotationOutdated && (
           <p className="ui-field-error" role="alert">
             Os horários da escala ou o usuário base mudaram depois que a rotação foi criada no Splunk, e ela continua
