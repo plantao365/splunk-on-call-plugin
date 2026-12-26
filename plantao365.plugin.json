@@ -30,6 +30,26 @@
       "description": "Disparar sincronização manual e testar a conexão com o Splunk On-Call."
     }
   ],
+  "mcpTools": [
+    {
+      "name": "status",
+      "description": "Situação da integração com o Splunk On-Call na equipe: quem está de plantão hoje, última e próxima sincronização.",
+      "path": "/status",
+      "permission": { "resource": "history", "action": "view" }
+    },
+    {
+      "name": "list_runs",
+      "description": "Histórico de sincronizações com o Splunk On-Call.",
+      "path": "/runs",
+      "permission": { "resource": "history", "action": "view" }
+    },
+    {
+      "name": "get_run",
+      "description": "Detalhe de uma sincronização, pelo id obtido em list_runs.",
+      "path": "/runs/:id",
+      "permission": { "resource": "history", "action": "view" }
+    }
+  ],
   "requires": [
     {
       "scope": "schedule:read",
