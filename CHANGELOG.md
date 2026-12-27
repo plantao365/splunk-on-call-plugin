@@ -1,3 +1,8 @@
+# [v2.4.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v2.3.1...v2.4.0) (2026-12-27)
+
+## ✨ New Features
+- [`a3b5faa`](https://github.com/plantao365/splunk-on-call-plugin/commit/a3b5faa)  feat: ferramentas de consulta para assistentes de IA (MCP)
+
 # [v2.3.1](https://github.com/plantao365/splunk-on-call-plugin/compare/v2.3.0...v2.3.1) (2026-12-23)
 
 ## 🐛 Bug Fixes
