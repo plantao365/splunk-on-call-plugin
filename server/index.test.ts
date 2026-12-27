@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { PluginContext } from '@plantao365/plugin-sdk';
 import { describe, expect, it, vi } from 'vitest';
 import plugin from './index.js';
@@ -201,5 +202,20 @@ describe('PUT /config', () => {
 describe('acesso ao core', () => {
   it('setup falha com mensagem clara quando um acesso não foi autorizado', async () => {
     await expect(activate(['schedule:read', 'members:read'])).rejects.toThrow(/sem acesso ao core/i);
+  });
+});
+
+describe('ferramentas MCP', () => {
+  it('cada uma aponta para uma rota GET protegida pela mesma permissão', async () => {
+    const manifest = JSON.parse(readFileSync(new URL('../plantao365.plugin.json', import.meta.url), 'utf8')) as {
+      id: string;
+      mcpTools: { path: string; permission: { resource: string; action: string } }[];
+    };
+    const { guards } = await activate();
+    for (const { path, permission } of manifest.mcpTools) {
+      expect(guards.get(`GET ${path}`), path).toEqual({
+        guard: [`${manifest.id}.${permission.resource}:${permission.action}`],
+      });
+    }
   });
 });

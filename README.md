@@ -130,6 +130,18 @@ A 2.0 remove a variável `SPLUNK_PLUGIN_KEK` e exige o Plantão365 com kernel `^
 
 Com uma chave nova em vez da antiga, as credenciais gravadas deixam de abrir: informe API ID e API key de novo na tela de cada equipe.
 
+## Assistentes de IA (MCP)
+
+Consultas somente de leitura para ChatGPT, Claude Code e outros assistentes, pelo servidor MCP do Plantão365 (2.19.0 ou mais novo, com `MCP_ENABLED=true`). Em versões anteriores o app ignora o campo.
+
+| Ferramenta | O que consulta | Permissão |
+| --- | --- | --- |
+| `splunk-on-call_status` | Situação da integração com o Splunk On-Call na equipe: quem está de plantão hoje, última e próxima sincronização. | Ver status e histórico do Splunk |
+| `splunk-on-call_list_runs` | Histórico de sincronizações com o Splunk On-Call. | Ver status e histórico do Splunk |
+| `splunk-on-call_get_run` | Detalhe de uma sincronização, pelo id obtido em list_runs. | Ver status e histórico do Splunk |
+
+O administrador escolhe o que publicar na revisão do plugin ou em **Plugins → Editar**. Como instalar e usar: [wiki do MCP](https://github.com/plantao365/app/wiki/MCP-Guia-de-Uso).
+
 ## Desenvolvimento
 
 ```sh
