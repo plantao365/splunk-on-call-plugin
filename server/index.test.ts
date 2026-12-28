@@ -206,16 +206,38 @@ describe('acesso ao core', () => {
 });
 
 describe('ferramentas MCP', () => {
-  it('cada uma aponta para uma rota GET protegida pela mesma permissão', async () => {
-    const manifest = JSON.parse(readFileSync(new URL('../plantao365.plugin.json', import.meta.url), 'utf8')) as {
-      id: string;
-      mcpTools: { path: string; permission: { resource: string; action: string } }[];
-    };
+  interface Tool {
+    path: string;
+    permission: { resource: string; action: string };
+    method?: string;
+    input?: { name: string }[];
+  }
+  const manifest = JSON.parse(readFileSync(new URL('../plantao365.plugin.json', import.meta.url), 'utf8')) as {
+    id: string;
+    mcpTools: Tool[];
+    mcpWriteTools: Tool[];
+  };
+
+  it('cada uma aponta para uma rota do mesmo método protegida pela mesma permissão', async () => {
     const { guards } = await activate();
-    for (const { path, permission } of manifest.mcpTools) {
-      expect(guards.get(`GET ${path}`), path).toEqual({
+    for (const { method = 'GET', path, permission } of [...manifest.mcpTools, ...manifest.mcpWriteTools]) {
+      expect(guards.get(`${method} ${path}`), `${method} ${path}`).toEqual({
         guard: [`${manifest.id}.${permission.resource}:${permission.action}`],
       });
     }
+  });
+
+  it('nenhuma lê ou recebe credencial, endereço da API nem confirmação de substituir a política', async () => {
+    const inputs = manifest.mcpWriteTools.flatMap((tool) => tool.input ?? []).map((input) => input.name);
+    expect([...new Set(inputs)].sort()).toEqual(['enabled', 'teamSlug', 'username']);
+    const paths = [...manifest.mcpTools, ...manifest.mcpWriteTools].map((tool) => tool.path);
+    expect(paths).not.toContain('/config');
+    expect(paths).not.toContain('/connection/test');
+
+    const { routes } = await activate();
+    const { data } = await call(routes.get('GET /settings')!);
+    expect(data).toMatchObject({ available: true, config: { baseUsername: 'plantao365-base' } });
+    expect(data.config).not.toHaveProperty('secrets');
+    expect(JSON.stringify(data)).not.toMatch(/SEGREDO|••••/);
   });
 });

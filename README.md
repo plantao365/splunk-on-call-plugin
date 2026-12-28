@@ -132,13 +132,35 @@ Com uma chave nova em vez da antiga, as credenciais gravadas deixam de abrir: in
 
 ## Assistentes de IA (MCP)
 
-Consultas somente de leitura para ChatGPT, Claude Code e outros assistentes, pelo servidor MCP do Plantão365 (2.19.0 ou mais novo, com `MCP_ENABLED=true`). Em versões anteriores o app ignora o campo.
+Consultas e alterações para ChatGPT, Claude Code e outros assistentes, pelo servidor MCP do Plantão365 com `MCP_ENABLED=true`. Consultas a partir da versão 2.19.0; alterações a partir da 2.23.0, com `MCP_WRITE_ENABLED=true`. Versões anteriores do app ignoram os campos.
 
 | Ferramenta | O que consulta | Permissão |
 | --- | --- | --- |
 | `splunk-on-call_status` | Situação da integração com o Splunk On-Call na equipe: quem está de plantão hoje, última e próxima sincronização. | Ver status e histórico do Splunk |
 | `splunk-on-call_list_runs` | Histórico de sincronizações com o Splunk On-Call. | Ver status e histórico do Splunk |
 | `splunk-on-call_get_run` | Detalhe de uma sincronização, pelo id obtido em list_runs. | Ver status e histórico do Splunk |
+| `splunk-on-call_get_settings` | Configuração atual, sem credenciais. | Configurar integração Splunk |
+| `splunk-on-call_list_splunk_teams` | Times do Splunk On-Call. | Configurar integração Splunk |
+| `splunk-on-call_list_splunk_users` | Usuários do time do Splunk escolhido. | Configurar integração Splunk |
+| `splunk-on-call_list_members` | Situação de cada membro da equipe no Splunk. | Configurar integração Splunk |
+
+| Ferramenta de alteração | O que faz | Permissão |
+| --- | --- | --- |
+| `splunk-on-call_sync_now` | Sincroniza agora a escala publicada. | Sincronizar e testar conexão |
+| `splunk-on-call_test_connection` | Testa a conexão com a configuração salva. | Sincronizar e testar conexão |
+| `splunk-on-call_set_splunk_team` | Escolhe o time do Splunk. | Configurar integração Splunk |
+| `splunk-on-call_set_base_user` | Define o usuário base. | Configurar integração Splunk |
+| `splunk-on-call_invite_member` | Põe um membro no time do Splunk, convidando por e-mail quem não tem conta. | Configurar integração Splunk |
+| `splunk-on-call_create_rotation` | Cria a rotação da equipe no Splunk. | Configurar integração Splunk |
+| `splunk-on-call_apply_policy` | Cria ou atualiza a política de escalonamento e a rotação dela. | Configurar integração Splunk |
+| `splunk-on-call_link_routing_key` | Liga à política a routing key já salva. | Configurar integração Splunk |
+| `splunk-on-call_set_business_hours` | Liga ou desliga o horário comercial. | Configurar integração Splunk |
+| `splunk-on-call_set_people_rotation` | Liga ou desliga a rotação com as pessoas. | Configurar integração Splunk |
+| `splunk-on-call_set_unified_policy` | Liga ou desliga a política única. | Configurar integração Splunk |
+
+As de alteração nascem desligadas, e o assistente é orientado a pedir confirmação à pessoa antes de cada uma. Elas mudam quem é chamado em um incidente: ligue só as que a equipe vai usar.
+
+Só pela tela: credenciais, endereço da API, ativar a integração, fallback, avisos e substituir passos da política que o plugin não criou.
 
 O administrador escolhe o que publicar na revisão do plugin ou em **Plugins → Editar**. Como instalar e usar: [wiki do MCP](https://github.com/plantao365/app/wiki/MCP-Guia-de-Uso).
 

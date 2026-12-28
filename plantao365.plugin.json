@@ -48,6 +48,124 @@
       "description": "Detalhe de uma sincronização, pelo id obtido em list_runs.",
       "path": "/runs/:id",
       "permission": { "resource": "history", "action": "view" }
+    },
+    {
+      "name": "get_settings",
+      "description": "Configuração atual da integração, sem credenciais: time, usuário base, política, rotação, horário comercial, fallback e avisos. Use antes de alterar.",
+      "path": "/settings",
+      "permission": { "resource": "config", "action": "manage" }
+    },
+    {
+      "name": "list_splunk_teams",
+      "description": "Times do Splunk On-Call, com o slug usado em set_splunk_team.",
+      "path": "/policy/teams",
+      "permission": { "resource": "config", "action": "manage" }
+    },
+    {
+      "name": "list_splunk_users",
+      "description": "Usuários do time do Splunk escolhido, com o username usado em set_base_user.",
+      "path": "/splunk/team-users",
+      "permission": { "resource": "config", "action": "manage" }
+    },
+    {
+      "name": "list_members",
+      "description": "Situação de cada membro da equipe no Splunk (vinculado, fora do time, convite pendente ou sem conta), com o userId usado em invite_member.",
+      "path": "/splunk/members",
+      "permission": { "resource": "config", "action": "manage" }
+    }
+  ],
+  "mcpWriteTools": [
+    {
+      "name": "sync_now",
+      "description": "Sincroniza agora a escala publicada com o Splunk On-Call: troca quem recebe a chamada.",
+      "method": "POST",
+      "path": "/sync",
+      "permission": { "resource": "sync", "action": "run" }
+    },
+    {
+      "name": "test_connection",
+      "description": "Testa a conexão com o Splunk On-Call usando a configuração salva. Só registra o teste na auditoria.",
+      "method": "POST",
+      "path": "/test",
+      "permission": { "resource": "sync", "action": "run" }
+    },
+    {
+      "name": "set_splunk_team",
+      "description": "Escolhe o time do Splunk da equipe. Trocar de time descarta o vínculo com a rotação criada no time anterior.",
+      "method": "PUT",
+      "path": "/splunk-team",
+      "permission": { "resource": "config", "action": "manage" },
+      "input": [
+        { "name": "teamSlug", "type": "string", "required": true, "description": "Slug do time, de list_splunk_teams" }
+      ]
+    },
+    {
+      "name": "set_base_user",
+      "description": "Define o usuário base: quem recebe a chamada quando nenhum plantonista cobre o horário.",
+      "method": "PUT",
+      "path": "/base-user",
+      "permission": { "resource": "config", "action": "manage" },
+      "input": [
+        { "name": "username", "type": "string", "required": true, "description": "Username, de list_splunk_users" }
+      ]
+    },
+    {
+      "name": "invite_member",
+      "description": "Põe um membro no time do Splunk. Sem conta lá, o Splunk cria o usuário e manda o convite por e-mail.",
+      "method": "POST",
+      "path": "/splunk/members/:userId/invite",
+      "permission": { "resource": "config", "action": "manage" }
+    },
+    {
+      "name": "create_rotation",
+      "description": "Cria no Splunk a rotação da equipe, com os horários de plantão cadastrados. Se já existe, não muda; se estiver sem turnos, é recriada.",
+      "method": "POST",
+      "path": "/rotation",
+      "permission": { "resource": "config", "action": "manage" }
+    },
+    {
+      "name": "apply_policy",
+      "description": "Cria ou atualiza no Splunk a política de escalonamento (quem é chamado e o fallback) e a rotação dela; ao criar, também liga a routing key. Se a política tem passos que o plugin não criou, eles ficam como estão: substituir só pela tela do app.",
+      "method": "POST",
+      "path": "/policy",
+      "permission": { "resource": "config", "action": "manage" }
+    },
+    {
+      "name": "link_routing_key",
+      "description": "Liga à política a routing key já salva: os incidentes dela passam a chamar o plantão.",
+      "method": "POST",
+      "path": "/routing-key",
+      "permission": { "resource": "config", "action": "manage" }
+    },
+    {
+      "name": "set_business_hours",
+      "description": "Liga ou desliga o horário comercial: no expediente, os incidentes chamam o time todo em vez do plantonista.",
+      "method": "PUT",
+      "path": "/business-hours",
+      "permission": { "resource": "config", "action": "manage" },
+      "input": [
+        { "name": "enabled", "type": "boolean", "required": true, "description": "true liga, false desliga" }
+      ]
+    },
+    {
+      "name": "set_people_rotation",
+      "description": "Liga ou desliga a rotação com as pessoas do plantão, em vez de só o usuário base. Pede nova sincronização.",
+      "method": "PUT",
+      "path": "/people-rotation",
+      "permission": { "resource": "config", "action": "manage" },
+      "input": [
+        { "name": "enabled", "type": "boolean", "required": true, "description": "true liga, false desliga" }
+      ]
+    },
+    {
+      "name": "set_unified_policy",
+      "description": "Liga ou desliga a política única. Ligar também liga a rotação com as pessoas, desliga o horário comercial e apaga a política dele no Splunk.",
+      "method": "PUT",
+      "path": "/unified-policy",
+      "permission": { "resource": "config", "action": "manage" },
+      "input": [
+        { "name": "enabled", "type": "boolean", "required": true, "description": "true liga, false desliga" }
+      ]
     }
   ],
   "requires": [
