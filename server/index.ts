@@ -515,6 +515,14 @@ export default definePlugin({
       return c.json({ available: cipher !== null, config });
     });
 
+    // Para assistentes de IA (MCP): a configuração sem nada das credenciais, nem a dica.
+    router.get('/settings', auth.requirePermission(PERMISSION.manageConfig), async (c) => {
+      const teamId = teamOf(c);
+      if (!teamId) return noTeam(c);
+      const { secrets: _secrets, ...config } = await ctx.withSchema((tx) => getConfig(tx, teamId));
+      return c.json({ available: cipher !== null, config });
+    });
+
     router.get('/members', auth.requirePermission(PERMISSION.manageConfig), async (c) => {
       const teamId = teamOf(c);
       if (!teamId) return noTeam(c);
