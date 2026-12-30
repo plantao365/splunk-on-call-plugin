@@ -29,6 +29,8 @@ function setup(replies: Reply[], extra: Partial<Parameters<typeof createVictorOp
     fetchImpl,
     random: () => 0.5,
     breaker,
+    // Evita DNS real nos testes; a defesa de SSRF é testada à parte.
+    lookup: async () => [{ address: '203.0.113.10', family: 4 }],
     sleep: (ms) => {
       sleeps.push(ms);
       clock += ms;
@@ -364,6 +366,57 @@ describe('backoff e circuit breaker', () => {
     await expect(t.provider.healthCheck('p')).rejects.toBeInstanceOf(ProviderError);
     await t.provider.healthCheck('p');
     expect(t.breaker.pausedFor(0)).toBe(0);
+  });
+});
+
+describe('limite de tamanho da resposta', () => {
+  it('rejeita corpo com content-length acima do teto', async () => {
+    const { provider } = setup([{ status: 200, body: [], headers: { 'content-length': '2000000' } }]);
+    await expect(provider.listTeams()).rejects.toMatchObject({ code: 'unavailable' });
+  });
+
+  it('corta o stream quando o corpo passa do teto sem content-length', async () => {
+    // Stream infinito de bytes, sem content-length: só o corte por tamanho pode interromper.
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(new Uint8Array(64 * 1024).fill(120));
+      },
+    });
+    const fetchImpl = vi.fn(async () => new Response(stream, { status: 200 })) as unknown as typeof fetch;
+    const provider = createVictorOpsProvider({
+      baseUrl: 'https://api.victorops.com/',
+      apiId: 'ID',
+      apiKey: 'KEY',
+      fetchImpl,
+      breaker: createBreaker(),
+      lookup: async () => [{ address: '203.0.113.10', family: 4 }],
+    });
+    await expect(provider.listTeams()).rejects.toMatchObject({ code: 'unavailable' });
+  });
+});
+
+describe('defesa de SSRF (resolução de DNS)', () => {
+  it('bloqueia host que resolve para IP interno (metadata)', async () => {
+    const { provider } = setup([{ status: 200, body: [] }], {
+      lookup: async () => [{ address: '169.254.169.254', family: 4 }],
+    });
+    await expect(provider.listTeams()).rejects.toMatchObject({ code: 'invalid' });
+  });
+
+  it('bloqueia quando qualquer registro resolve para faixa privada', async () => {
+    const { provider, calls } = setup([{ status: 200, body: [] }], {
+      lookup: async () => [
+        { address: '203.0.113.10', family: 4 },
+        { address: '10.0.0.5', family: 4 },
+      ],
+    });
+    await expect(provider.listTeams()).rejects.toMatchObject({ code: 'invalid' });
+    expect(calls).toHaveLength(0); // nem chega a chamar o fetch
+  });
+
+  it('permite host público', async () => {
+    const { provider } = setup([{ status: 200, body: [] }]);
+    await expect(provider.listTeams()).resolves.toEqual([]);
   });
 });
 
