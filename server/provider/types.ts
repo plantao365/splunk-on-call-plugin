@@ -13,6 +13,8 @@ export class ProviderError extends Error {
     readonly code: ProviderErrorCode,
     message: string,
     readonly status?: number,
+    /** Detalhe cru devolvido pelo Splunk: só para log do servidor, nunca persistido nem devolvido por rota. */
+    readonly detail?: string,
   ) {
     super(message);
   }

@@ -214,26 +214,28 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
         (method === 'POST' && ambiguous) || delay === undefined || (retryAfter !== undefined && retryAfter > MAX_RETRY_WAIT_MS);
       if (giveUp) {
         breaker.failure(now(), 'systemic');
-        // Endpoint sem query string (ela pode levar e-mail) e motivo do Splunk: sem isso o histórico não diz o que falhou.
+        // Endpoint sem query string (ela pode levar e-mail): path identifica a rota sem vazar e-mail.
+        // O corpo do Splunk (detail) vai só para o campo `detail` (log), nunca para a mensagem persistida.
         const where = `${method} ${path.split('?')[0]}`;
         const detail = res ? await errorDetail(res) : '';
-        const reason = detail ? `: ${detail}` : '';
         if (method === 'POST' && ambiguous) {
           throw new ProviderError(
             'unavailable',
             res
-              ? `Splunk indisponível (HTTP ${res.status} em ${where}${reason}); o recurso pode ter sido criado.`
+              ? `Splunk indisponível (HTTP ${res.status} em ${where}); o recurso pode ter sido criado.`
               : `Splunk inacessível (rede ou tempo esgotado em ${where}); o recurso pode ter sido criado.`,
             res?.status,
+            detail || undefined,
           );
         }
         if (res?.status === 429) throw new ProviderError('rate_limited', 'Splunk: limite de chamadas excedido.', 429);
         throw new ProviderError(
           'unavailable',
           res
-            ? `Splunk indisponível (HTTP ${res.status} em ${where}${reason}).`
+            ? `Splunk indisponível (HTTP ${res.status} em ${where}).`
             : `Splunk inacessível (rede ou tempo esgotado em ${where}).`,
           res?.status,
+          detail || undefined,
         );
       }
       // Jitter de ±25% evita equipes retentando juntas; nunca espera menos que o Retry-After.
@@ -273,8 +275,9 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
     const detail = await errorDetail(res);
     throw new ProviderError(
       'invalid',
-      `Splunk recusou o pedido (${what}, HTTP ${status})${detail ? `: ${detail}` : ''}.`,
+      `Splunk recusou o pedido (${what}, HTTP ${status}).`,
       status,
+      detail || undefined,
     );
   };
 
