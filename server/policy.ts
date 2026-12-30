@@ -47,8 +47,8 @@ export type ApplyPolicyResult =
       created: boolean;
       steps: PolicyStep[];
       unchanged?: boolean;
-      /** Routing key ligada à policy na criação; `null` quando não foi possível (ver `routingKeyWarning`). */
-      routingKey?: string | null;
+      /** Routing key foi ligada à policy na criação? `false` quando não foi possível (ver `routingKeyWarning`). Nunca devolve o valor da key. */
+      routingKeyLinked?: boolean;
       routingKeyWarning?: string;
     }
   | { ok: false; status: 409 | 422 | 502; error: string; message: string };
@@ -92,7 +92,7 @@ export const sameSteps = (existing: PolicyInfo, steps: PolicyStep[]): boolean =>
   return have.length === want.length && have.every((h, i) => h === want[i]);
 };
 
-type RoutingKeyOutcome = { routingKey: string | null; routingKeyWarning?: string };
+type RoutingKeyOutcome = { routingKeyLinked: boolean; routingKeyWarning?: string };
 
 /**
  * Policy sem routing key só recebe incidente escalado por outra policy (aviso do Splunk). Por isso
@@ -114,8 +114,8 @@ async function linkRoutingKeyOnCreate(
     if (result === 'conflict') {
       deps.logger.warn({ teamId, policySlug }, 'Routing key padrão já aponta para outra policy: não alterada');
       return {
-        routingKey: null,
-        routingKeyWarning: `A routing key "${key}" já existe no Splunk apontando para outra política. Informe outra na tela Rotação.`,
+        routingKeyLinked: false,
+        routingKeyWarning: 'A routing key já existe no Splunk apontando para outra política. Informe outra na tela Rotação.',
       };
     }
     await deps
@@ -127,11 +127,11 @@ async function linkRoutingKeyOnCreate(
         deps.logger.warn({ teamId }, 'Routing key ligada, mas não foi possível salvá-la na configuração');
       });
     deps.logger.info({ teamId, policySlug, result }, 'Routing key da policy garantida');
-    return { routingKey: key };
+    return { routingKeyLinked: true };
   } catch (err) {
     deps.logger.warn({ teamId, policySlug, err }, 'Falha ao ligar a routing key à policy criada');
     return {
-      routingKey: null,
+      routingKeyLinked: false,
       routingKeyWarning: 'Política criada, mas não foi possível ligar a routing key. Use "Ligar routing key à política" na tela Rotação.',
     };
   }

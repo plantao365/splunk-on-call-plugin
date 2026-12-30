@@ -29,6 +29,8 @@ function setup(replies: Reply[], extra: Partial<Parameters<typeof createVictorOp
     fetchImpl,
     random: () => 0.5,
     breaker,
+    // Evita DNS real nos testes; a defesa de SSRF é testada à parte.
+    lookup: async () => [{ address: '203.0.113.10', family: 4 }],
     sleep: (ms) => {
       sleeps.push(ms);
       clock += ms;
@@ -194,28 +196,28 @@ describe('erros', () => {
 });
 
 describe('detalhe do erro', () => {
-  it('inclui o motivo do Splunk na mensagem do 400, sem credencial', async () => {
+  it('põe o motivo do Splunk em detail (fora da mensagem persistida), sem credencial', async () => {
     const { provider } = setup([
       { status: 400, body: { message: 'Override overlaps an existing override' } },
     ]);
-    const err = await provider.healthCheck('pol-abc').catch((e: unknown) => e);
-    expect((err as Error).message).toBe(
-      'Splunk recusou o pedido (a política de escalonamento, HTTP 400): Override overlaps an existing override.',
-    );
-    expect((err as Error).message).not.toMatch(/SECRET/);
+    const err = (await provider.healthCheck('pol-abc').catch((e: unknown) => e)) as ProviderError;
+    // A mensagem persistida/retornada não carrega o corpo cru do Splunk.
+    expect(err.message).toBe('Splunk recusou o pedido (a política de escalonamento, HTTP 400).');
+    expect(err.message).not.toContain('Override overlaps');
+    expect(err.detail).toBe('Override overlaps an existing override');
+    expect(err.message).not.toMatch(/SECRET/);
   });
 
-  it('corta motivo longo e funciona sem corpo', async () => {
+  it('corta motivo longo (em detail) e funciona sem corpo', async () => {
     const long = setup([{ status: 400, body: { error: 'x'.repeat(500) } }]);
-    const err = await long.provider.healthCheck('p').catch((e: unknown) => e);
-    expect((err as Error).message.length).toBeLessThan(300);
-    expect((err as Error).message).toContain('...');
+    const err = (await long.provider.healthCheck('p').catch((e: unknown) => e)) as ProviderError;
+    expect(err.detail!.length).toBeLessThan(210);
+    expect(err.detail).toContain('...');
 
     const empty = setup([{ status: 400 }]);
-    const err2 = await empty.provider.healthCheck('p').catch((e: unknown) => e);
-    expect((err2 as Error).message).toBe(
-      'Splunk recusou o pedido (a política de escalonamento, HTTP 400).',
-    );
+    const err2 = (await empty.provider.healthCheck('p').catch((e: unknown) => e)) as ProviderError;
+    expect(err2.message).toBe('Splunk recusou o pedido (a política de escalonamento, HTTP 400).');
+    expect(err2.detail).toBeUndefined();
   });
 });
 
@@ -247,15 +249,16 @@ describe('limite e retry', () => {
     await expect(c.provider.healthCheck('p')).rejects.toMatchObject({ code: 'unavailable' });
   });
 
-  it('mensagem do 5xx traz método, endpoint (sem query) e motivo do Splunk', async () => {
+  it('mensagem do 5xx traz método e endpoint (sem query); o motivo do Splunk fica em detail', async () => {
     const a = setup([
       { status: 500, body: { message: 'rotation backend down' } },
       { status: 500, body: { message: 'rotation backend down' } },
       { status: 500, body: { message: 'rotation backend down' } },
     ]);
-    await expect(a.provider.findUsernameByEmail('ana@x.com')).rejects.toThrow(
-      'Splunk indisponível (HTTP 500 em GET /api-public/v2/user: rotation backend down).',
-    );
+    const errA = (await a.provider.findUsernameByEmail('ana@x.com').catch((e: unknown) => e)) as ProviderError;
+    expect(errA.message).toBe('Splunk indisponível (HTTP 500 em GET /api-public/v2/user).');
+    expect(errA.message).not.toContain('rotation backend down');
+    expect(errA.detail).toBe('rotation backend down');
     const b = setup([{ status: 503 }]);
     await expect(b.provider.createRoutingKey('rk', 'pol')).rejects.toThrow(
       'Splunk indisponível (HTTP 503 em POST /api-public/v1/org/routing-keys); o recurso pode ter sido criado.',
@@ -364,6 +367,57 @@ describe('backoff e circuit breaker', () => {
     await expect(t.provider.healthCheck('p')).rejects.toBeInstanceOf(ProviderError);
     await t.provider.healthCheck('p');
     expect(t.breaker.pausedFor(0)).toBe(0);
+  });
+});
+
+describe('limite de tamanho da resposta', () => {
+  it('rejeita corpo com content-length acima do teto', async () => {
+    const { provider } = setup([{ status: 200, body: [], headers: { 'content-length': '2000000' } }]);
+    await expect(provider.listTeams()).rejects.toMatchObject({ code: 'unavailable' });
+  });
+
+  it('corta o stream quando o corpo passa do teto sem content-length', async () => {
+    // Stream infinito de bytes, sem content-length: só o corte por tamanho pode interromper.
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(new Uint8Array(64 * 1024).fill(120));
+      },
+    });
+    const fetchImpl = vi.fn(async () => new Response(stream, { status: 200 })) as unknown as typeof fetch;
+    const provider = createVictorOpsProvider({
+      baseUrl: 'https://api.victorops.com/',
+      apiId: 'ID',
+      apiKey: 'KEY',
+      fetchImpl,
+      breaker: createBreaker(),
+      lookup: async () => [{ address: '203.0.113.10', family: 4 }],
+    });
+    await expect(provider.listTeams()).rejects.toMatchObject({ code: 'unavailable' });
+  });
+});
+
+describe('defesa de SSRF (resolução de DNS)', () => {
+  it('bloqueia host que resolve para IP interno (metadata)', async () => {
+    const { provider } = setup([{ status: 200, body: [] }], {
+      lookup: async () => [{ address: '169.254.169.254', family: 4 }],
+    });
+    await expect(provider.listTeams()).rejects.toMatchObject({ code: 'invalid' });
+  });
+
+  it('bloqueia quando qualquer registro resolve para faixa privada', async () => {
+    const { provider, calls } = setup([{ status: 200, body: [] }], {
+      lookup: async () => [
+        { address: '203.0.113.10', family: 4 },
+        { address: '10.0.0.5', family: 4 },
+      ],
+    });
+    await expect(provider.listTeams()).rejects.toMatchObject({ code: 'invalid' });
+    expect(calls).toHaveLength(0); // nem chega a chamar o fetch
+  });
+
+  it('permite host público', async () => {
+    const { provider } = setup([{ status: 200, body: [] }]);
+    await expect(provider.listTeams()).resolves.toEqual([]);
   });
 });
 

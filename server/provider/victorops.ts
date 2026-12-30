@@ -1,4 +1,5 @@
 import { breakerFor, type Breaker } from './breaker.js';
+import { assertPublicHost, type LookupAll } from './private-ip.js';
 import {
   ProviderError,
   type OnCallProvider,
@@ -35,6 +36,41 @@ const RETRY_DELAYS_MS = [1000, 3000];
 /** Maior `Retry-After` que vale esperar dentro da chamada; acima disso desiste em vez de martelar. */
 const MAX_RETRY_WAIT_MS = 15000;
 const TIMEOUT_MS = 15000;
+/** Teto do corpo lido do Splunk: além disso aborta, para resposta gigante não estourar a memória. */
+const MAX_RESPONSE_BYTES = 1_000_000;
+
+/**
+ * Lê o corpo como texto com limite de bytes. Rejeita cedo pelo `content-length` e, se ele mentir ou
+ * faltar, corta ao ultrapassar o teto enquanto consome o stream. Fallback para `res.text()` quando
+ * o corpo não é um stream (ambientes de teste).
+ */
+async function readCappedText(res: Response): Promise<string> {
+  const declared = Number(res.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > MAX_RESPONSE_BYTES) {
+    throw new ProviderError('unavailable', 'Resposta do Splunk excede o tamanho máximo.', res.status);
+  }
+  const reader = res.body?.getReader?.();
+  if (!reader) {
+    const text = await res.text();
+    if (Buffer.byteLength(text) > MAX_RESPONSE_BYTES) {
+      throw new ProviderError('unavailable', 'Resposta do Splunk excede o tamanho máximo.', res.status);
+    }
+    return text;
+  }
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_RESPONSE_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      throw new ProviderError('unavailable', 'Resposta do Splunk excede o tamanho máximo.', res.status);
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
 
 export interface VictorOpsOptions {
   baseUrl: string;
@@ -46,6 +82,8 @@ export interface VictorOpsOptions {
   /** Sorteio em [0, 1) para o jitter do backoff (injetável nos testes). */
   random?: () => number;
   breaker?: Breaker;
+  /** Resolução de DNS da defesa de SSRF (injetável nos testes). */
+  lookup?: LookupAll;
 }
 
 /** `Retry-After` em segundos (a forma em data HTTP é ignorada). */
@@ -90,6 +128,15 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
   let chain: Promise<unknown> = Promise.resolve();
   let lastCall = 0;
 
+  // Defesa de SSRF: resolve o host e recusa destino interno. Checado no início de cada `request`
+  // (não dentro de `once`, cujo try/catch mascararia o erro como falha de rede); memoiza o sucesso.
+  let hostOk = false;
+  const ensureHostPublic = async () => {
+    if (hostOk) return;
+    await assertPublicHost(new URL(base).hostname, options.lookup);
+    hostOk = true;
+  };
+
   /** Uma chamada por vez, respeitando o intervalo mínimo entre elas. */
   const throttled = <T>(fn: () => Promise<T>): Promise<T> => {
     const run = chain.then(async () => {
@@ -132,6 +179,7 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
    * reconcilia com o que existe no Splunk.
    */
   const request = async (method: string, path: string, body?: unknown): Promise<Response> => {
+    await ensureHostPublic();
     const paused = breaker.pausedFor(now());
     if (paused > 0) {
       throw new ProviderError(
@@ -166,26 +214,28 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
         (method === 'POST' && ambiguous) || delay === undefined || (retryAfter !== undefined && retryAfter > MAX_RETRY_WAIT_MS);
       if (giveUp) {
         breaker.failure(now(), 'systemic');
-        // Endpoint sem query string (ela pode levar e-mail) e motivo do Splunk: sem isso o histórico não diz o que falhou.
+        // Endpoint sem query string (ela pode levar e-mail): path identifica a rota sem vazar e-mail.
+        // O corpo do Splunk (detail) vai só para o campo `detail` (log), nunca para a mensagem persistida.
         const where = `${method} ${path.split('?')[0]}`;
         const detail = res ? await errorDetail(res) : '';
-        const reason = detail ? `: ${detail}` : '';
         if (method === 'POST' && ambiguous) {
           throw new ProviderError(
             'unavailable',
             res
-              ? `Splunk indisponível (HTTP ${res.status} em ${where}${reason}); o recurso pode ter sido criado.`
+              ? `Splunk indisponível (HTTP ${res.status} em ${where}); o recurso pode ter sido criado.`
               : `Splunk inacessível (rede ou tempo esgotado em ${where}); o recurso pode ter sido criado.`,
             res?.status,
+            detail || undefined,
           );
         }
         if (res?.status === 429) throw new ProviderError('rate_limited', 'Splunk: limite de chamadas excedido.', 429);
         throw new ProviderError(
           'unavailable',
           res
-            ? `Splunk indisponível (HTTP ${res.status} em ${where}${reason}).`
+            ? `Splunk indisponível (HTTP ${res.status} em ${where}).`
             : `Splunk inacessível (rede ou tempo esgotado em ${where}).`,
           res?.status,
+          detail || undefined,
         );
       }
       // Jitter de ±25% evita equipes retentando juntas; nunca espera menos que o Retry-After.
@@ -196,7 +246,7 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
   /** Motivo devolvido pelo Splunk (campo message/error/detail ou texto), curto e em uma linha. */
   const errorDetail = async (res: Response): Promise<string> => {
     try {
-      const text = (await res.text()).trim();
+      const text = (await readCappedText(res)).trim();
       if (!text) return '';
       let msg = text;
       try {
@@ -225,15 +275,18 @@ export function createVictorOpsProvider(options: VictorOpsOptions): OnCallProvid
     const detail = await errorDetail(res);
     throw new ProviderError(
       'invalid',
-      `Splunk recusou o pedido (${what}, HTTP ${status})${detail ? `: ${detail}` : ''}.`,
+      `Splunk recusou o pedido (${what}, HTTP ${status}).`,
       status,
+      detail || undefined,
     );
   };
 
   const json = async <T>(res: Response): Promise<T> => {
     try {
-      return (await res.json()) as T;
-    } catch {
+      return JSON.parse(await readCappedText(res)) as T;
+    } catch (err) {
+      // Corpo acima do teto é indisponibilidade, não resposta inválida: repassa o motivo.
+      if (err instanceof ProviderError) throw err;
       throw new ProviderError('unavailable', 'Resposta inválida do Splunk.', res.status);
     }
   };

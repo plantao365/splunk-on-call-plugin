@@ -50,8 +50,22 @@ interface Row {
 }
 
 export const RUNS_LIMIT = 200;
+/** Retenção do histórico. shortcut: 180 dias fixos; se o core publicar política própria de retenção, ler dela. */
+export const RUNS_RETENTION_DAYS = 180;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isRunId = (id: string) => UUID.test(id);
+
+/**
+ * Expurga execuções finalizadas além da retenção (limpa a PII em `assignments`); devolve quantas.
+ * Não toca em execução `running`. Roda no schema do plugin, cobrindo todas as equipes.
+ */
+export async function purgeOldRuns(tx: PluginTx, retentionDays = RUNS_RETENTION_DAYS): Promise<number> {
+  const rows = await tx<{ id: string }[]>`
+    delete from sync_runs
+    where finished_at is not null and finished_at < now() - ${`${retentionDays} days`}::interval
+    returning id`;
+  return rows.length;
+}
 
 const countOf = (assignments: AssignmentResult[]): RunCounts => {
   const counts: RunCounts = { created: 0, kept: 0, removed: 0, failed: 0, skipped: 0, deferred: 0 };

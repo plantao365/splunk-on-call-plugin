@@ -605,7 +605,8 @@ export async function syncTeam(
       errorCode = err.code;
       errorMessage = err.message;
       deps.logger.warn(
-        { teamId, correlationId, trigger, code: err.code, status: err.status, err: err.message },
+        // `detail` (corpo cru do Splunk) só aqui no log; não entra em error_message nem na resposta.
+        { teamId, correlationId, trigger, code: err.code, status: err.status, err: err.message, detail: err.detail },
         'Sync do Splunk falhou',
       );
     } else {

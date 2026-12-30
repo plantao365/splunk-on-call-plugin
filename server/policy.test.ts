@@ -329,7 +329,9 @@ describe('applyPolicy: routing key na criação', () => {
     const t = setup({ routing_key_enc: null });
     const result = await applyPolicy(t.deps, 't1', { teamSlug: 'team-abc', actorId: 'u1' });
     expect(t.provider.createRoutingKey).toHaveBeenCalledWith('plantao365-infra', 'pol-novo');
-    expect(result).toMatchObject({ ok: true, created: true, routingKey: 'plantao365-infra' });
+    expect(result).toMatchObject({ ok: true, created: true, routingKeyLinked: true });
+    // Não devolve o valor da routing key na resposta.
+    expect((result as { routingKey?: unknown }).routingKey).toBeUndefined();
     expect(t.writes.some((w) => w.sql.includes('routing_key_enc'))).toBe(true);
   });
 
@@ -347,7 +349,7 @@ describe('applyPolicy: routing key na criação', () => {
     );
     const result = await applyPolicy(t.deps, 't1', { teamSlug: 'team-abc', actorId: 'u1' });
     expect(t.provider.updateRoutingKey).not.toHaveBeenCalled();
-    expect(result).toMatchObject({ ok: true, routingKey: null });
+    expect(result).toMatchObject({ ok: true, routingKeyLinked: false });
     expect((result as { routingKeyWarning?: string }).routingKeyWarning).toMatch(/outra política/);
   });
 
@@ -357,7 +359,7 @@ describe('applyPolicy: routing key na criação', () => {
       { createRoutingKey: vi.fn(async () => { throw new ProviderError('unavailable', 'fora', 503); }) },
     );
     const result = await applyPolicy(t.deps, 't1', { teamSlug: 'team-abc' });
-    expect(result).toMatchObject({ ok: true, slug: 'pol-novo', created: true, routingKey: null });
+    expect(result).toMatchObject({ ok: true, slug: 'pol-novo', created: true, routingKeyLinked: false });
     expect((result as { routingKeyWarning?: string }).routingKeyWarning).toMatch(/Ligar routing key/);
   });
 
