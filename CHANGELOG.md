@@ -1,3 +1,13 @@
+# [v2.6.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v2.5.0...v2.6.0) (2026-12-30)
+
+## ✨ New Features
+- [`17192be`](https://github.com/plantao365/splunk-on-call-plugin/commit/17192be)  feat(server): expurga histórico de sincronizações antigo (retenção) (Issues: [`#102`](https://github.com/plantao365/splunk-on-call-plugin/issues/102))
+
+## 🐛 Bug Fixes
+- [`c8122c6`](https://github.com/plantao365/splunk-on-call-plugin/commit/c8122c6)  fix(server): limita resposta e bloqueia SSRF por DNS no provider Splunk (Issues: [`#98`](https://github.com/plantao365/splunk-on-call-plugin/issues/98) [`#99`](https://github.com/plantao365/splunk-on-call-plugin/issues/99))
+- [`f86f5cd`](https://github.com/plantao365/splunk-on-call-plugin/commit/f86f5cd)  fix(server): não devolver a routing key em claro em /policy (Issues: [`#100`](https://github.com/plantao365/splunk-on-call-plugin/issues/100))
+- [`4608302`](https://github.com/plantao365/splunk-on-call-plugin/commit/4608302)  fix(server): não persistir o corpo cru do Splunk em error_message (Issues: [`#103`](https://github.com/plantao365/splunk-on-call-plugin/issues/103))
+
 # [v2.5.0](https://github.com/plantao365/splunk-on-call-plugin/compare/v2.4.0...v2.5.0) (2026-12-28)
 
 ## ✨ New Features
