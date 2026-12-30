@@ -19,6 +19,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Auditoria focada em runtime: o toolchain de build tem CVEs conhecidos sem impacto no .p365.
+      - run: npm audit --omit=dev --audit-level=high
       - run: npm run typecheck
       - run: npm test
       # build compila server e web, roda o lint de estilo e gera o .p365
