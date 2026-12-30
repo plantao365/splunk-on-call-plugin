@@ -272,7 +272,7 @@ export default definePlugin({
       return c.json({
         slug: result.slug,
         created: result.created,
-        routingKey: result.routingKey ?? null,
+        routingKeyLinked: result.routingKeyLinked ?? false,
         ...(result.routingKeyWarning ? { routingKeyWarning: result.routingKeyWarning } : {}),
         message: result.created ? 'Política criada no Splunk.' : 'Política do Splunk atualizada.',
       });
