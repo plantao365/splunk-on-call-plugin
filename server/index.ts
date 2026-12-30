@@ -25,7 +25,7 @@ import {
   saveSplunkTeam,
 } from './settings.js';
 import { ProviderError, type SplunkUser } from './provider/types.js';
-import { getRun, isRunId, lastRun, lastSuccessAt, listRuns, pendingSyncAt, runningRun } from './runs.js';
+import { getRun, isRunId, lastRun, lastSuccessAt, listRuns, pendingSyncAt, purgeOldRuns, runningRun } from './runs.js';
 import { EVENT_DEBOUNCE_MS } from './job.js';
 import { syncTeam, type SyncDeps } from './sync.js';
 
@@ -607,6 +607,7 @@ export default definePlugin({
         run: async () => void (await runBusinessRouting({ ...deps, now: () => new Date() } satisfies BusinessDeps)),
       });
       let lastStaleCheck = 0;
+      let lastPurge = 0;
       ctx.jobs.register({
         name: 'sync',
         intervalMs: JOB_INTERVAL_MS,
@@ -617,6 +618,12 @@ export default definePlugin({
           if (Date.now() - lastStaleCheck >= 15 * 60_000) {
             lastStaleCheck = Date.now();
             await alertStaleTeams(deps);
+          }
+          // Expurgo do histórico antigo (PII em sync_runs): uma vez por dia basta.
+          if (Date.now() - lastPurge >= 24 * 60 * 60_000) {
+            lastPurge = Date.now();
+            const purged = await ctx.withSchema((tx) => purgeOldRuns(tx)).catch(() => 0);
+            if (purged > 0) ctx.logger.info({ purged }, 'Histórico de sincronizações antigo expurgado');
           }
         },
       });
